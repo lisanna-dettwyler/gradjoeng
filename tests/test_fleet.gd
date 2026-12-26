@@ -93,6 +93,21 @@ func test_jobs_carry_what_they_build_when_the_feed_says_so() -> void:
 	equal(fleet.jobs[0].log_bytes, 1200)
 	equal(fleet.jobs[1].building_kind, "none", "an empty list without a kind means nothing builds")
 	equal(fleet.jobs[2].building_kind, "", "an older feed says nothing")
+	equal(fleet.jobs[0].activity, "", "no activity field: nothing to say")
+
+
+func test_jobs_and_hosts_carry_their_activity_when_nothing_builds() -> void:
+	var fleet := Fleet.parse({"nodes": [
+		{"name": "x86-0", "state": "allocated", "activity": "copying in: zlib-1.3 · 2 derivations", "activity_kind": "copying"},
+	], "jobs": [
+		{"id": "1", "name": "Nix Build - a.drv", "state": "running", "building": [], "building_kind": "none", "activity": "waiting for its output", "activity_kind": "waiting"},
+		{"id": "2", "name": "Nix Build - b.drv", "state": "running", "activity": 7},
+	]})
+	equal(fleet.hosts[0].activity, "copying in: zlib-1.3 · 2 derivations")
+	equal(fleet.hosts[0].activity_kind, "copying")
+	equal(fleet.jobs[0].activity, "waiting for its output")
+	equal(fleet.jobs[0].activity_kind, "waiting")
+	equal(fleet.jobs[1].activity, "7", "any value becomes text")
 
 
 func test_hosts_carry_what_they_build_when_the_feed_says_so() -> void:

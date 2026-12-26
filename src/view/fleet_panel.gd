@@ -138,19 +138,27 @@ func _process(_delta: float) -> void:
 	queue_redraw()
 
 
-## Tooltip lines of a job puck: the job, then what it builds when the feed knows.
+## Tooltip lines of a job puck: the job, then what it builds when the feed knows, or else what it does.
 static func job_tooltip(job: Fleet.Job) -> Array[Dictionary]:
 	var lines: Array[Dictionary] = [{"text": "%s · %s · %s%s" % [Fleet.short_name(job.name), job.node, Fleet.elapsed_text(job.elapsed_s), " · " + job.user if job.user else ""], "dim": false}]
+	if job.building_kind != "live" and job.activity:
+		lines.append({"text": job.activity, "dim": false})
 	if job.building_kind == "":
 		return lines
 	if job.building.is_empty():
-		lines.append({"text": "no build running" + (" · log %s" % size_text(job.log_bytes) if job.log_bytes > 0 else ""), "dim": true})
+		if not job.activity:
+			lines.append({"text": "no build running" + (" · log %s" % size_text(job.log_bytes) if job.log_bytes > 0 else ""), "dim": true})
 		return lines
-	lines.append({"text": "building now:" if job.building_kind == "live" else "last started:", "dim": true})
-	for name in job.building:
+	lines.append_array(build_lines(job.building, job.building_more, "building now:" if job.building_kind == "live" else "last started:"))
+	return lines
+
+
+static func build_lines(names: PackedStringArray, more: int, heading: String) -> Array[Dictionary]:
+	var lines: Array[Dictionary] = [{"text": heading, "dim": true}]
+	for name in names:
 		lines.append({"text": name, "dim": false})
-	if job.building_more > 0:
-		lines.append({"text": "+%d more" % job.building_more, "dim": true})
+	if more > 0:
+		lines.append({"text": "+%d more" % more, "dim": true})
 	return lines
 
 
@@ -172,16 +180,14 @@ func _tooltip_under(mouse: Vector2) -> Array[Dictionary]:
 	return []
 
 
-## Tooltip lines of a host tile: the host, then what it builds or built last when the feed knows.
+## Tooltip lines of a host tile: the host, what it does when nothing builds, then what it builds or built last.
 static func host_tooltip(host: Fleet.Host, jobs: int) -> Array[Dictionary]:
 	var lines: Array[Dictionary] = [{"text": "%s · %s · %d/%d cpus · %d jobs" % [host.name, host.state, host.cpus_alloc, host.cpus_total, jobs], "dim": false}]
+	if host.building_kind != "live" and host.activity:
+		lines.append({"text": host.activity, "dim": false})
 	if host.building.is_empty():
 		return lines
-	lines.append({"text": "building now:" if host.building_kind == "live" else "built last:", "dim": true})
-	for name in host.building:
-		lines.append({"text": name, "dim": false})
-	if host.building_more > 0:
-		lines.append({"text": "+%d more" % host.building_more, "dim": true})
+	lines.append_array(build_lines(host.building, host.building_more, "building now:" if host.building_kind == "live" else "built last:"))
 	return lines
 
 

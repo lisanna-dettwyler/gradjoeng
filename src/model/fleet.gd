@@ -24,6 +24,9 @@ class Host:
 	var building: PackedStringArray = []
 	var building_more := 0
 	var building_kind := ""
+	## What the host does when nothing builds, e.g. "copying in: zlib-1.3, …"; "" when the feed says nothing.
+	var activity := ""
+	var activity_kind := ""
 
 
 class Job:
@@ -40,6 +43,9 @@ class Job:
 	var building_more := 0
 	var building_kind := ""
 	var log_bytes := 0
+	## What the job does when nothing builds (copying, fetching, substituting, waiting); "" when unknown.
+	var activity := ""
+	var activity_kind := ""
 
 
 var hosts: Array[Host] = []
@@ -71,6 +77,8 @@ static func parse(snapshot: Variant) -> Fleet:
 			host.building = _names(row.get("building"))
 			host.building_more = _count(row.get("building_more"))
 			host.building_kind = str(row.get("building_kind", "live" if not host.building.is_empty() else "none"))
+		host.activity = str(row.get("activity", ""))
+		host.activity_kind = str(row.get("activity_kind", ""))
 		if host.name:
 			fleet.hosts.append(host)
 	for row in _rows(snapshot.get("jobs")):
@@ -87,6 +95,8 @@ static func parse(snapshot: Variant) -> Fleet:
 			job.building_more = _count(row.get("building_more"))
 			job.building_kind = str(row.get("building_kind", "live" if not job.building.is_empty() else "none"))
 			job.log_bytes = _count(row.get("log_bytes"))
+		job.activity = str(row.get("activity", ""))
+		job.activity_kind = str(row.get("activity_kind", ""))
 		if job.id:
 			fleet.jobs.append(job)
 	fleet.hosts.sort_custom(func(a: Host, b: Host) -> bool: return a.name.naturalnocasecmp_to(b.name) < 0)

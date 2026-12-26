@@ -78,6 +78,26 @@ func test_a_puck_tooltip_lists_the_builds_the_feed_knows() -> void:
 	equal(FleetPanel.job_tooltip(job)[1]["text"], "last started:")
 
 
+func test_a_puck_tooltip_says_what_the_job_does_when_nothing_builds() -> void:
+	var job := Fleet.Job.new()
+	job.name = "Nix Build - 0123456789abcdef0123456789abcdef-graph-691.drv"
+	job.node = "x86-0"
+	job.elapsed_s = 3.0
+	job.activity = "copying in: zlib-1.3, openssl-3.0 (+8) · 2 derivations"
+	job.activity_kind = "copying"
+	equal(FleetPanel.job_tooltip(job).map(func(line: Dictionary) -> String: return line["text"]), ["graph-691 · x86-0 · <1m", "copying in: zlib-1.3, openssl-3.0 (+8) · 2 derivations"], "activity alone, even from a feed without building")
+	job.building_kind = "none"
+	job.log_bytes = 2494
+	var lines := FleetPanel.job_tooltip(job)
+	equal(lines.map(func(line: Dictionary) -> String: return line["text"]), ["graph-691 · x86-0 · <1m", "copying in: zlib-1.3, openssl-3.0 (+8) · 2 derivations"], "the activity replaces 'no build running'")
+	equal(lines[1]["dim"], false)
+	job.building = PackedStringArray(["pybind11-2.13"])
+	job.building_kind = "recent"
+	equal(FleetPanel.job_tooltip(job).map(func(line: Dictionary) -> String: return line["text"]), ["graph-691 · x86-0 · <1m", "copying in: zlib-1.3, openssl-3.0 (+8) · 2 derivations", "last started:", "pybind11-2.13"])
+	job.building_kind = "live"
+	equal(FleetPanel.job_tooltip(job).map(func(line: Dictionary) -> String: return line["text"]), ["graph-691 · x86-0 · <1m", "building now:", "pybind11-2.13"], "a live build hides the activity")
+
+
 func test_a_tile_tooltip_lists_what_the_host_built() -> void:
 	var host := Fleet.Host.new()
 	host.name = "x86-0"
@@ -93,5 +113,11 @@ func test_a_tile_tooltip_lists_what_the_host_built() -> void:
 	equal(lines.map(func(line: Dictionary) -> bool: return line["dim"]), [false, true, false, false, true])
 	host.building_kind = "live"
 	equal(FleetPanel.host_tooltip(host, 2)[1]["text"], "building now:")
+	host.activity = "waiting for its output · 2 remote store sessions"
+	equal(FleetPanel.host_tooltip(host, 2)[1]["text"], "building now:", "a live build hides the activity")
+	host.building_kind = "recent"
+	equal(FleetPanel.host_tooltip(host, 2).map(func(line: Dictionary) -> String: return line["text"]), ["x86-0 · allocated · 16/16 cpus · 2 jobs", "waiting for its output · 2 remote store sessions", "built last:", "zlib-1.3", "openssl-3.0", "+1 more"])
+	host.building = PackedStringArray()
+	equal(FleetPanel.host_tooltip(host, 2).map(func(line: Dictionary) -> String: return line["text"]), ["x86-0 · allocated · 16/16 cpus · 2 jobs", "waiting for its output · 2 remote store sessions"])
 	equal(FleetPanel.size_text(999), "999 B")
 	equal(FleetPanel.size_text(4868506), "4.9 MB")
