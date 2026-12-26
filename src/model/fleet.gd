@@ -30,6 +30,12 @@ class Job:
 	var state := ""
 	var elapsed_s := 0.0
 	var user := ""
+	## Derivation names the job builds, when the feed knows: "live" ones build right now, "recent"
+	## ones started last; "" when the feed carries no such field, "none" when the job builds nothing.
+	var building: PackedStringArray = []
+	var building_more := 0
+	var building_kind := ""
+	var log_bytes := 0
 
 
 var hosts: Array[Host] = []
@@ -68,6 +74,13 @@ static func parse(snapshot: Variant) -> Fleet:
 		job.state = str(row.get("state", "")).to_lower()
 		job.elapsed_s = float(row.get("elapsed_s")) if row.get("elapsed_s") is float or row.get("elapsed_s") is int else 0.0
 		job.user = str(row.get("user", ""))
+		if row.has("building"):
+			for name in row.get("building") if row.get("building") is Array else []:
+				if name is String and name:
+					job.building.append(name)
+			job.building_more = _count(row.get("building_more"))
+			job.building_kind = str(row.get("building_kind", "live" if not job.building.is_empty() else "none"))
+			job.log_bytes = _count(row.get("log_bytes"))
 		if job.id:
 			fleet.jobs.append(job)
 	fleet.hosts.sort_custom(func(a: Host, b: Host) -> bool: return a.name.naturalnocasecmp_to(b.name) < 0)

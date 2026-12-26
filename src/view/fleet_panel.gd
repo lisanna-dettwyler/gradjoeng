@@ -40,7 +40,7 @@ var _interval := 5.0
 var _outage := 0.0
 var _tiles: Array[Dictionary] = []
 var _pucks: Array[Dictionary] = []
-var _tooltip := ""
+var _tooltip: Array[Dictionary] = []
 var _tooltip_at := Vector2.ZERO
 
 
@@ -138,16 +138,39 @@ func _process(_delta: float) -> void:
 	queue_redraw()
 
 
-func _tooltip_under(mouse: Vector2) -> String:
+## Tooltip lines of a job puck: the job, then what it builds when the feed knows.
+static func job_tooltip(job: Fleet.Job) -> Array[Dictionary]:
+	var lines: Array[Dictionary] = [{"text": "%s · %s · %s%s" % [Fleet.short_name(job.name), job.node, Fleet.elapsed_text(job.elapsed_s), " · " + job.user if job.user else ""], "dim": false}]
+	if job.building_kind == "":
+		return lines
+	if job.building.is_empty():
+		lines.append({"text": "no build running" + (" · log %s" % size_text(job.log_bytes) if job.log_bytes > 0 else ""), "dim": true})
+		return lines
+	lines.append({"text": "building now:" if job.building_kind == "live" else "last started:", "dim": true})
+	for name in job.building:
+		lines.append({"text": name, "dim": false})
+	if job.building_more > 0:
+		lines.append({"text": "+%d more" % job.building_more, "dim": true})
+	return lines
+
+
+static func size_text(bytes: int) -> String:
+	if bytes < 1000:
+		return "%d B" % bytes
+	if bytes < 1000000:
+		return "%d kB" % (bytes / 1000)
+	return "%.1f MB" % (bytes / 1000000.0)
+
+
+func _tooltip_under(mouse: Vector2) -> Array[Dictionary]:
 	for puck in _pucks:
 		if mouse.distance_to(puck["center"]) <= PUCK + 3.0:
-			var job: Fleet.Job = puck["job"]
-			return "%s · %s · %s%s" % [Fleet.short_name(job.name), Fleet.elapsed_text(job.elapsed_s), job.node, " · " + job.user if job.user else ""]
+			return job_tooltip(puck["job"])
 	for tile in _tiles:
 		if tile["rect"].has_point(mouse):
 			var host: Fleet.Host = tile["host"]
-			return "%s · %s · %d/%d cpus · %d jobs" % [host.name, host.state, host.cpus_alloc, host.cpus_total, _fleet.jobs_on(host).size()]
-	return ""
+			return [{"text": "%s · %s · %d/%d cpus · %d jobs" % [host.name, host.state, host.cpus_alloc, host.cpus_total, _fleet.jobs_on(host).size()], "dim": false}]
+	return []
 
 
 func _draw() -> void:
@@ -241,9 +264,16 @@ func _draw_tile(host: Fleet.Host, rect: Rect2, now: float) -> void:
 
 func _draw_tooltip() -> void:
 	var font := Hud.monospace()
-	var text_size := font.get_string_size(_tooltip, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
+	var row := font.get_height(12) + 3.0
+	var width := 0.0
+	for line in _tooltip:
+		width = maxf(width, font.get_string_size(line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
+	var text_size := Vector2(width, row * _tooltip.size())
 	var box := Rect2(_tooltip_at + Vector2(12.0, -text_size.y - 18.0), text_size + Vector2(16.0, 10.0))
 	box.position.x = minf(box.position.x, get_viewport_rect().size.x - box.size.x - 4.0)
+	box.position.y = maxf(box.position.y, 4.0)
 	draw_rect(box, TOOLTIP)
 	draw_rect(box, Color(DetectionOverlay.ACCENT, 0.6), false, 1.0)
-	draw_string(font, box.position + Vector2(8.0, text_size.y + 1.0), _tooltip, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, TEXT)
+	for index in _tooltip.size():
+		var line: Dictionary = _tooltip[index]
+		draw_string(font, box.position + Vector2(8.0, row * (index + 1) - 1.0), line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, DIM if line["dim"] else TEXT)

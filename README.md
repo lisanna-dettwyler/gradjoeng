@@ -70,7 +70,7 @@ Every build of an evaluation is a dot orbiting it. With `--dot-ratio N`, only on
 
 ## Slurm fleet view
 
-With `--fleet-url`, Gradjöng adds a band along the bottom for the build fleet behind the workers, for example a Slurm cluster. Every host is a tile, hosts sit in one row per architecture, the tile color is the host state (idle, allocated, mixed, drain, down), the bar at its foot is the share of allocated CPUs, and every running job on the host is a puck. Hovering a puck shows the job name and its elapsed time; hovering a tile shows the host, its state and its CPUs. Running jobs pulse, a tile glows for a few seconds after its load changed, and drained or down hosts are dimmed. The header counts hosts by state and running jobs, meters jobs started and finished per minute from consecutive polls with a sparkline of the running count, and carries a heartbeat dot that blinks on every answer of the feed; after three missed polls the dot goes grey and the age reads `stale`, and while the feed fails to answer it reads `reconnecting Ns` in red. `f` hides and shows the band. The band works with `--file` replays too.
+With `--fleet-url`, Gradjöng adds a band along the bottom for the build fleet behind the workers, for example a Slurm cluster. Every host is a tile, hosts sit in one row per architecture, the tile color is the host state (idle, allocated, mixed, drain, down), the bar at its foot is the share of allocated CPUs, and every running job on the host is a puck. Hovering a puck shows the job, its host and its elapsed time and, when the feed knows, the derivations the job builds right now (`building now:`) or started last (`last started:`), capped with `+N more`, or `no build running` with the size of the job's log; hovering a tile shows the host, its state and its CPUs. Running jobs pulse, a tile glows for a few seconds after its load changed, and drained or down hosts are dimmed. The header counts hosts by state and running jobs, meters jobs started and finished per minute from consecutive polls with a sparkline of the running count, and carries a heartbeat dot that blinks on every answer of the feed; after three missed polls the dot goes grey and the age reads `stale`, and while the feed fails to answer it reads `reconnecting Ns` in red. `f` hides and shows the band. The band works with `--file` replays too.
 
 The feed is a plain `GET` that answers a JSON snapshot, without authentication, so keep it on localhost or behind a tunnel. A bridge can produce it from `sinfo -N` and `squeue` on the controller:
 
@@ -80,11 +80,12 @@ The feed is a plain `GET` that answers a JSON snapshot, without authentication, 
   "label": "lab",
   "error": "",
   "nodes": [{"name": "node-1", "arch": "x86_64", "partition": "batch", "state": "mixed", "cpus_alloc": 8, "cpus_total": 16, "jobs": ["42"]}],
-  "jobs": [{"id": "42", "name": "Nix Build - <hash>-hello-1.0.drv", "partition": "batch", "node": "node-1", "state": "running", "elapsed_s": 125, "user": "ci"}]
+  "jobs": [{"id": "42", "name": "Nix Build - <hash>-hello-1.0.drv", "partition": "batch", "node": "node-1", "state": "running", "elapsed_s": 125, "user": "ci",
+            "building": ["hello-1.0", "zlib-1.3"], "building_more": 0, "building_kind": "live", "log_bytes": 20480}]
 }
 ```
 
-`state` may carry Slurm spellings such as `draining` or `idle*`; `arch` groups the rows; `jobs` on a node or `node` on a job links the pucks; `label` names the fleet in the header; a non-empty `error` is shown in red. Unknown fields are ignored.
+`state` may carry Slurm spellings such as `draining` or `idle*`; `arch` groups the rows; `jobs` on a node or `node` on a job links the pucks; `label` names the fleet in the header; a non-empty `error` is shown in red. `building` lists what a job builds, `building_kind` says whether those build now (`live`) or started last (`recent`), `building_more` counts names left out and `log_bytes` is the size of the job's log; a job without `building` only shows its name. Unknown fields are ignored.
 
 ## Link outages
 

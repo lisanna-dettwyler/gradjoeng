@@ -79,3 +79,17 @@ func test_short_name_drops_prefix_hash_and_drv() -> void:
 	equal(Fleet.short_name("plain name"), "plain name")
 	equal(Fleet.short_name("a - b - c.drv"), "c")
 	equal(Fleet.short_name(""), "")
+
+
+func test_jobs_carry_what_they_build_when_the_feed_says_so() -> void:
+	var fleet := Fleet.parse({"nodes": [], "jobs": [
+		{"id": "1", "name": "Nix Build - a.drv", "state": "running", "building": ["pybind11-2.13", "foo"], "building_more": 3, "building_kind": "live", "log_bytes": 1200},
+		{"id": "2", "name": "Nix Build - b.drv", "state": "running", "building": [], "log_bytes": 5},
+		{"id": "3", "name": "Nix Build - c.drv", "state": "running"},
+	]})
+	equal(fleet.jobs[0].building, PackedStringArray(["pybind11-2.13", "foo"]))
+	equal(fleet.jobs[0].building_more, 3)
+	equal(fleet.jobs[0].building_kind, "live")
+	equal(fleet.jobs[0].log_bytes, 1200)
+	equal(fleet.jobs[1].building_kind, "none", "an empty list without a kind means nothing builds")
+	equal(fleet.jobs[2].building_kind, "", "an older feed says nothing")

@@ -57,3 +57,24 @@ func test_a_feed_outage_reads_reconnecting() -> void:
 	equal(panel.age_text(), "reconnecting 7s")
 	panel.show_outage(0.0)
 	equal(panel.age_text(), "waiting for feed")
+
+
+func test_a_puck_tooltip_lists_the_builds_the_feed_knows() -> void:
+	var job := Fleet.Job.new()
+	job.name = "Nix Build - 0123456789abcdef0123456789abcdef-graph-690.drv"
+	job.node = "arm-3"
+	job.elapsed_s = 9060.0
+	equal(FleetPanel.job_tooltip(job).map(func(line: Dictionary) -> String: return line["text"]), ["graph-690 · arm-3 · 2h 31m"], "an older feed: the job line only")
+	job.building_kind = "none"
+	job.log_bytes = 22472354
+	equal(FleetPanel.job_tooltip(job)[1], {"text": "no build running · log 22.5 MB", "dim": true})
+	job.building = PackedStringArray(["pybind11-2.13", "zlib-1.3"])
+	job.building_kind = "live"
+	job.building_more = 4
+	var lines := FleetPanel.job_tooltip(job)
+	equal(lines.map(func(line: Dictionary) -> String: return line["text"]), ["graph-690 · arm-3 · 2h 31m", "building now:", "pybind11-2.13", "zlib-1.3", "+4 more"])
+	equal(lines.map(func(line: Dictionary) -> bool: return line["dim"]), [false, true, false, false, true])
+	job.building_kind = "recent"
+	equal(FleetPanel.job_tooltip(job)[1]["text"], "last started:")
+	equal(FleetPanel.size_text(999), "999 B")
+	equal(FleetPanel.size_text(4868506), "4.9 MB")
