@@ -49,3 +49,11 @@ func test_panel_counts_activity_between_polls() -> void:
 	panel.show_fleet(Fleet.parse({"jobs": [{"id": "1", "state": "running"}, {"id": "2", "state": "running"}]}))
 	equal(panel.activity().started_per_minute(Time.get_unix_time_from_system()), 1)
 	panel.free()
+
+
+func test_a_feed_outage_reads_reconnecting() -> void:
+	var panel := FleetPanel.new(5.0)
+	panel.show_outage(7.6)
+	equal(panel.age_text(), "reconnecting 7s")
+	panel.show_outage(0.0)
+	equal(panel.age_text(), "waiting for feed")

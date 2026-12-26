@@ -6,6 +6,8 @@ extends Node3D
 
 const TITLE := "Gradjöng Live View"
 const MAX_STEP := 0.1
+## Seconds of failing polls after which the event stream is dropped and reconnected.
+const STREAM_RESET_AFTER := 30.0
 
 var world := World.new()
 var transmission := Transmission.new()
@@ -17,6 +19,8 @@ var hud: Hud
 var metrics: MetricsPoll
 var directory: NameDirectory
 var fleet_poll: FleetPoll
+var stream: WebSource
+var _stream_reset := false
 var fleet_panel: FleetPanel
 var hide_private_names := false
 
@@ -51,6 +55,7 @@ func _process(delta: float) -> void:
 	rig.follow(world.shake, delta)
 	view.draw(world, rig.global_position)
 	view.transmit(transmission)
+	_watch_link()
 	hud.draw(world, transmission, rig)
 
 
@@ -106,7 +111,7 @@ func _open_url(options: Cli) -> void:
 	for source: ApiSource in [metrics, directory]:
 		_listen_effect_source(source)
 	transmission.connected = false
-	var stream := WebSource.new(options.url, options.token)
+	stream = WebSource.new(options.url, options.token)
 	stream.connection_changed.connect(_on_connection_changed)
 	stream.event_received.connect(_on_event)
 	add_child(stream)
@@ -118,6 +123,20 @@ func _open_fleet(options: Cli) -> void:
 	fleet_poll = FleetPoll.new(options.fleet_url, options.fleet_poll)
 	fleet_poll.fleet_ready.connect(fleet_panel.show_fleet)
 	add_child(fleet_poll)
+
+
+## The telemetry readout shows how long the API polls have failed; a long outage drops the event
+## stream so it reconnects as soon as the link is back, and the fleet band shows its own outage.
+func _watch_link() -> void:
+	if metrics:
+		transmission.reconnecting = metrics.failing_for()
+		if transmission.reconnecting >= STREAM_RESET_AFTER and not _stream_reset:
+			_stream_reset = true
+			stream.reset()
+		elif transmission.reconnecting == 0.0:
+			_stream_reset = false
+	if fleet_panel and fleet_poll:
+		fleet_panel.show_outage(fleet_poll.failing_for())
 
 
 func _fail(message: String) -> void:

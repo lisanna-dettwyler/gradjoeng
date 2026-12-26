@@ -37,6 +37,7 @@ const QUIET := 0.45
 var _fleet := Fleet.new()
 var _activity := FleetActivity.new()
 var _interval := 5.0
+var _outage := 0.0
 var _tiles: Array[Dictionary] = []
 var _pucks: Array[Dictionary] = []
 var _tooltip := ""
@@ -57,6 +58,11 @@ func show_fleet(fleet: Fleet) -> void:
 	_fleet.received = Time.get_unix_time_from_system()
 	_activity.observe(fleet, _fleet.received)
 	queue_redraw()
+
+
+## Seconds the feed has failed to answer; 0 clears it.
+func show_outage(seconds: float) -> void:
+	_outage = seconds
 
 
 func fleet() -> Fleet:
@@ -113,6 +119,8 @@ func stale() -> bool:
 
 
 func age_text() -> String:
+	if _outage > 0.0:
+		return "reconnecting %ds" % int(_outage)
 	if _fleet.received == 0.0:
 		return "waiting for feed"
 	var age := int(Time.get_unix_time_from_system() - _fleet.received)
@@ -177,7 +185,10 @@ func _draw_header(top: float, width: float, now: float) -> void:
 	var status := age_text()
 	var color := DIM
 	var dot := TelemetryPanel.NOMINAL
-	if _fleet.error:
+	if _outage > 0.0:
+		color = STALE
+		dot = TelemetryPanel.DEGRADED
+	elif _fleet.error:
 		status = "feed error: " + _fleet.error.left(60)
 		color = STALE
 		dot = TelemetryPanel.DEGRADED
