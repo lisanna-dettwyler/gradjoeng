@@ -168,9 +168,21 @@ func _tooltip_under(mouse: Vector2) -> Array[Dictionary]:
 			return job_tooltip(puck["job"])
 	for tile in _tiles:
 		if tile["rect"].has_point(mouse):
-			var host: Fleet.Host = tile["host"]
-			return [{"text": "%s · %s · %d/%d cpus · %d jobs" % [host.name, host.state, host.cpus_alloc, host.cpus_total, _fleet.jobs_on(host).size()], "dim": false}]
+			return host_tooltip(tile["host"], _fleet.jobs_on(tile["host"]).size())
 	return []
+
+
+## Tooltip lines of a host tile: the host, then what it builds or built last when the feed knows.
+static func host_tooltip(host: Fleet.Host, jobs: int) -> Array[Dictionary]:
+	var lines: Array[Dictionary] = [{"text": "%s · %s · %d/%d cpus · %d jobs" % [host.name, host.state, host.cpus_alloc, host.cpus_total, jobs], "dim": false}]
+	if host.building.is_empty():
+		return lines
+	lines.append({"text": "building now:" if host.building_kind == "live" else "built last:", "dim": true})
+	for name in host.building:
+		lines.append({"text": name, "dim": false})
+	if host.building_more > 0:
+		lines.append({"text": "+%d more" % host.building_more, "dim": true})
+	return lines
 
 
 func _draw() -> void:

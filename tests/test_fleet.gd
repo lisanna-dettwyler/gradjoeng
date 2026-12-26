@@ -93,3 +93,14 @@ func test_jobs_carry_what_they_build_when_the_feed_says_so() -> void:
 	equal(fleet.jobs[0].log_bytes, 1200)
 	equal(fleet.jobs[1].building_kind, "none", "an empty list without a kind means nothing builds")
 	equal(fleet.jobs[2].building_kind, "", "an older feed says nothing")
+
+
+func test_hosts_carry_what_they_build_when_the_feed_says_so() -> void:
+	var fleet := Fleet.parse({"nodes": [
+		{"name": "x86-0", "state": "allocated", "building": ["zlib-1.3", 7, ""], "building_more": 2, "building_kind": "recent"},
+		{"name": "x86-1", "state": "idle"},
+	], "jobs": []})
+	equal(fleet.hosts[0].building, PackedStringArray(["zlib-1.3"]))
+	equal(fleet.hosts[0].building_more, 2)
+	equal(fleet.hosts[0].building_kind, "recent")
+	equal(fleet.hosts[1].building_kind, "", "a host without the field says nothing")

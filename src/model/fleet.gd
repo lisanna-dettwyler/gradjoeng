@@ -20,6 +20,10 @@ class Host:
 	var cpus_alloc := 0
 	var cpus_total := 0
 	var job_ids: Array[String] = []
+	## Derivation names the host builds ("live") or built last ("recent"), when the feed knows.
+	var building: PackedStringArray = []
+	var building_more := 0
+	var building_kind := ""
 
 
 class Job:
@@ -63,6 +67,10 @@ static func parse(snapshot: Variant) -> Fleet:
 		host.cpus_total = _count(row.get("cpus_total"))
 		for id in row.get("jobs") if row.get("jobs") is Array else []:
 			host.job_ids.append(str(id))
+		if row.has("building"):
+			host.building = _names(row.get("building"))
+			host.building_more = _count(row.get("building_more"))
+			host.building_kind = str(row.get("building_kind", "live" if not host.building.is_empty() else "none"))
 		if host.name:
 			fleet.hosts.append(host)
 	for row in _rows(snapshot.get("jobs")):
@@ -75,9 +83,7 @@ static func parse(snapshot: Variant) -> Fleet:
 		job.elapsed_s = float(row.get("elapsed_s")) if row.get("elapsed_s") is float or row.get("elapsed_s") is int else 0.0
 		job.user = str(row.get("user", ""))
 		if row.has("building"):
-			for name in row.get("building") if row.get("building") is Array else []:
-				if name is String and name:
-					job.building.append(name)
+			job.building = _names(row.get("building"))
 			job.building_more = _count(row.get("building_more"))
 			job.building_kind = str(row.get("building_kind", "live" if not job.building.is_empty() else "none"))
 			job.log_bytes = _count(row.get("log_bytes"))
@@ -171,3 +177,11 @@ static func _rows(list: Variant) -> Array:
 
 static func _count(value: Variant) -> int:
 	return int(value) if value is float or value is int else 0
+
+
+static func _names(value: Variant) -> PackedStringArray:
+	var names := PackedStringArray()
+	for name in value if value is Array else []:
+		if name is String and name:
+			names.append(name)
+	return names

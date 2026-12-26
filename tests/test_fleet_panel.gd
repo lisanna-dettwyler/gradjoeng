@@ -76,5 +76,22 @@ func test_a_puck_tooltip_lists_the_builds_the_feed_knows() -> void:
 	equal(lines.map(func(line: Dictionary) -> bool: return line["dim"]), [false, true, false, false, true])
 	job.building_kind = "recent"
 	equal(FleetPanel.job_tooltip(job)[1]["text"], "last started:")
+
+
+func test_a_tile_tooltip_lists_what_the_host_built() -> void:
+	var host := Fleet.Host.new()
+	host.name = "x86-0"
+	host.state = "allocated"
+	host.cpus_alloc = 16
+	host.cpus_total = 16
+	equal(FleetPanel.host_tooltip(host, 1).map(func(line: Dictionary) -> String: return line["text"]), ["x86-0 · allocated · 16/16 cpus · 1 jobs"], "a feed without the field: the host line only")
+	host.building = PackedStringArray(["zlib-1.3", "openssl-3.0"])
+	host.building_kind = "recent"
+	host.building_more = 1
+	var lines := FleetPanel.host_tooltip(host, 0)
+	equal(lines.map(func(line: Dictionary) -> String: return line["text"]), ["x86-0 · allocated · 16/16 cpus · 0 jobs", "built last:", "zlib-1.3", "openssl-3.0", "+1 more"])
+	equal(lines.map(func(line: Dictionary) -> bool: return line["dim"]), [false, true, false, false, true])
+	host.building_kind = "live"
+	equal(FleetPanel.host_tooltip(host, 2)[1]["text"], "building now:")
 	equal(FleetPanel.size_text(999), "999 B")
 	equal(FleetPanel.size_text(4868506), "4.9 MB")
