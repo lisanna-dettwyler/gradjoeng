@@ -140,6 +140,9 @@ class Evaluation:
 	var group: String
 	var electron: Electron
 	var builds := {}
+	var build_states := {}
+	var state_counts := {}
+	var dot_ratio := 1
 	var uploads := {}
 	var shards := {}
 	var ended_shards := {}
@@ -173,6 +176,23 @@ class Evaluation:
 		slot = p_slot
 		group = p_group
 		electron = p_electron
+
+	## Exact bookkeeping of every build the events mentioned, dots or not.
+	func count(build_id: String, state: String) -> void:
+		var previous: String = build_states.get(build_id, "")
+		if previous == state:
+			return
+		if previous:
+			state_counts[previous] -= 1
+			if state_counts[previous] == 0:
+				state_counts.erase(previous)
+		state_counts[state] = state_counts.get(state, 0) + 1
+		build_states[build_id] = state
+
+	func status_line() -> String:
+		if dot_ratio <= 1:
+			return phase
+		return "%s · %d builds · 1 dot = %d" % [phase, build_states.size(), dot_ratio]
 
 	func visible_builds() -> Array:
 		var result := []

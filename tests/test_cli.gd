@@ -109,3 +109,11 @@ func test_fleet_feed_is_optional_and_works_with_replay() -> void:
 	check(Cli.parse(["--file", "x", "--fleet-url", "ftp://nope"]).error != "", "scheme")
 	check(Cli.parse(["--file", "x", "--fleet-poll", "0"]).error != "", "poll above 0")
 	equal(Cli.parse(["--url", "https://gradient.example", "--fleet-url", "http://feed.example/fleet?wait=20"]).error, "")
+
+
+func test_dot_ratio_defaults_to_auto_and_takes_whole_numbers() -> void:
+	equal(Cli.parse(["--file", "x"]).dot_ratio, DotSampler.AUTO)
+	equal([Cli.parse(["--file", "x", "--dot-ratio", "100"]).dot_ratio, Cli.parse(["--file", "x", "--dot-ratio", "1000"]).dot_ratio], [100, 1000])
+	equal(Cli.parse(["--file", "x", "--dot-ratio", "auto"]).dot_ratio, DotSampler.AUTO)
+	check(Cli.parse(["--file", "x", "--dot-ratio", "0"]).error != "", "zero")
+	check(Cli.parse(["--file", "x", "--dot-ratio", "many"]).error != "", "word")

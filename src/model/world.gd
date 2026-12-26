@@ -44,6 +44,7 @@ const LINK_FADE := 1.2
 const OFFLINE_VISIBLE_SECONDS := 300.0
 const SCORE_HALF := 600.0
 
+var sampler := DotSampler.new()
 var time := 0.0
 var shake := 0.0
 var core_flash := 0.0
@@ -335,6 +336,11 @@ func _build_changed(change: Effects.BuildChanged) -> void:
 			return
 		_evaluation(evaluation_id).phase = "building"
 	var evaluation: Bodies.Evaluation = evaluations[evaluation_id]
+	evaluation.count(change.build_id, change.state)
+	build_owner[change.build_id] = evaluation.id
+	if not _sampled(evaluation, change.build_id):
+		evaluation.idle = 0.0
+		return
 	var build := _build(evaluation, change.build_id)
 	if change.derivation_build:
 		_link_derivation(build, change.derivation_build)
@@ -364,6 +370,28 @@ func _build_changed(change: Effects.BuildChanged) -> void:
 		shake = maxf(shake, 0.5)
 		spawn(Spark.burst(build.position, color, 45, 6.4, 1.3))
 		spawn([Ripple.new(func() -> Vector3: return build.position, color, 1.3, 0.8, 0.05)])
+
+
+## Whether this build gets a dot; a ratio step in auto mode first thins the dots the evaluation already has.
+func _sampled(evaluation: Bodies.Evaluation, build_id: String) -> bool:
+	var ratio := sampler.ratio_for(evaluation.build_states.size())
+	if ratio != evaluation.dot_ratio:
+		evaluation.dot_ratio = ratio
+		for id in evaluation.builds.keys():
+			if not DotSampler.admits(id, ratio):
+				_unlink_derivation(evaluation.builds[id])
+				evaluation.builds.erase(id)
+	return DotSampler.admits(build_id, ratio)
+
+
+## "1 dot = N builds" for the HUD: the flag, or in auto mode the coarsest ratio in use.
+func dot_label() -> String:
+	var ratio := sampler.ratio
+	if ratio == DotSampler.AUTO:
+		ratio = 1
+		for evaluation in evaluations.values():
+			ratio = maxi(ratio, evaluation.dot_ratio)
+	return DotSampler.describe(ratio) + (" (auto)" if sampler.ratio == DotSampler.AUTO else "")
 
 
 func _substitute(evaluation: Bodies.Evaluation, build: Bodies.Build, color: Color) -> void:
@@ -741,8 +769,9 @@ func _absorb(evaluation: Bodies.Evaluation, build: Bodies.Build) -> void:
 
 func _retire(evaluation: Bodies.Evaluation) -> void:
 	evaluations.erase(evaluation.id)
+	for build_id in evaluation.build_states:
+		build_owner.erase(build_id)
 	for build in evaluation.builds.values():
-		build_owner.erase(build.id)
 		_unlink_derivation(build)
 	for derivation_build in assigned_evaluation.keys():
 		if assigned_evaluation[derivation_build] == evaluation.id:

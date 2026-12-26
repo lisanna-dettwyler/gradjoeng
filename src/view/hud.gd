@@ -25,6 +25,7 @@ static var _sans_bold: FontVariation
 var _headlines: Array[Label] = []
 var _messages: Array[Label] = []
 var _banner: VBoxContainer
+var _dots: Label
 var _contact: String
 var _telemetry := TelemetryPanel.new()
 var _detections := DetectionScreen.new()
@@ -79,6 +80,8 @@ func _ready() -> void:
 	header.add_child(_label(TITLE, 32, TITLE_COLOR, true))
 	for line in SUBTITLE:
 		header.add_child(_label(line, 17, SUBTITLE_COLOR))
+	_dots = _label("", 15, SUBTITLE_COLOR)
+	header.add_child(_dots)
 	add_child(header)
 
 	var feed := _feed
@@ -155,6 +158,9 @@ func draw(world: World, transmission: Transmission, camera: Camera3D) -> void:
 		_inset = inset
 		_place_bottom_feeds()
 	_telemetry.show_readout(transmission.telemetry(Time.get_unix_time_from_system(), world.average_network()), transmission.link_degraded)
+	var dots := world.dot_label()
+	if _dots.text != dots:
+		_dots.text = dots
 	_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe)
 	_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe)
 	if _banner:

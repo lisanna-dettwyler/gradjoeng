@@ -5,7 +5,7 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL) [--token-file FILE | --token TOKEN] [--hide-private-names] [--poll SECONDS] [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--fleet-url URL] [--fleet-poll SECONDS]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL) [--token-file FILE | --token TOKEN] [--hide-private-names] [--poll SECONDS] [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--fleet-url URL] [--fleet-poll SECONDS] [--dot-ratio N|auto]"
 const LOCAL_HOSTS := ["localhost", "127.0.0.1", "[::1]"]
 
 var file := ""
@@ -21,6 +21,7 @@ var banner := false
 var dect := ""
 var fleet_url := ""
 var fleet_poll := 5.0
+var dot_ratio := DotSampler.AUTO
 var error := ""
 
 
@@ -78,6 +79,10 @@ func _assign(flag: String, value: String) -> void:
 			fleet_url = value
 		"--fleet-poll":
 			fleet_poll = _read_positive_number(flag, value)
+		"--dot-ratio":
+			dot_ratio = DotSampler.parse(value)
+			if dot_ratio < 0:
+				error = "--dot-ratio needs a whole number above 0 or auto"
 		"--size":
 			size = Vector2i(value.get_slice("x", 0).to_int(), value.get_slice("x", 1).to_int())
 			if "%dx%d" % [size.x, size.y] != value or size.x < 1 or size.y < 1:

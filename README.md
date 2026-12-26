@@ -46,6 +46,7 @@ nix run .#gradjoeng -- --file events/1.log
 | `--banner DECT` | hidden | "See your Nix Flake building" banner with Matrix and Dect number after idle time; `""` omits the Dect |
 | `--fleet-url URL` | off | JSON feed of a Slurm fleet, shown as a band under the Gradient view; see [Slurm fleet view](#slurm-fleet-view) |
 | `--fleet-poll SECONDS` | `5` | Interval for the fleet feed |
+| `--dot-ratio N\|auto` | `auto` | Builds per dot in an evaluation, so huge evaluations don't flood the screen; `auto` shows every build up to 1,000 builds, 1 dot per 100 up to 50,000 and 1 per 1,000 beyond; see [Dots per build](#dots-per-build) |
 
 ## Live Data
 
@@ -62,6 +63,10 @@ With `--url`, Gradjöng reads:
 Set up live view with an API key. Create the key as a Gradient superuser in `Settings -> API Keys`. Set `readSuperuser` on the key and leave out any project or cache pin. Without this permission, Gradjöng can't read the event stream. All Gradjöng requests are read requests, so the key doesn't need `writeSuperuser`. To see the name of a cache, the key needs `viewCache` and the key owner needs membership in that cache. Gradjöng shows other caches by ID. API keys get a single check at startup. Rejected keys make Gradjöng exit and print the missing permissions.
 
 Gradjöng can display cache and protocol traffic only for the connected instance when several server instances run.
+
+## Dots per build
+
+Every build of an evaluation is a dot orbiting it. With `--dot-ratio N`, only one build in N gets a dot, chosen by a stable hash of the build id, so the same builds carry the dots on every run and a sampled dot still shows every state change. Counts stay exact: the evaluation label reads for example `building · 45210 builds · 1 dot = 100`, and the header shows `1 dot = N builds`. `auto` (the default) steps the ratio with the builds seen so far: every build up to 1,000, 1 in 100 up to 50,000, 1 in 1,000 beyond. Each step only thins the dots already shown. `--dot-ratio 1` draws every build.
 
 ## Slurm fleet view
 
