@@ -5,7 +5,7 @@
 class_name Hud
 extends CanvasLayer
 
-const TITLE := "GRADIENT CI // LIVE"
+const TITLE := "greydient"
 const SUBTITLE := ["Nix-CI for Teams", "GitHub: wavelens/gradient"]
 const BANNER_HEADLINE := "Want to see your Nix Flake building?"
 const MATRIX := "Matrix: @derdennisop:matrix.org"

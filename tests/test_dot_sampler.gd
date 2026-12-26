@@ -58,7 +58,7 @@ func test_world_keeps_counts_exact_while_drawing_sampled_dots() -> void:
 	equal(evaluation.state_counts, {"queued": 499, "completed": 1})
 	world.apply(Effects.BuildChanged.new(all[0] if all[0] != dot else all[1], "e1", "failed"))
 	equal(evaluation.state_counts, {"queued": 498, "completed": 1, "failed": 1})
-	equal(evaluation.status_line(), "queued · 500 builds · 1 dot = 100")
+	equal(evaluation.status_line(), "queued · 500 builds")
 	equal(world.dot_label(), "1 dot = 100 builds")
 
 
@@ -74,7 +74,7 @@ func test_auto_mode_thins_dots_as_an_evaluation_grows() -> void:
 	for id in evaluation.builds:
 		check(DotSampler.admits(id, 100), "survivors are sampled")
 	equal(world.dot_label(), "1 dot = 100 builds (auto)")
-	equal(evaluation.status_line(), "queued · 1001 builds · 1 dot = 100")
+	equal(evaluation.status_line(), "queued · 1001 builds")
 	world.apply(Effects.EvaluationChanged.new("e1", "completed"))
 	world.update(World.EVAL_LINGER + World.EVAL_FADE + 1.0)
 	check(not world.build_owner.has(all[3]), "retired evaluation forgets every build")

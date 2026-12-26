@@ -192,7 +192,7 @@ class Evaluation:
 	func status_line() -> String:
 		if dot_ratio <= 1:
 			return phase
-		return "%s · %d builds · 1 dot = %d" % [phase, build_states.size(), dot_ratio]
+		return "%s · %d builds" % [phase, build_states.size()]
 
 	func visible_builds() -> Array:
 		var result := []
