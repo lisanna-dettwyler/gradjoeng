@@ -5,7 +5,9 @@
 class_name FleetPanel
 extends Control
 ## Band along the bottom: one tile per fleet host, a row per architecture, colored by state,
-## a puck per running job on its host and a header with the counts. Hovering a puck or a tile names it.
+## a pulsing puck per running job on its host, a glow on tiles whose load just changed, and a header
+## with the counts, a start/finish meter with a sparkline and a heartbeat dot for the feed.
+## Hovering a puck or a tile names it.
 
 const MARGIN := Vector2(18, 10)
 const HEADER := 24.0
@@ -17,22 +19,28 @@ const NAME_SIZE := 10
 const ROW_HEIGHT := TILE.y + NAME_SIZE + 8.0
 const PUCK := 3.5
 const PUCK_GAP := 9.0
+const PUCK_PULSE := 0.9
+const PUCK_RATE := 3.0
 const BAR := 3.0
 const STALE_AFTER := 3.0
+const BLINK := 0.6
+const SPARK := Vector2(72, 12)
 const TITLE := "SLURM FLEET"
 const BACKDROP := Color(0, 0, 0, 0.55)
 const TEXT := Color("e6e6f5")
 const DIM := Color(1, 1, 1, 0.55)
 const STALE := Color("ff5d5d")
 const TOOLTIP := Color(0.05, 0.05, 0.1, 0.92)
+const QUIET_STATES := ["drain", "down", "other"]
+const QUIET := 0.45
 
 var _fleet := Fleet.new()
+var _activity := FleetActivity.new()
 var _interval := 5.0
 var _tiles: Array[Dictionary] = []
 var _pucks: Array[Dictionary] = []
 var _tooltip := ""
 var _tooltip_at := Vector2.ZERO
-var _second := 0
 
 
 func _init(interval: float) -> void:
@@ -47,11 +55,16 @@ func _ready() -> void:
 func show_fleet(fleet: Fleet) -> void:
 	_fleet = fleet
 	_fleet.received = Time.get_unix_time_from_system()
+	_activity.observe(fleet, _fleet.received)
 	queue_redraw()
 
 
 func fleet() -> Fleet:
 	return _fleet
+
+
+func activity() -> FleetActivity:
+	return _activity
 
 
 ## Band height in pixels; the HUD lifts its bottom feeds by this much.
@@ -78,6 +91,23 @@ static func fit_text(text: String, font: Font, font_size: int, width: float) -> 
 	return kept + "…"
 
 
+static func meter_text(started: int, finished: int, running: int) -> String:
+	return "+%d/-%d per min · %d running" % [started, finished, running]
+
+
+## Points of a sparkline over the trail, left to right, scaled into a box of the given size.
+static func sparkline(trail: PackedInt32Array, size: Vector2) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	if trail.size() < 2:
+		return points
+	var top := 1
+	for value in trail:
+		top = maxi(top, value)
+	for index in trail.size():
+		points.append(Vector2(size.x * index / (trail.size() - 1), size.y - size.y * trail[index] / top))
+	return points
+
+
 func stale() -> bool:
 	return _fleet.received == 0.0 or Time.get_unix_time_from_system() - _fleet.received > STALE_AFTER * _interval
 
@@ -85,18 +115,19 @@ func stale() -> bool:
 func age_text() -> String:
 	if _fleet.received == 0.0:
 		return "waiting for feed"
-	return "polled %ds ago" % int(Time.get_unix_time_from_system() - _fleet.received)
+	var age := int(Time.get_unix_time_from_system() - _fleet.received)
+	return "stale %ds" % age if stale() else "polled %ds ago" % age
 
 
 func _process(_delta: float) -> void:
+	if not visible:
+		return
 	var mouse := get_viewport().get_mouse_position()
 	var tooltip := _tooltip_under(mouse)
-	var second := int(Time.get_unix_time_from_system())
-	if tooltip != _tooltip or second != _second:
+	if tooltip != _tooltip:
 		_tooltip = tooltip
 		_tooltip_at = mouse
-		_second = second
-		queue_redraw()
+	queue_redraw()
 
 
 func _tooltip_under(mouse: Vector2) -> String:
@@ -114,36 +145,54 @@ func _tooltip_under(mouse: Vector2) -> String:
 func _draw() -> void:
 	_tiles.clear()
 	_pucks.clear()
+	var now := Time.get_unix_time_from_system()
 	var size := get_viewport_rect().size
 	var top := size.y - height()
 	draw_rect(Rect2(0, top, size.x, height()), BACKDROP)
-	_draw_header(top, size.x)
+	_draw_header(top, size.x, now)
 	var y := top + MARGIN.y + HEADER
 	for group in _fleet.groups():
-		_draw_row(group, y, size.x)
+		_draw_row(group, y, size.x, now)
 		y += ROW_HEIGHT
 	if _tooltip:
 		_draw_tooltip()
 
 
-func _draw_header(top: float, width: float) -> void:
+func _draw_header(top: float, width: float, now: float) -> void:
 	var baseline := top + MARGIN.y + 13.0
 	var title := TITLE + (" // " + _fleet.label.to_upper() if _fleet.label else "")
 	draw_string(Hud.sans(true), Vector2(MARGIN.x, baseline), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(DetectionOverlay.ACCENT, 0.95))
-	var title_width := Hud.sans(true).get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-	draw_string(Hud.monospace(), Vector2(MARGIN.x + title_width + 16.0, baseline), _fleet.summary(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TEXT)
+	var x := MARGIN.x + Hud.sans(true).get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 16.0
+	draw_string(Hud.monospace(), Vector2(x, baseline), _fleet.summary(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TEXT)
+	x += Hud.monospace().get_string_size(_fleet.summary(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 24.0
+	var meter := meter_text(_activity.started_per_minute(now), _activity.finished_per_minute(now), _fleet.running_jobs().size())
+	draw_string(Hud.monospace(), Vector2(x, baseline), meter, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Palette.PROGRESS)
+	x += Hud.monospace().get_string_size(meter, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 12.0
+	var points := sparkline(_activity.trail, SPARK)
+	if points.size() >= 2:
+		var origin := Vector2(x, baseline - SPARK.y)
+		for index in points.size():
+			points[index] += origin
+		draw_polyline(points, Color(Palette.PROGRESS, 0.8), 1.0, true)
 	var status := age_text()
 	var color := DIM
+	var dot := TelemetryPanel.NOMINAL
 	if _fleet.error:
 		status = "feed error: " + _fleet.error.left(60)
 		color = STALE
+		dot = TelemetryPanel.DEGRADED
 	elif stale():
-		status = "NO FEED · " + status
 		color = STALE
-	draw_string(Hud.monospace(), Vector2(width - MARGIN.x - 500.0, baseline), status, HORIZONTAL_ALIGNMENT_RIGHT, 500.0, 12, color)
+		dot = DIM
+	elif now - _fleet.received < BLINK:
+		dot = Color.WHITE.lerp(TelemetryPanel.NOMINAL, (now - _fleet.received) / BLINK)
+	var right := width - MARGIN.x
+	draw_string(Hud.monospace(), Vector2(right - 500.0, baseline), status, HORIZONTAL_ALIGNMENT_RIGHT, 500.0, 12, color)
+	var status_width := Hud.monospace().get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	draw_circle(Vector2(right - status_width - 10.0, baseline - 4.0), 3.0 + (1.5 if now - _fleet.received < BLINK and not stale() else 0.0), dot)
 
 
-func _draw_row(group: Dictionary, y: float, width: float) -> void:
+func _draw_row(group: Dictionary, y: float, width: float, now: float) -> void:
 	var hosts: Array = group["hosts"]
 	var arch: String = group["arch"]
 	draw_string(Hud.monospace(), Vector2(MARGIN.x, y + TILE.y / 2.0 + 4.0), arch if arch else "?", HORIZONTAL_ALIGNMENT_LEFT, ROW_LABEL - 8.0, 12, DIM)
@@ -151,16 +200,19 @@ func _draw_row(group: Dictionary, y: float, width: float) -> void:
 	var tile_w := tile_width(width - left - MARGIN.x, hosts.size())
 	for index in hosts.size():
 		var host: Fleet.Host = hosts[index]
-		_draw_tile(host, Rect2(left + index * (tile_w + GAP), y, tile_w, TILE.y))
+		_draw_tile(host, Rect2(left + index * (tile_w + GAP), y, tile_w, TILE.y), now)
 
 
-func _draw_tile(host: Fleet.Host, rect: Rect2) -> void:
+func _draw_tile(host: Fleet.Host, rect: Rect2, now: float) -> void:
+	var quiet := host.state in QUIET_STATES
 	var color := Palette.fleet(host.state)
-	draw_rect(rect, Palette.shade(color, 0.3))
-	draw_rect(rect, color, false, 1.5)
+	var pulse := _activity.host_pulse(host.name, now)
+	var alpha := QUIET if quiet else 1.0
+	draw_rect(rect, Color(Palette.shade(color, 0.3 + 0.25 * pulse), alpha))
+	draw_rect(rect, Color(color, alpha), false, 1.5 + 2.0 * pulse)
 	if host.cpus_total > 0:
 		var fraction := clampf(float(host.cpus_alloc) / host.cpus_total, 0.0, 1.0)
-		draw_rect(Rect2(rect.position.x + 2.0, rect.end.y - BAR - 2.0, (rect.size.x - 4.0) * fraction, BAR), color)
+		draw_rect(Rect2(rect.position.x + 2.0, rect.end.y - BAR - 2.0, (rect.size.x - 4.0) * fraction, BAR), Color(color, alpha))
 	var per_row := maxi(1, int((rect.size.x - 8.0) / PUCK_GAP))
 	var jobs := _fleet.jobs_on(host)
 	for index in jobs.size():
@@ -168,9 +220,11 @@ func _draw_tile(host: Fleet.Host, rect: Rect2) -> void:
 		if center.y > rect.end.y - BAR - 8.0:
 			draw_string(Hud.monospace(), Vector2(center.x - 3.0, center.y - 2.0), "+%d" % (jobs.size() - index), HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE, TEXT)
 			break
-		draw_circle(center, PUCK, Palette.PROGRESS)
+		var beat := 0.5 + 0.5 * sin(now * PUCK_RATE + index * 1.7 + rect.position.x * 0.05)
+		var puck_alpha := (0.55 + 0.45 * beat) * (QUIET if quiet else 1.0)
+		draw_circle(center, PUCK + PUCK_PULSE * beat, Color(Palette.PROGRESS, puck_alpha))
 		_pucks.append({"center": center, "job": jobs[index]})
-	draw_string(Hud.monospace(), Vector2(rect.position.x, rect.end.y + NAME_SIZE + 3.0), fit_text(host.name, Hud.monospace(), NAME_SIZE, rect.size.x), HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE, TEXT)
+	draw_string(Hud.monospace(), Vector2(rect.position.x, rect.end.y + NAME_SIZE + 3.0), fit_text(host.name, Hud.monospace(), NAME_SIZE, rect.size.x), HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE, Color(TEXT, alpha))
 	_tiles.append({"rect": rect, "host": host})
 
 

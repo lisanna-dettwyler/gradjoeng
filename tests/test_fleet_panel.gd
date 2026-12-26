@@ -34,3 +34,18 @@ func test_panel_tracks_the_latest_fleet() -> void:
 	equal(panel.fleet().hosts.size(), 1)
 	near(panel.height(), FleetPanel.height_for(1))
 	panel.free()
+
+
+func test_meter_and_sparkline() -> void:
+	equal(FleetPanel.meter_text(3, 2, 28), "+3/-2 per min · 28 running")
+	equal(FleetPanel.sparkline(PackedInt32Array([5]), Vector2(10, 10)).size(), 0)
+	var points := FleetPanel.sparkline(PackedInt32Array([0, 2, 4]), Vector2(10, 10))
+	equal(points, PackedVector2Array([Vector2(0, 10), Vector2(5, 5), Vector2(10, 0)]))
+
+
+func test_panel_counts_activity_between_polls() -> void:
+	var panel := FleetPanel.new(5.0)
+	panel.show_fleet(Fleet.parse({"jobs": [{"id": "1", "state": "running"}]}))
+	panel.show_fleet(Fleet.parse({"jobs": [{"id": "1", "state": "running"}, {"id": "2", "state": "running"}]}))
+	equal(panel.activity().started_per_minute(Time.get_unix_time_from_system()), 1)
+	panel.free()
