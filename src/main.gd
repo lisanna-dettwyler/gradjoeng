@@ -16,6 +16,8 @@ var view: WorldView
 var hud: Hud
 var metrics: MetricsPoll
 var directory: NameDirectory
+var fleet_poll: FleetPoll
+var fleet_panel: FleetPanel
 var hide_private_names := false
 
 
@@ -33,6 +35,8 @@ func _ready() -> void:
 	hud = Hud.new(options.banner, options.dect)
 	for child in [rig, view, hud]:
 		add_child(child)
+	if options.fleet_url:
+		_open_fleet(options)
 	if options.file:
 		_open_file(options)
 	else:
@@ -61,6 +65,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_MINUS, KEY_KP_SUBTRACT:
 			if file_source:
 				file_source.clock.shift_speed(-1)
+		KEY_F:
+			if fleet_panel:
+				fleet_panel.visible = not fleet_panel.visible
 		KEY_F11:
 			var fullscreen := get_window().mode == Window.MODE_FULLSCREEN
 			get_window().mode = Window.MODE_WINDOWED if fullscreen else Window.MODE_FULLSCREEN
@@ -102,6 +109,14 @@ func _open_url(options: Cli) -> void:
 	stream.connection_changed.connect(_on_connection_changed)
 	stream.event_received.connect(_on_event)
 	add_child(stream)
+
+
+func _open_fleet(options: Cli) -> void:
+	fleet_panel = FleetPanel.new(options.fleet_poll)
+	hud.attach_fleet(fleet_panel)
+	fleet_poll = FleetPoll.new(options.fleet_url, options.fleet_poll)
+	fleet_poll.fleet_ready.connect(fleet_panel.show_fleet)
+	add_child(fleet_poll)
 
 
 func _fail(message: String) -> void:

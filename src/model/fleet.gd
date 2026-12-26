@@ -1,0 +1,160 @@
+# SPDX-FileCopyrightText: 2026 Wavelens GmbH <info@wavelens.io>
+#
+# SPDX-License-Identifier: MIT
+
+class_name Fleet
+extends RefCounted
+## Snapshot of a Slurm fleet from a JSON feed: hosts grouped by architecture, running jobs per host.
+
+const STATES := ["idle", "allocated", "mixed", "drain", "down", "other"]
+const STATE_SUFFIXES := "*~#!%$@^-+"
+const NAME_SEPARATOR := " - "
+const STORE_HASH := 32
+
+
+class Host:
+	var name := ""
+	var arch := ""
+	var partition := ""
+	var state := "other"
+	var cpus_alloc := 0
+	var cpus_total := 0
+	var job_ids: Array[String] = []
+
+
+class Job:
+	var id := ""
+	var name := ""
+	var partition := ""
+	var node := ""
+	var state := ""
+	var elapsed_s := 0.0
+	var user := ""
+
+
+var hosts: Array[Host] = []
+var jobs: Array[Job] = []
+var polled_at := ""
+var label := ""
+var error := ""
+var received := 0.0
+
+
+static func parse(snapshot: Variant) -> Fleet:
+	var fleet := Fleet.new()
+	if not snapshot is Dictionary:
+		return fleet
+	fleet.polled_at = str(snapshot.get("polled_at", ""))
+	fleet.label = str(snapshot.get("label", ""))
+	fleet.error = str(snapshot.get("error", ""))
+	for row in _rows(snapshot.get("nodes")):
+		var host := Host.new()
+		host.name = str(row.get("name", ""))
+		host.arch = str(row.get("arch", ""))
+		host.partition = str(row.get("partition", ""))
+		host.state = normalize_state(str(row.get("state", "")))
+		host.cpus_alloc = _count(row.get("cpus_alloc"))
+		host.cpus_total = _count(row.get("cpus_total"))
+		for id in row.get("jobs") if row.get("jobs") is Array else []:
+			host.job_ids.append(str(id))
+		if host.name:
+			fleet.hosts.append(host)
+	for row in _rows(snapshot.get("jobs")):
+		var job := Job.new()
+		job.id = str(row.get("id", ""))
+		job.name = str(row.get("name", ""))
+		job.partition = str(row.get("partition", ""))
+		job.node = str(row.get("node", ""))
+		job.state = str(row.get("state", "")).to_lower()
+		job.elapsed_s = float(row.get("elapsed_s")) if row.get("elapsed_s") is float or row.get("elapsed_s") is int else 0.0
+		job.user = str(row.get("user", ""))
+		if job.id:
+			fleet.jobs.append(job)
+	fleet.hosts.sort_custom(func(a: Host, b: Host) -> bool: return a.name.naturalnocasecmp_to(b.name) < 0)
+	return fleet
+
+
+static func normalize_state(raw: String) -> String:
+	var state := raw.to_lower().rstrip(STATE_SUFFIXES)
+	if state in STATES:
+		return state
+	if state.begins_with("alloc") or state.begins_with("comp"):
+		return "allocated"
+	if state.begins_with("drain"):
+		return "drain"
+	for prefix in ["fail", "unk", "error", "inval"]:
+		if state.begins_with(prefix):
+			return "down"
+	return "other"
+
+
+## Hosts grouped by architecture: [{"arch": String, "hosts": Array}], named architectures first, then unknown.
+func groups() -> Array[Dictionary]:
+	var by_arch := {}
+	for host in hosts:
+		if not by_arch.has(host.arch):
+			by_arch[host.arch] = []
+		by_arch[host.arch].append(host)
+	var archs := by_arch.keys()
+	archs.sort_custom(func(a: String, b: String) -> bool: return b.is_empty() if a.is_empty() != b.is_empty() else a < b)
+	var result: Array[Dictionary] = []
+	for arch in archs:
+		result.append({"arch": arch, "hosts": by_arch[arch]})
+	return result
+
+
+func counts() -> Dictionary:
+	var result := {}
+	for host in hosts:
+		result[host.state] = result.get(host.state, 0) + 1
+	return result
+
+
+func running_jobs() -> Array[Job]:
+	return jobs.filter(func(job: Job) -> bool: return job.state == "running")
+
+
+func pending_jobs() -> int:
+	return jobs.filter(func(job: Job) -> bool: return job.state == "pending").size()
+
+
+func jobs_on(host: Host) -> Array[Job]:
+	return jobs.filter(func(job: Job) -> bool: return job.state == "running" and (job.id in host.job_ids or job.node == host.name))
+
+
+func summary() -> String:
+	var parts := PackedStringArray()
+	var by_state := counts()
+	for state in STATES:
+		if by_state.has(state):
+			parts.append("%d %s" % [by_state[state], state])
+	var pending := pending_jobs()
+	var load := "%d running" % running_jobs().size() + (", %d pending" % pending if pending else "")
+	return "%d nodes: %s · %s" % [hosts.size(), ", ".join(parts) if parts else "none", load]
+
+
+static func elapsed_text(seconds: float) -> String:
+	var total := int(maxf(seconds, 0.0))
+	if total < 60:
+		return "<1m"
+	if total < 3600:
+		return "%dm" % (total / 60)
+	if total < 86400:
+		return "%dh %02dm" % [total / 3600, (total % 3600) / 60]
+	return "%dd %dh" % [total / 86400, (total % 86400) / 3600]
+
+
+## Last " - " segment of a job name, without a leading Nix store hash and a ".drv" suffix.
+static func short_name(name: String) -> String:
+	var short := name.get_slice(NAME_SEPARATOR, name.get_slice_count(NAME_SEPARATOR) - 1).strip_edges()
+	if short.length() > STORE_HASH + 1 and short[STORE_HASH] == "-" and not " " in short.left(STORE_HASH):
+		short = short.substr(STORE_HASH + 1)
+	return short.trim_suffix(".drv")
+
+
+static func _rows(list: Variant) -> Array:
+	return list.filter(func(row): return row is Dictionary) if list is Array else []
+
+
+static func _count(value: Variant) -> int:
+	return int(value) if value is float or value is int else 0

@@ -5,7 +5,7 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL) [--token-file FILE | --token TOKEN] [--hide-private-names] [--poll SECONDS] [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL) [--token-file FILE | --token TOKEN] [--hide-private-names] [--poll SECONDS] [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--fleet-url URL] [--fleet-poll SECONDS]"
 const LOCAL_HOSTS := ["localhost", "127.0.0.1", "[::1]"]
 
 var file := ""
@@ -19,6 +19,8 @@ var size := Vector2i(1280, 800)
 var fullscreen := false
 var banner := false
 var dect := ""
+var fleet_url := ""
+var fleet_poll := 5.0
 var error := ""
 
 
@@ -72,6 +74,10 @@ func _assign(flag: String, value: String) -> void:
 		"--banner":
 			banner = true
 			dect = value
+		"--fleet-url":
+			fleet_url = value
+		"--fleet-poll":
+			fleet_poll = _read_positive_number(flag, value)
 		"--size":
 			size = Vector2i(value.get_slice("x", 0).to_int(), value.get_slice("x", 1).to_int())
 			if "%dx%d" % [size.x, size.y] != value or size.x < 1 or size.y < 1:
@@ -96,6 +102,8 @@ func _validate() -> String:
 		return "--token, --token-file and --hide-private-names require --url"
 	if url and not RegEx.create_from_string("^https?://[^/?#@]+(/[^?#@]*)?$").search(url):
 		return "--url needs http:// or https:// and a host, without user, query and fragment"
+	if fleet_url and not RegEx.create_from_string("^https?://[^/?#@]+(/[^#@]*)?$").search(fleet_url):
+		return "--fleet-url needs http:// or https:// and a host, without user and fragment"
 	return ""
 
 

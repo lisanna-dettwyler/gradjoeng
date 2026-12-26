@@ -31,6 +31,14 @@ const MESSAGES := [
 ]
 const TONES := {"good": Color("3cf082"), "bad": Color("ff465a"), "info": Color("aab4dc")}
 const CPU_GRADIENT := [Color("32f078"), Color("3c96ff"), Color("ff3250")]
+const FLEET := {
+	"idle": Color("7882b4"),
+	"allocated": Color("32f078"),
+	"mixed": Color("3ce1eb"),
+	"drain": Color("ffa03c"),
+	"down": Color("ff3250"),
+	"other": Color("8c8c96"),
+}
 
 const WORKER := Color("3cdcff")
 const CACHE := Color("5a82ff")
@@ -59,6 +67,10 @@ static func message(kind: String) -> Color:
 
 static func tone(name: String) -> Color:
 	return TONES.get(name, TONES["info"])
+
+
+static func fleet(state: String) -> Color:
+	return FLEET.get(state, FLEET["other"])
 
 
 static func cpu(percent: float) -> Color:

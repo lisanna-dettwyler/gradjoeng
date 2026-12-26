@@ -18,3 +18,11 @@ func test_cpu_color_runs_green_blue_red() -> void:
 func test_message_color_matches_kind_fragment() -> void:
 	equal(Palette.message("log_chunk"), Color("46ff8c"))
 	equal(Palette.message("mystery"), Color("dcdcff"))
+
+
+func test_fleet_states_have_distinct_colors() -> void:
+	var colors := Fleet.STATES.map(Palette.fleet)
+	for i in colors.size():
+		for j in colors.size():
+			check(i == j or colors[i] != colors[j], "%s and %s share a color" % [Fleet.STATES[i], Fleet.STATES[j]])
+	equal(Palette.fleet("bogus"), Palette.FLEET["other"])

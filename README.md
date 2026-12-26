@@ -23,6 +23,9 @@ nix run . -- --file events/1.log --speed 4
 # Live view of a Gradient instance
 nix run . -- --url https://gradient.example.com --token-file token.txt --poll 5
 
+# Live view with a Slurm fleet band from a local feed
+nix run . -- --url https://gradient.example.com --token-file token.txt --fleet-url http://127.0.0.1:3301/fleet
+
 # Godot editor binary instead of the release build
 nix run .#gradjoeng -- --file events/1.log
 ```
@@ -41,6 +44,8 @@ nix run .#gradjoeng -- --file events/1.log
 | `--size WxH` | `1280x800` | Window size |
 | `--fullscreen` | off | Start in fullscreen |
 | `--banner DECT` | hidden | "See your Nix Flake building" banner with Matrix and Dect number after idle time; `""` omits the Dect |
+| `--fleet-url URL` | off | JSON feed of a Slurm fleet, shown as a band under the Gradient view; see [Slurm fleet view](#slurm-fleet-view) |
+| `--fleet-poll SECONDS` | `5` | Interval for the fleet feed |
 
 ## Live Data
 
@@ -58,12 +63,31 @@ Set up live view with an API key. Create the key as a Gradient superuser in `Set
 
 Gradjöng can display cache and protocol traffic only for the connected instance when several server instances run.
 
+## Slurm fleet view
+
+With `--fleet-url`, Gradjöng adds a band along the bottom for the build fleet behind the workers, for example a Slurm cluster. Every host is a tile, hosts sit in one row per architecture, the tile color is the host state (idle, allocated, mixed, drain, down), the bar at its foot is the share of allocated CPUs, and every running job on the host is a puck. Hovering a puck shows the job name and its elapsed time; hovering a tile shows the host, its state and its CPUs. The header counts hosts by state and running jobs and shows the age of the last feed; a missing feed turns it red. `f` hides and shows the band. The band works with `--file` replays too.
+
+The feed is a plain `GET` that answers a JSON snapshot, without authentication, so keep it on localhost or behind a tunnel. A bridge can produce it from `sinfo -N` and `squeue` on the controller:
+
+```json
+{
+  "polled_at": "2026-01-01T12:00:00Z",
+  "label": "lab",
+  "error": "",
+  "nodes": [{"name": "node-1", "arch": "x86_64", "partition": "batch", "state": "mixed", "cpus_alloc": 8, "cpus_total": 16, "jobs": ["42"]}],
+  "jobs": [{"id": "42", "name": "Nix Build - <hash>-hello-1.0.drv", "partition": "batch", "node": "node-1", "state": "running", "elapsed_s": 125, "user": "ci"}]
+}
+```
+
+`state` may carry Slurm spellings such as `draining` or `idle*`; `arch` groups the rows; `jobs` on a node or `node` on a job links the pucks; `label` names the fleet in the header; a non-empty `error` is shown in red. Unknown fields are ignored.
+
 ## Controls
 
 | Key | Action |
 |---|---|
 | `space` | Pause; afterwards a live view skips to the current state |
 | `+` / `-` | Replay speed |
+| `f` | Show or hide the Slurm fleet band (with `--fleet-url`) |
 | `F11` | Fullscreen |
 | Drag / wheel | Orbit / zoom camera |
 | `q` / `esc` | Quit |

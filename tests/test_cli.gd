@@ -100,3 +100,12 @@ func test_token_over_http_is_noticed_for_other_hosts() -> void:
 	for url in ["https://gradient.example", "http://localhost:3000", "http://127.0.0.1", "http://[::1]:3000/", "http://[::1]"]:
 		check(not Cli.parse(["--url", url, "--token", "t"]).is_token_sent_unencrypted(), url)
 	check(not Cli.parse(["--url", "http://gradient.example"]).is_token_sent_unencrypted(), "no token")
+
+
+func test_fleet_feed_is_optional_and_works_with_replay() -> void:
+	var options := Cli.parse(["--file", "x", "--fleet-url", "http://127.0.0.1:3301/fleet", "--fleet-poll", "2"])
+	equal([options.fleet_url, options.fleet_poll, options.error], ["http://127.0.0.1:3301/fleet", 2.0, ""])
+	equal([Cli.parse(["--file", "x"]).fleet_url, Cli.parse(["--file", "x"]).fleet_poll], ["", 5.0])
+	check(Cli.parse(["--file", "x", "--fleet-url", "ftp://nope"]).error != "", "scheme")
+	check(Cli.parse(["--file", "x", "--fleet-poll", "0"]).error != "", "poll above 0")
+	equal(Cli.parse(["--url", "https://gradient.example", "--fleet-url", "http://feed.example/fleet?wait=20"]).error, "")

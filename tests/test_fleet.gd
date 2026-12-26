@@ -1,0 +1,81 @@
+# SPDX-FileCopyrightText: 2026 Wavelens GmbH <info@wavelens.io>
+#
+# SPDX-License-Identifier: MIT
+
+extends Suite
+
+
+func snapshot() -> Dictionary:
+	return {
+		"polled_at": "2026-01-01T00:00:00Z",
+		"label": "lab",
+		"error": "",
+		"nodes": [
+			{"name": "x86-1", "arch": "x86_64", "partition": "x86", "state": "idle", "cpus_alloc": 0, "cpus_total": 16, "jobs": []},
+			{"name": "arm-10", "arch": "aarch64", "partition": "arm", "state": "allocated", "cpus_alloc": 4, "cpus_total": 4, "jobs": ["7"]},
+			{"name": "arm-2", "arch": "aarch64", "partition": "arm", "state": "DRAINING*", "cpus_alloc": 2, "cpus_total": 4, "jobs": []},
+			{"name": "", "state": "idle"},
+			"junk",
+		],
+		"jobs": [
+			{"id": "7", "name": "Nix Build - abcdefghijklmnopqrstuvwxyz012345-example-1.drv", "partition": "arm", "node": "arm-10", "state": "RUNNING", "elapsed_s": 3725, "user": "ci"},
+			{"id": "8", "name": "other", "node": "arm-2", "state": "running", "elapsed_s": 5},
+			{"id": "9", "name": "later", "node": "", "state": "pending", "elapsed_s": 0},
+			{"id": "", "name": "no id"},
+		],
+	}
+
+
+func ids(jobs: Array) -> Array:
+	return jobs.map(func(job: Fleet.Job) -> String: return job.id)
+
+
+func test_parse_keeps_named_hosts_in_natural_order() -> void:
+	var fleet := Fleet.parse(snapshot())
+	equal(fleet.hosts.map(func(host: Fleet.Host) -> String: return host.name), ["arm-2", "arm-10", "x86-1"])
+	equal([fleet.polled_at, fleet.label, fleet.jobs.size()], ["2026-01-01T00:00:00Z", "lab", 3])
+	equal([fleet.hosts[1].cpus_alloc, fleet.hosts[1].cpus_total, fleet.hosts[1].job_ids], [4, 4, ["7"]])
+
+
+func test_parse_tolerates_garbage() -> void:
+	equal(Fleet.parse(null).hosts.size(), 0)
+	equal(Fleet.parse([1]).jobs.size(), 0)
+	equal(Fleet.parse({"nodes": "x", "jobs": 3}).summary(), "0 nodes: none · 0 running")
+
+
+func test_states_normalize_slurm_spellings() -> void:
+	var raw := ["idle*", "ALLOCATED+", "mixed~", "draining", "drained", "down*", "fail", "completing", "planned", "unknown"]
+	equal(raw.map(Fleet.normalize_state), ["idle", "allocated", "mixed", "drain", "drain", "down", "down", "allocated", "other", "down"])
+
+
+func test_groups_by_arch_with_unknown_last() -> void:
+	var fleet := Fleet.parse(snapshot())
+	fleet.hosts[0].arch = ""
+	var groups := fleet.groups()
+	equal(groups.map(func(group: Dictionary) -> String: return group["arch"]), ["aarch64", "x86_64", ""])
+	equal(groups[0]["hosts"].size(), 1)
+
+
+func test_counts_and_summary() -> void:
+	var fleet := Fleet.parse(snapshot())
+	equal(fleet.counts(), {"idle": 1, "allocated": 1, "drain": 1})
+	equal(fleet.summary(), "3 nodes: 1 idle, 1 allocated, 1 drain · 2 running, 1 pending")
+
+
+func test_jobs_on_host_by_id_or_node_name() -> void:
+	var fleet := Fleet.parse(snapshot())
+	equal(ids(fleet.jobs_on(fleet.hosts[1])), ["7"])
+	equal(ids(fleet.jobs_on(fleet.hosts[0])), ["8"])
+	equal(fleet.jobs_on(fleet.hosts[2]).size(), 0)
+	equal([fleet.running_jobs().size(), fleet.pending_jobs()], [2, 1])
+
+
+func test_elapsed_text() -> void:
+	equal([0, 59, 60, 3599, 3725, 86400 + 7200].map(Fleet.elapsed_text), ["<1m", "<1m", "1m", "59m", "1h 02m", "1d 2h"])
+
+
+func test_short_name_drops_prefix_hash_and_drv() -> void:
+	equal(Fleet.short_name("Nix Build - abcdefghijklmnopqrstuvwxyz012345-example-1.drv"), "example-1")
+	equal(Fleet.short_name("plain name"), "plain name")
+	equal(Fleet.short_name("a - b - c.drv"), "c")
+	equal(Fleet.short_name(""), "")

@@ -28,6 +28,11 @@ var _banner: VBoxContainer
 var _contact: String
 var _telemetry := TelemetryPanel.new()
 var _detections := DetectionScreen.new()
+var _sensor := CanvasLayer.new()
+var _feed := VBoxContainer.new()
+var _traffic := VBoxContainer.new()
+var _fleet: FleetPanel
+var _inset := 0.0
 
 
 func _init(banner: bool, dect: String) -> void:
@@ -64,7 +69,7 @@ static func monospace(bold: bool = false) -> Font:
 
 
 func _ready() -> void:
-	var sensor := CanvasLayer.new()
+	var sensor := _sensor
 	sensor.layer = -1
 	sensor.add_child(_detections)
 	add_child(sensor)
@@ -76,10 +81,8 @@ func _ready() -> void:
 		header.add_child(_label(line, 17, SUBTITLE_COLOR))
 	add_child(header)
 
-	var feed := VBoxContainer.new()
-	feed.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	var feed := _feed
 	feed.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	feed.position += Vector2(18, -18)
 	feed.add_theme_constant_override("separation", 0)
 	for i in World.MAX_HEADLINES:
 		var line := _label("", 15, Color.WHITE)
@@ -87,11 +90,9 @@ func _ready() -> void:
 		_headlines.push_front(line)
 	sensor.add_child(feed)
 
-	var traffic := VBoxContainer.new()
-	traffic.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	var traffic := _traffic
 	traffic.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	traffic.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	traffic.position += Vector2(-18, -18)
 	traffic.add_theme_constant_override("separation", 0)
 	for i in World.MAX_MESSAGES:
 		var line := _label("", 12, Color.WHITE)
@@ -105,9 +106,24 @@ func _ready() -> void:
 	sensor.add_child(traffic)
 
 	sensor.add_child(_telemetry)
+	_place_bottom_feeds()
 
 	if _banner:
 		_build_banner()
+
+
+## Shows the fleet band under the feeds; the feeds move up by its height while it is visible.
+func attach_fleet(panel: FleetPanel) -> void:
+	_fleet = panel
+	_sensor.add_child(panel)
+	_sensor.move_child(panel, 1)
+
+
+func _place_bottom_feeds() -> void:
+	_feed.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	_feed.position += Vector2(18, -18 - _inset)
+	_traffic.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_traffic.position += Vector2(-18, -18 - _inset)
 
 
 func _build_banner() -> void:
@@ -134,6 +150,10 @@ func _build_banner() -> void:
 
 func draw(world: World, transmission: Transmission, camera: Camera3D) -> void:
 	_detections.track(world, camera)
+	var inset := _fleet.height() if _fleet and _fleet.visible else 0.0
+	if inset != _inset:
+		_inset = inset
+		_place_bottom_feeds()
 	_telemetry.show_readout(transmission.telemetry(Time.get_unix_time_from_system(), world.average_network()), transmission.link_degraded)
 	_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe)
 	_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe)
