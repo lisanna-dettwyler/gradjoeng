@@ -391,14 +391,14 @@ func _worker_anchors() -> Dictionary:
 	return anchors
 
 
-## The celestial list's keys: `l` opens or closes it; while it shows, its navigation keys (and Esc)
+## The list's keys: `l` opens or closes it; while it shows, its navigation keys (and Esc)
 ## go to it. True when the key was taken.
 func _list_key(keycode: int) -> bool:
 	if keycode == KEY_L:
 		celestial_list.toggle()
 		if celestial_list.visible:
 			panels.opened("list")
-			hud.flash("l: celestial list open (type to filter, enter selects, esc closes)")
+			hud.flash("l: list open (type to filter, enter selects, esc closes)")
 		return true
 	if not celestial_list.visible:
 		return false

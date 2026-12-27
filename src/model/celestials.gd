@@ -26,6 +26,8 @@ class Entry:
 	var name := ""
 	var state := ""
 	var detail := ""
+	## The body's colour in the view (its state's, its pool's, its kind's).
+	var color := Color.WHITE
 
 	func row() -> PackedStringArray:
 		return PackedStringArray([kind, name, state, detail])
@@ -83,7 +85,7 @@ static func entries(world: World, moons: FleetMoons, with_builds: bool) -> Array
 		result.append(_worker(world, worker))
 	if moons:
 		for moon in moons.ordered():
-			result.append(_moon(moon))
+			result.append(_moon(moon, moons.color_of(moon)))
 	for evaluation in world.evaluations.values():
 		result.append(_evaluation(world, evaluation))
 	for cache in world.caches.values():
@@ -130,7 +132,7 @@ static func describe(world: World, moons: FleetMoons, kind: String, id: String) 
 			if moons:
 				for moon in moons.ordered():
 					if moon.name == id:
-						return _moon(moon)
+						return _moon(moon, moons.color_of(moon))
 		"evaluation":
 			return _evaluation(world, world.evaluations[id]) if world.evaluations.has(id) else null
 		"cache":
@@ -285,46 +287,47 @@ static func evaluation_detail(evaluation: Bodies.Evaluation) -> String:
 
 
 static func _sun(world: World) -> Entry:
-	return _entry("sun", "", Header.TITLE, "server", "%d workers · %d evaluations · %d caches" % [world.workers.size(), world.evaluations.size(), world.caches.size()])
+	return _entry("sun", "", Header.TITLE, "server", "%d workers · %d evaluations · %d caches" % [world.workers.size(), world.evaluations.size(), world.caches.size()], Palette.kind("sun"))
 
 
 static func _worker(world: World, worker: Bodies.Worker) -> Entry:
 	var state := "offline" if not worker.connected else ("unstable" if worker.unstable else "connected")
-	return _entry("worker", worker.id, world.worker_label(worker), state, worker_detail(worker))
+	return _entry("worker", worker.id, world.worker_label(worker), state, worker_detail(worker), Palette.kind("worker") if worker.connected else Palette.TONES["bad"])
 
 
-static func _moon(moon: FleetMoons.Moon) -> Entry:
+static func _moon(moon: FleetMoons.Moon, color: Color = Palette.kind("moon")) -> Entry:
 	var host: Fleet.Host = moon.host
 	var detail := "%d/%d cpus · %d jobs" % [host.cpus_alloc, host.cpus_total, host.job_ids.size()] if host else ""
 	if host and host.activity:
 		detail += " · " + host.activity
-	return _entry("moon", moon.name, moon.name, moon.state, detail)
+	return _entry("moon", moon.name, moon.name, moon.state, detail, color)
 
 
 static func _evaluation(world: World, evaluation: Bodies.Evaluation) -> Entry:
-	return _entry("evaluation", evaluation.id, evaluation_name(world, evaluation), evaluation.phase, evaluation_detail(evaluation))
+	return _entry("evaluation", evaluation.id, evaluation_name(world, evaluation), evaluation.phase, evaluation_detail(evaluation), Palette.state(evaluation.phase) if Palette.STATES.has(evaluation.phase) else Palette.kind("evaluation"))
 
 
 static func _cache(world: World, cache: Bodies.Cache) -> Entry:
-	return _entry("cache", cache.id, world.cache_label(cache), "cache", "binary cache of the instance")
+	return _entry("cache", cache.id, world.cache_label(cache), "cache", "binary cache of the instance", Palette.kind("cache"))
 
 
 static func _beacon(beacon: Substituters.Entry) -> Entry:
 	var detail := "×%d" % maxi(beacon.count, beacon.total)
 	if not beacon.recent.is_empty():
 		detail += " · last " + beacon.recent[0]
-	return _entry("beacon", beacon.id, beacon.display, Substituters.kind_text(beacon.kind), detail)
+	return _entry("beacon", beacon.id, beacon.display, Substituters.kind_text(beacon.kind), detail, beacon.color)
 
 
 static func _build(world: World, evaluation: Bodies.Evaluation, build: Bodies.Build) -> Entry:
-	return _entry("build", "%s/%s" % [evaluation.id, build.id], world.names.get(build.id, "build %s" % build.id.substr(0, 8)), build.state, "in " + evaluation_name(world, evaluation))
+	return _entry("build", "%s/%s" % [evaluation.id, build.id], world.names.get(build.id, "build %s" % build.id.substr(0, 8)), build.state, "in " + evaluation_name(world, evaluation), Palette.state(build.state))
 
 
-static func _entry(kind: String, id: String, name: String, state: String, detail: String) -> Entry:
+static func _entry(kind: String, id: String, name: String, state: String, detail: String, color: Color = Color.WHITE) -> Entry:
 	var entry := Entry.new()
 	entry.kind = kind
 	entry.id = id
 	entry.name = name
 	entry.state = state
 	entry.detail = detail
+	entry.color = color
 	return entry

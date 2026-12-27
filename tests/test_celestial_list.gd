@@ -11,7 +11,7 @@ func fixtures() -> Array:
 
 
 func shown(panel: CelestialList) -> Array:
-	return panel.row_buttons.filter(func(button: Button) -> bool: return button.visible).map(func(button: Button) -> String: return button.text)
+	return Array(panel.rows.texts())
 
 
 func test_rows_follow_the_query_and_the_cursor() -> void:
@@ -51,7 +51,7 @@ func test_enter_selects_the_row_and_esc_closes() -> void:
 	panel.key(KEY_DOWN)
 	check(panel.key(KEY_ENTER))
 	equal(picked, [["moon", "arm-0", "arm-0"]])
-	panel.row_buttons[4].pressed.emit()
+	panel.rows.picked.emit(4)
 	equal(picked.back(), ["evaluation", "e1", "gobgp.nix"], "a click on a row selects it")
 	equal(panel.model.cursor, 4)
 	panel.visible = true
@@ -76,6 +76,25 @@ func test_layout_at_the_left_edge_under_the_header() -> void:
 	equal([panel.offset_left, panel.offset_right, panel.offset_top], [CelestialList.MARGIN, CelestialList.MARGIN + CelestialList.WIDTH, CelestialList.TOP])
 	panel.set_inset(100.0)
 	equal(panel.offset_bottom, -100.0 - CelestialList.MARGIN)
-	equal(CelestialList._fit("a-very-long-name-indeed-yes", 10), "a-very-lo…")
-	equal(CelestialList._fit("ab", 4), "ab  ")
+	equal(ListRows.fit("a-very-long-name-indeed-yes", 10), "a-very-lo…")
+	equal(ListRows.fit("ab", 4), "ab  ")
+	panel.free()
+
+
+func test_rows_carry_their_kinds_glyph_in_the_bodys_colour() -> void:
+	var panel := CelestialList.new()
+	var parts := fixtures()
+	panel.refresh(parts[0], parts[1])
+	equal(panel.rows.rows.size(), 7)
+	equal(panel.rows.rows[0]["kind"], "sun")
+	equal(panel.rows.rows[0]["color"], Palette.kind("sun"))
+	equal(panel.rows.rows[1]["cells"][0], "worker")
+	equal(panel.rows.rows[2]["color"], parts[1].color_of(parts[1].moons["arm-0"]), "a slurm node in its pool's colour")
+	equal(panel.rows.rows[4]["cells"], ["evaluation", "gobgp.nix", "queued", "3 builds · 1 building · 2 queued"])
+	equal(panel.rows.rows[4]["color"], Palette.state("queued"), "an evaluation in its phase's colour")
+	equal(panel.rows.cursor, 0)
+	equal(panel.rows.custom_minimum_size.y, ListRows.ROW_HEIGHT * 8, "a header row and seven rows")
+	equal(ListRows.HEADERS, ["kind", "name", "state", "detail"])
+	var crescent := KindIcon.crescent(Vector2.ZERO, 10.0)
+	check(crescent.size() > 30 and crescent[0].x > 0.0 and crescent[0].x < 3.0, "the crescent's horns meet right of the centre")
 	panel.free()

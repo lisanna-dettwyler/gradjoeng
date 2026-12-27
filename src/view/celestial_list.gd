@@ -4,8 +4,9 @@
 
 class_name CelestialList
 extends PanelContainer
-## The list of every selectable body, at the left edge under the header: a search box, a row per
-## body (kind, name, state, detail) with a cursor, the builds behind the filter. Keyboard first:
+## The list of every selectable body, at the left edge under the header: a search box, a grid with
+## a row per body (its kind's glyph in its colour, kind, name, state, detail) and a cursor, the
+## builds behind the filter. Keyboard first:
 ## typing filters, up/down (j/k outside the box) move, Enter selects (the camera locks on the body),
 ## Tab leaves the box, Esc closes; a click on a row selects it too. The model decides what is
 ## listed; this draws it and emits the choice.
@@ -20,8 +21,7 @@ const MARGIN := 10.0
 ## Below the header box.
 const TOP := 180.0
 const ROWS := 26
-const COLUMNS := [11, 30, 13]
-const DETAIL_WIDTH := 40
+const TITLE := "LIST"
 const TEXT := Color("e6e6f5")
 const DIM := Color(1, 1, 1, 0.55)
 const FILL := Color(0.02, 0.02, 0.06, 0.82)
@@ -34,7 +34,7 @@ var listing := Celestials.Listing.new()
 var search: LineEdit
 var count_label: Label
 var note_label: Label
-var row_buttons: Array[Button] = []
+var rows := ListRows.new()
 var _inset := 0.0
 var _first := 0
 
@@ -50,7 +50,7 @@ func _init() -> void:
 	add_child(column)
 	var title_row := HBoxContainer.new()
 	title_row.add_theme_constant_override("separation", 8)
-	title_row.add_child(ControlsPanel._label("CELESTIALS", 11, DetectionOverlay.ACCENT, true))
+	title_row.add_child(ControlsPanel._label(TITLE, 11, DetectionOverlay.ACCENT, true))
 	count_label = ControlsPanel._label("", 9, DIM)
 	title_row.add_child(count_label)
 	column.add_child(title_row)
@@ -61,18 +61,8 @@ func _init() -> void:
 	search.text_changed.connect(set_query)
 	search.gui_input.connect(_on_search_input)
 	column.add_child(search)
-	column.add_child(ControlsPanel._label(_columns("kind", "name", "state", "detail"), 9, DIM))
-	for _i in ROWS:
-		var button := ControlsPanel._button("", 10)
-		button.visible = false
-		button.flat = true
-		button.clip_text = true
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-		var index := row_buttons.size()
-		button.pressed.connect(func() -> void: _pick(_first + index))
-		row_buttons.append(button)
-		column.add_child(button)
+	rows.picked.connect(func(index: int) -> void: _pick(_first + index))
+	column.add_child(rows)
 	note_label = ControlsPanel._label("", 9, DIM)
 	note_label.visible = false
 	column.add_child(note_label)
@@ -135,15 +125,11 @@ func refresh(world: World, moons: FleetMoons) -> void:
 	model.clamp_cursor(count)
 	count_label.text = "%d listed" % count + (" · %d builds behind the filter" % listing.builds_total if listing.builds_total else "")
 	_first = clampi(model.cursor - ROWS / 2, 0, maxi(count - ROWS, 0))
-	for index in ROWS:
-		var at := _first + index
-		var shown := at < count
-		row_buttons[index].visible = shown
-		if shown:
-			var entry := listing.rows[at]
-			var current := at == model.cursor
-			row_buttons[index].text = ("▸ " if current else "  ") + _columns(Celestials.label_of(entry.kind), Celestials.short_name(entry.kind, entry.name), entry.state, entry.detail)
-			row_buttons[index].add_theme_color_override("font_color", DetectionOverlay.ACCENT if current else TEXT)
+	var shown: Array[Dictionary] = []
+	for at in range(_first, mini(_first + ROWS, count)):
+		var entry := listing.rows[at]
+		shown.append({"kind": entry.kind, "color": entry.color, "cells": [Celestials.label_of(entry.kind), Celestials.short_name(entry.kind, entry.name), entry.state, entry.detail]})
+	rows.set_rows(shown, model.cursor - _first)
 	var notes := PackedStringArray()
 	if listing.hidden_builds > 0:
 		notes.append("%d more builds: narrow the filter" % listing.hidden_builds)
@@ -214,10 +200,3 @@ func _pick(at: int) -> void:
 		model.cursor = at
 		select_current()
 
-
-static func _columns(kind: String, name: String, state: String, detail: String) -> String:
-	return "%s %s %s %s" % [_fit(kind, COLUMNS[0]), _fit(name, COLUMNS[1]), _fit(state, COLUMNS[2]), detail.left(DETAIL_WIDTH)]
-
-
-static func _fit(text: String, width: int) -> String:
-	return (text.left(width - 1) + "…" if text.length() > width else text).rpad(width)
