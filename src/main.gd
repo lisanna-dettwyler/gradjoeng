@@ -32,6 +32,8 @@ var control_state := {}
 var controls_panel: ControlsPanel
 var celestial_list: CelestialList
 var focus := Focus.new()
+## The open panels in the order they opened: Esc closes the last.
+var panels := PanelStack.new()
 var _press_at := Vector2.INF
 ## Pixels a press may travel and still count as a click rather than a drag.
 const CLICK_SLACK := 4.0
@@ -60,14 +62,16 @@ func _ready() -> void:
 	controls_panel.visible = false
 	controls_panel.configured = options.control_url != ""
 	controls_panel.requested.connect(_on_control_request)
-	controls_panel.toggled.connect(func(open: bool) -> void: hud.flash("c: controls panel %s" % ("open (c again closes it)" if open else "closed")))
+	controls_panel.toggled.connect(_on_controls_toggled)
+	controls_panel.escaped.connect(_escape)
 	hud.attach_controls(controls_panel)
 	moon_overlay.shields.append(controls_panel)
 	moon_overlay.shields.append(controls_panel.tab)
 	celestial_list = CelestialList.new()
 	celestial_list.visible = false
 	celestial_list.selected.connect(_on_celestial_selected)
-	celestial_list.closed.connect(func() -> void: hud.flash("l: list closed"))
+	celestial_list.closed.connect(_on_list_closed)
+	celestial_list.escaped.connect(_escape)
 	hud.attach_list(celestial_list)
 	moon_overlay.shields.append(celestial_list)
 	if options.fleet_url:
@@ -111,6 +115,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
+	if event.keycode == KEY_ESCAPE:
+		_escape()
+		get_viewport().set_input_as_handled()
+		return
 	if _list_key(event.keycode) or _control_key(event.keycode):
 		get_viewport().set_input_as_handled()
 		return
@@ -125,20 +133,63 @@ func _unhandled_input(event: InputEvent) -> void:
 				file_source.clock.shift_speed(-1)
 		KEY_F:
 			if fleet_panel:
-				fleet_panel.visible = not fleet_panel.visible
+				_show_fleet_panel(not fleet_panel.visible)
 		KEY_M:
 			if fleet_moons:
 				moon_overlay.visible = not moon_overlay.visible
 		KEY_F11:
 			var fullscreen := get_window().mode == Window.MODE_FULLSCREEN
 			get_window().mode = Window.MODE_WINDOWED if fullscreen else Window.MODE_FULLSCREEN
-		KEY_ESCAPE:
-			if focus.active():
-				_release_focus()
-			else:
-				get_tree().quit()
 		KEY_Q:
 			get_tree().quit()
+
+
+## Esc closes what is open, topmost first: a pending arm's confirm box, then the panel opened last
+## (the list, the controls panel, the fleet panel). With nothing open it does nothing; it never
+## quits (`q` does).
+func _escape() -> void:
+	if controls_panel.visible and controls_panel.desk.pending:
+		controls_panel.desk.cancel(ApiSource.now())
+		return
+	match panels.top(_panel_showing):
+		"list":
+			celestial_list.close()
+		"controls":
+			controls_panel.toggle()
+		"fleet":
+			_show_fleet_panel(false)
+
+
+func _panel_showing(name: String) -> bool:
+	match name:
+		"list":
+			return celestial_list.visible
+		"controls":
+			return controls_panel.visible
+		"fleet":
+			return fleet_panel != null and fleet_panel.visible
+	return false
+
+
+func _show_fleet_panel(on: bool) -> void:
+	fleet_panel.visible = on
+	if on:
+		panels.opened("fleet")
+	else:
+		panels.closed("fleet")
+
+
+func _on_controls_toggled(open: bool) -> void:
+	if open:
+		panels.opened("controls")
+	else:
+		panels.closed("controls")
+	hud.flash("c: controls panel %s" % ("open (c again closes it)" if open else "closed"))
+
+
+func _on_list_closed() -> void:
+	panels.closed("list")
+	hud.flash("l: list closed")
 
 
 func _set_paused(value: bool) -> void:
@@ -228,6 +279,7 @@ func _list_key(keycode: int) -> bool:
 	if keycode == KEY_L:
 		celestial_list.toggle()
 		if celestial_list.visible:
+			panels.opened("list")
 			hud.flash("l: celestial list open (type to filter, enter selects, esc closes)")
 		return true
 	if not celestial_list.visible:
@@ -248,8 +300,8 @@ func _on_celestial_selected(kind: String, id: String, name: String) -> void:
 	hud.flash("following %s %s" % [kind, name])
 
 
-## The controls panel's keys: `c` shows or hides it; while it shows, Esc cancels a pending arm and
-## the desk's keys (`a`, the controls' own) go to it. True when the key was taken.
+## The controls panel's keys: `c` shows or hides it; while it shows, the desk's keys (`a`, the
+## controls' own) go to it. True when the key was taken.
 func _control_key(keycode: int) -> bool:
 	var key := Controls.key_name(keycode)
 	if key == Controls.KEY_PANEL:
@@ -257,9 +309,6 @@ func _control_key(keycode: int) -> bool:
 		return true
 	if not controls_panel.visible:
 		return false
-	if keycode == KEY_ESCAPE and controls_panel.desk.pending:
-		controls_panel.desk.cancel(ApiSource.now())
-		return true
 	return controls_panel.key_press(key, ApiSource.now())
 
 

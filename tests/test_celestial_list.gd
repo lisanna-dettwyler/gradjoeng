@@ -57,6 +57,15 @@ func test_enter_selects_the_row_and_esc_closes() -> void:
 	panel.visible = true
 	check(panel.key(KEY_ESCAPE))
 	equal([panel.visible, closed[0]], [false, 1])
+	var escaped := [0]
+	panel.escaped.connect(func() -> void: escaped[0] += 1)
+	panel.open()
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	panel._on_search_input(esc)
+	equal([panel.visible, escaped[0]], [true, 1], "Esc in the box asks the owner, who closes the topmost panel")
+	panel.close()
 	panel.toggle()
 	check(panel.visible)
 	panel.free()

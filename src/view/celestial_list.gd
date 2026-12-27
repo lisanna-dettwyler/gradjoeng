@@ -12,6 +12,8 @@ extends PanelContainer
 
 signal selected(kind: String, id: String, name: String)
 signal closed
+## Esc pressed inside the filter box: the owner closes the topmost panel (this one, usually).
+signal escaped
 
 const WIDTH := 660.0
 const MARGIN := 10.0
@@ -196,7 +198,10 @@ func _on_search_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed:
 		return
 	match event.keycode:
-		KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN, KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE:
+		KEY_ESCAPE:
+			search.accept_event()
+			escaped.emit()
+		KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN, KEY_ENTER, KEY_KP_ENTER:
 			key(event.keycode)
 			search.accept_event()
 		KEY_TAB:

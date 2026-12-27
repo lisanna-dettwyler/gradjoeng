@@ -14,6 +14,8 @@ extends PanelContainer
 signal requested(path: String, body: Dictionary)
 ## The panel opened or closed (by its key or its tab).
 signal toggled(open: bool)
+## Esc pressed inside the reason line: the owner closes the topmost thing (the confirm box).
+signal escaped
 
 const WIDTH := 332.0
 const MARGIN := 10.0
@@ -130,6 +132,13 @@ func _layout() -> void:
 func set_inset(bottom: float) -> void:
 	_inset = bottom
 	offset_bottom = -bottom - MARGIN
+
+
+## Esc inside the reason line goes to the owner's universal Esc (it cancels the arm).
+func _on_reason_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		reason_edit.accept_event()
+		escaped.emit()
 
 
 ## Opens or closes the panel (the key `c`, the tab); the tab follows.
@@ -344,6 +353,7 @@ func _build_confirm_box() -> void:
 	reason_edit.add_theme_font_size_override("font_size", 11)
 	reason_edit.text_changed.connect(func(text: String) -> void: desk.reason = text)
 	reason_edit.text_submitted.connect(func(_text: String) -> void: send(desk.fire(ApiSource.now())))
+	reason_edit.gui_input.connect(_on_reason_input)
 	column.add_child(reason_edit)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)

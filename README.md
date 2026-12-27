@@ -143,9 +143,9 @@ When no headline has arrived yet, or the newest one is a minute old, the bottom 
 | `a` | Toggle ARMED (controls panel open) |
 | `d` `u` `i` `x` `k` `h` … | The controls' own keys (controls panel open): arm on the first press, fire on the second within the window |
 | `F11` | Fullscreen |
-| `Esc` | Cancel a pending arm (controls panel open); release the followed body; or quit from the overview |
+| `Esc` | Close what is open, topmost first: a pending arm's confirm box, then the panel opened last (the list, the controls panel, the fleet panel); with nothing open it does nothing, and it never quits |
 | Drag / wheel | Orbit the camera around the body it is locked on / zoom toward it; the camera is always centred on a body (the server when none is followed) and never pans into empty space |
-| Click | Follow the body under the pointer (the server, a worker, a cache, an evaluation, a build, a fleet moon); the same body again, or `Esc`, returns to the server. A followed body that leaves hands the camera to its parent (a build's evaluation) or the server, with a short glide |
+| Click | Follow the body under the pointer (the server, a worker, a cache, an evaluation, a build, a fleet moon); the same body again returns to the server. A followed body that leaves hands the camera to its parent (a build's evaluation) or the server, with a short glide |
 | `q` | Quit |
 
 ## Development
