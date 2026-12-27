@@ -9,8 +9,13 @@ extends PanelContainer
 ## control's outcome under it, the jobs on the
 ## selected node, the confirm box while an arm is pending (the server's confirm text, the exact
 ## command the fire runs, the countdown, a reason line when the control takes one, FIRE and CANCEL),
-## the notice and the newest results. Plain and operator-grade: no motion in the action path. The
-## desk decides; this only draws it and emits the requests.
+## the notice and the newest results. The panel is as tall as its content, at most the window's
+## height above the fleet band; taller content scrolls (the wheel, PageUp/PageDown, Home/End),
+## and the confirm box of an arm or the outcome of a fire scrolls into view by itself. Every
+## line wraps at the panel's width, a button clips its caption (the whole text in its tooltip),
+## and an outcome shows at most OUTCOME_LINES lines (the whole text is in the feed). Plain and
+## operator-grade: no motion in the action path. The desk decides; this only draws it and emits
+## the requests.
 
 signal requested(path: String, body: Dictionary)
 ## The panel opened or closed (by its key or its tab).
@@ -26,6 +31,10 @@ const TAB_CLOSED := "◂ c controls · l list"
 const TAB_OPEN := "▸ c close"
 const TITLE := "CONTROLS"
 const JOB_ROWS := 6
+## Lines an outcome shows under its control before an ellipsis (the whole text is in the feed).
+const OUTCOME_LINES := 3
+## Pixels a page key leaves of the previous page.
+const PAGE_OVERLAP := 20.0
 const TEXT := Color("e6e6f5")
 const DIM := Color(1, 1, 1, 0.55)
 const FILL := Color(0.02, 0.02, 0.06, 0.78)
@@ -34,12 +43,20 @@ const CONFIRM_FILL := Color(0.16, 0.05, 0.05, 0.9)
 const TONES := {"armed": Color("ff5d5d"), "dim": Color(1, 1, 1, 0.45), "warn": Color("ffd27f"), "error": Color("ff5d5d")}
 ## The reason line's own prompt, when the control names none.
 const REASON_PLACEHOLDER := "reason (optional, goes in the drain)"
-const FOOTER := "c closes · a toggles ARMED · a key arms its control, the same key again fires it · esc cancels"
+const FOOTER := "c closes · a toggles ARMED · a key arms its control, the same key again fires it · esc cancels · pgup/pgdn scroll (the wheel too)"
 
 var desk := ControlDesk.new()
 ## Whether a control server was named on the command line; the panel opens either way and says so.
 var configured := true
 var _inset := 0.0
+## The panel's height: its content's, at most the window's above the band (see _fit).
+var _height := 10000.0
+var _scroll := ScrollContainer.new()
+var _column := VBoxContainer.new()
+## What scrolls into view when it appears: the confirm box of an arm, the outcome of a fire.
+var _reveal: Control = null
+var _reveal_token := ""
+var _reveal_frames := 0
 ## The tab: a sibling of the panel on the HUD (a child would hide with it), placed by _layout_tab().
 var tab: Button
 var _title_row := HBoxContainer.new()
@@ -79,10 +96,10 @@ func _init() -> void:
 	_layout()
 	_build_tab()
 	visibility_changed.connect(_on_visibility_changed)
-	var scroll := ScrollContainer.new()
+	var scroll := _scroll
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(scroll)
-	var column := VBoxContainer.new()
+	var column := _column
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation", 4)
 	scroll.add_child(column)
@@ -94,6 +111,7 @@ func _init() -> void:
 		_title_row.add_child(badge)
 	column.add_child(_title_row)
 	_style(_cluster, 9, DIM)
+	_cluster.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style(_selection, 10, TEXT)
 	_selection.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style(highlight_label, 10, DetectionOverlay.ACCENT, true)
@@ -107,6 +125,7 @@ func _init() -> void:
 	_groups.add_theme_constant_override("separation", 3)
 	column.add_child(_groups)
 	_style(_jobs_title, 9, DIM)
+	_jobs_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_jobs_title)
 	_jobs.add_theme_constant_override("separation", 1)
 	column.add_child(_jobs)
@@ -123,30 +142,79 @@ func _init() -> void:
 		_results.append(line)
 		column.add_child(line)
 	_style(status_label, 9, TONES["error"])
+	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(status_label)
 	var footer := _label(FOOTER, 9, DIM)
 	footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(footer)
 
 
-## The rectangle at the right edge, anchored to the viewport; set again once in the tree, since
-## anchors applied before a parent exists measure a zero-sized parent.
+## The rectangle at the right edge, anchored to the viewport's top right; set again once in the
+## tree, since anchors applied before a parent exists measure a zero-sized parent.
 func _ready() -> void:
 	_layout()
 
 
 func _layout() -> void:
-	set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+	set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	offset_left = -WIDTH - MARGIN
 	offset_right = -MARGIN
 	offset_top = MARGIN
-	offset_bottom = -_inset - MARGIN
+	offset_bottom = MARGIN + _height
 
 
 ## The fleet band's height: the panel stops above it.
 func set_inset(bottom: float) -> void:
 	_inset = bottom
-	offset_bottom = -bottom - MARGIN
+	_fit()
+
+
+## The panel's height for its content: the content's own, at most the window's above the band
+## and the margins.
+static func fit_height(content: float, window: float, inset: float) -> float:
+	return clampf(content, 0.0, maxf(0.0, window - inset - 2.0 * MARGIN))
+
+
+## The scroll position that keeps the content in view: never past its end.
+static func scroll_clamp(target: float, content: float, visible: float) -> float:
+	return clampf(target, 0.0, maxf(0.0, content - visible))
+
+
+## Sizes the panel to its content (measured as laid out last frame) and the window.
+func _fit() -> void:
+	if not is_inside_tree():
+		return
+	var content := _column.get_combined_minimum_size().y + get_theme_stylebox("panel").get_minimum_size().y
+	var height := fit_height(content, get_viewport_rect().size.y, _inset)
+	if absf(height - _height) > 0.5:
+		_height = height
+		offset_bottom = offset_top + height
+
+
+func content_height() -> float:
+	return _column.get_combined_minimum_size().y
+
+
+func scroll_to(target: float) -> void:
+	_scroll.scroll_vertical = int(scroll_clamp(target, content_height(), _scroll.size.y))
+
+
+## PageUp and PageDown scroll the panel a page, Home and End to its ends; true when the key was
+## taken.
+func scroll_key(keycode: int) -> bool:
+	var page := maxf(_scroll.size.y - PAGE_OVERLAP, PAGE_OVERLAP)
+	match keycode:
+		KEY_PAGEUP:
+			scroll_to(_scroll.scroll_vertical - page)
+		KEY_PAGEDOWN:
+			scroll_to(_scroll.scroll_vertical + page)
+		KEY_HOME:
+			scroll_to(0.0)
+		KEY_END:
+			scroll_to(content_height())
+		_:
+			return false
+	return true
 
 
 ## Esc inside the reason line goes to the owner's universal Esc (it cancels the arm).
@@ -255,6 +323,30 @@ func refresh(now: float, failing_for: float = 0.0) -> void:
 	var status := desk.status_text(failing_for, configured)
 	status_label.text = status
 	status_label.visible = status != ""
+	_fit()
+	_reveal_new(now)
+
+
+## When an arm's confirm box or a fire's outcome appears, it scrolls into view (two frames on,
+## once the layout holds it); the operator's own scrolling is left alone otherwise.
+func _reveal_new(now: float) -> void:
+	var open := desk.open_pending(now)
+	var token := ""
+	var target: Control = null
+	if open != null:
+		token = "arm:%s" % open.id
+		target = confirm_box
+	elif not desk.fired.is_empty() and outcome_labels.has(desk.fired["id"]):
+		token = "fire:%s:%s:%s" % [desk.fired["id"], desk.fired["at"], desk.fired["done"]]
+		target = outcome_labels[desk.fired["id"]]
+	if token != _reveal_token:
+		_reveal_token = token
+		_reveal = target
+		_reveal_frames = 2 if target != null else 0
+	if _reveal != null and _reveal_frames > 0:
+		_reveal_frames -= 1
+		if _reveal_frames == 0 and is_inside_tree() and _reveal.is_visible_in_tree():
+			_scroll.ensure_control_visible(_reveal)
 
 
 func badge_texts() -> PackedStringArray:
@@ -323,6 +415,7 @@ func _rebuild_groups(groups: Array[Controls.Group]) -> void:
 	_action_ids.clear()
 	for group in groups:
 		var title := _label(group.title, 9, DetectionOverlay.ACCENT, true)
+		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_group_titles.append(title)
 		_groups.add_child(title)
 		var lines := _label("", 9, DIM)
@@ -337,6 +430,8 @@ func _rebuild_groups(groups: Array[Controls.Group]) -> void:
 			_groups.add_child(button)
 			var outcome := _label("", 9, TEXT)
 			outcome.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			outcome.max_lines_visible = OUTCOME_LINES
+			outcome.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			outcome.visible = false
 			outcome_labels[action.id] = outcome
 			_groups.add_child(outcome)
@@ -366,6 +461,7 @@ func _show_jobs(controls: Controls, shown_kind: bool) -> void:
 			var job: Dictionary = jobs[index]
 			var marker := "▸ " if job["id"] == controls.selected_job else "  "
 			job_buttons[index].text = "%s%s %s %s %s" % [marker, job["id"], job["state"], job["elapsed"], job["name"]]
+			job_buttons[index].tooltip_text = "%s %s %s %s" % [job["id"], job["state"], job["elapsed"], job["name"]]
 			job_buttons[index].set_meta("job", job["id"])
 
 
@@ -375,7 +471,9 @@ func _build_confirm_box() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 4)
 	confirm_box.add_child(column)
-	column.add_child(_label("CONFIRM", 10, TONES["armed"], true))
+	var confirm_title := _label("CONFIRM", 10, TONES["armed"], true)
+	confirm_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(confirm_title)
 	_style(confirm_label, 10, TEXT)
 	confirm_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(confirm_label)
@@ -383,6 +481,7 @@ func _build_confirm_box() -> void:
 	runs_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(runs_label)
 	_style(countdown_label, 10, TEXT, true)
+	countdown_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(countdown_label)
 	reason_edit.placeholder_text = REASON_PLACEHOLDER
 	reason_edit.add_theme_font_override("font", Hud.monospace())
@@ -450,6 +549,8 @@ static func _button(text: String, size: int) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.clip_text = true
+	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	button.focus_mode = Control.FOCUS_NONE
 	button.add_theme_font_override("font", Hud.monospace())
 	button.add_theme_font_size_override("font_size", size)

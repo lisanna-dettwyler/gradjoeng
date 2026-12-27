@@ -125,8 +125,9 @@ func test_panel_lists_the_jobs_on_the_selected_node() -> void:
 func test_inset_and_width() -> void:
 	var panel_ := ControlsPanel.new()
 	panel_.set_inset(120.0)
-	equal(panel_.offset_bottom, -120.0 - ControlsPanel.MARGIN)
-	equal(panel_.offset_left, -ControlsPanel.WIDTH - ControlsPanel.MARGIN)
+	equal(panel_._inset, 120.0, "the band's height is kept for the fit")
+	equal(ControlsPanel.fit_height(2000.0, 648.0, 120.0), 648.0 - 120.0 - 2.0 * ControlsPanel.MARGIN, "the panel stops above the band")
+	equal([panel_.offset_left, panel_.offset_right, panel_.offset_top], [-ControlsPanel.WIDTH - ControlsPanel.MARGIN, -ControlsPanel.MARGIN, ControlsPanel.MARGIN])
 	panel_.tab.free()
 	panel_.free()
 
@@ -195,3 +196,49 @@ func test_the_outcome_line_sits_under_the_fired_control() -> void:
 	panel_.refresh(105.0)
 	equal(panel_.outcome_labels["cancel"].text, "↳ select a job", "a held-back control says why under itself")
 	check(not panel_.outcome_labels["inspect"].visible, "one outcome line at a time")
+
+
+func test_every_line_wraps_and_every_button_clips_so_nothing_runs_past_the_panel() -> void:
+	var panel_ := panel()
+	var script: GDScript = load("res://tests/test_controls.gd")
+	var snapshot: Dictionary = script.snapshot()
+	snapshot["jobs"] = [{"id": "7", "node": "n1", "state": "RUNNING", "elapsed": "1:02:03", "name": "a-job-whose-name-runs-on-and-on-and-on-well-past-the-panel-edge"}]
+	snapshot["results"] = [{"seq": 9, "at": "11:02PM", "text": "RESULT inspect n1: ✓ n1: Running · 0 restarts · 3h 2m · image 5f0555654816 · has nix-daemon · last event: Normal Started: Started container slurmd (3h ago)"}]
+	panel_.desk.update(Controls.parse(snapshot))
+	panel_.desk.fired = {"id": "inspect", "target": "n1", "since_seq": 0, "at": 100.0, "outcome": "✓ n1: Running · 0 restarts · 3h 2m · image 5f0555654816 · has nix-daemon · last event: Normal Started: Started container slurmd (3h ago)", "ok": true, "done": true}
+	panel_.refresh(101.0)
+	var plain := PackedStringArray()
+	for label in panel_.find_children("*", "Label", true, false):
+		if label.autowrap_mode == TextServer.AUTOWRAP_OFF and label.get_parent() != panel_._title_row and label.text != "results":
+			plain.append(label.text)
+	equal(plain, PackedStringArray(), "every line but the title row wraps")
+	for button in panel_.find_children("*", "Button", true, false):
+		if button != panel_.tab:
+			check(button.clip_text, "a button clips its caption: %s" % button.text)
+	check(panel_.job_buttons[0].tooltip_text.contains("a-job-whose-name-runs-on"), "the whole job line is in the tooltip")
+	var outcome: Label = panel_.outcome_labels["inspect"]
+	equal([outcome.max_lines_visible, outcome.text_overrun_behavior, outcome.autowrap_mode], [ControlsPanel.OUTCOME_LINES, TextServer.OVERRUN_TRIM_ELLIPSIS, TextServer.AUTOWRAP_WORD_SMART], "an outcome wraps and stops at a few lines")
+	check(outcome.text.begins_with("↳ ✓ n1: Running"))
+	panel_.tab.free()
+	panel_.free()
+
+
+func test_the_panel_is_as_tall_as_its_content_within_the_window_and_scrolls_within_it() -> void:
+	equal(ControlsPanel.fit_height(400.0, 648.0, 0.0), 400.0, "short content: the panel ends with it")
+	equal(ControlsPanel.fit_height(900.0, 648.0, 89.0), 648.0 - 89.0 - 2.0 * ControlsPanel.MARGIN, "1280x720 (a 1152x648 canvas) with the band: the window's height above it")
+	equal(ControlsPanel.fit_height(1200.0, 1080.0, 89.0), 1080.0 - 89.0 - 2.0 * ControlsPanel.MARGIN, "1920x1080 with the band")
+	equal(ControlsPanel.fit_height(1000.0, 1080.0, 0.0), 1000.0, "1920x1080 without the band: room enough")
+	for window in [648.0, 1080.0]:
+		for content in [500.0, 900.0, 1300.0]:
+			check(ControlsPanel.fit_height(content, window, 89.0) <= window - 89.0 - 2.0 * ControlsPanel.MARGIN, "the panel never runs past the window (%s in %s)" % [content, window])
+	equal(ControlsPanel.scroll_clamp(-50.0, 900.0, 600.0), 0.0, "never above the top")
+	equal(ControlsPanel.scroll_clamp(250.0, 900.0, 600.0), 250.0)
+	equal(ControlsPanel.scroll_clamp(1000.0, 900.0, 600.0), 300.0, "never past the end")
+	equal(ControlsPanel.scroll_clamp(100.0, 400.0, 600.0), 0.0, "content that fits does not scroll")
+	var panel_ := panel()
+	panel_.refresh(100.0)
+	equal(panel_.scroll_key(KEY_A), false, "a letter is not a scroll key")
+	check(panel_.scroll_key(KEY_PAGEDOWN) and panel_.scroll_key(KEY_PAGEUP) and panel_.scroll_key(KEY_HOME) and panel_.scroll_key(KEY_END), "the page keys are the panel's")
+	check(panel_.FOOTER.contains("pgup/pgdn"), "the footer names the scroll keys")
+	panel_.tab.free()
+	panel_.free()
