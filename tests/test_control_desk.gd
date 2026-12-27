@@ -321,6 +321,27 @@ func test_the_fired_controls_outcome_shows_under_it_and_reaches_the_feed() -> vo
 	equal(desk_.facts(), PackedStringArray(), "another host has none")
 
 
+func test_a_fires_whole_answer_is_asked_for_once_when_it_is_done() -> void:
+	var desk_ := desk()
+	desk_.controls.log_seq = 5
+	equal(desk_.result_due(), {}, "nothing fired")
+	desk_.press("i", 100.0)
+	desk_.answer("/control/arm", true, {"control": "inspect", "target": "n1", "confirm": "lab: I inspects n1", "runs": "kubectl get pod w-n1", "seconds": 10.0}, 100.5)
+	desk_.press("I", 101.0)
+	desk_.answer("/control/fire", true, {"control": "inspect", "target": "n1", "started": true}, 101.5)
+	equal(desk_.result_due(), {}, "not done yet")
+	var script: GDScript = load("res://tests/test_controls.gd")
+	var snapshot: Dictionary = script.snapshot()
+	snapshot["log_seq"] = 8
+	snapshot["results"] = [{"seq": 7, "at": "11:02PM", "text": "FIRE inspect n1: kubectl get pod w-n1"}, {"seq": 8, "at": "11:02PM", "text": "RESULT inspect n1: ✓ n1: Running"}]
+	desk_.update(Controls.parse(snapshot))
+	equal(desk_.result_due(), {"control": "inspect", "target": "n1"}, "done: the whole answer is due")
+	equal(desk_.result_due(), {}, "once")
+	desk_.press("I", 110.0)
+	desk_.answer("/control/arm", false, {"error": "ARMED off", "target": "n1"}, 110.5)
+	equal(desk_.result_due(), {}, "a refusal has no answer on the server")
+
+
 func test_a_refusal_and_a_held_back_control_show_their_reason_under_the_control() -> void:
 	var desk_ := desk()
 	equal(desk_.press("k", 100.0), {}, "cancel needs a job")

@@ -9,7 +9,8 @@ extends PanelContainer
 ## control's outcome under it, the jobs on the
 ## selected node, the confirm box while an arm is pending (the server's confirm text, the exact
 ## command the fire runs, the countdown, a reason line when the control takes one, FIRE and CANCEL),
-## the notice and the server's trouble; the key hints sit under the title. The panel is as tall as its content, at most the window's
+## the output pane (a highlighted build's log as it grows, or the whole answer of the control fired
+## last; `[` and `]` page it), the notice and the server's trouble; the key hints sit under the title. The panel is as tall as its content, at most the window's
 ## height above the fleet band; taller content scrolls (the wheel, PageUp/PageDown, Home/End),
 ## and the confirm box of an arm or the outcome of a fire scrolls into view by itself. Every
 ## line wraps at the panel's width, a button clips its caption (the whole text in its tooltip),
@@ -43,7 +44,7 @@ const CONFIRM_FILL := Color(0.16, 0.05, 0.05, 0.9)
 const TONES := {"armed": Color("ff5d5d"), "dim": Color(1, 1, 1, 0.45), "warn": Color("ffd27f"), "error": Color("ff5d5d")}
 ## The reason line's own prompt, when the control names none.
 const REASON_PLACEHOLDER := "reason (optional, goes in the drain)"
-const FOOTER := "c closes · a ARMED · key arms, again fires · esc · pgup/pgdn"
+const FOOTER := "c closes · a ARMED · key arms, again fires · esc · pgup/pgdn · [ ] output"
 
 var desk := ControlDesk.new()
 ## Whether a control server was named on the command line; the panel opens either way and says so.
@@ -80,6 +81,8 @@ var _action_ids: Array[String] = []
 var _jobs_title := Label.new()
 var _jobs := VBoxContainer.new()
 var job_buttons: Array[Button] = []
+## The whole text of one thing: a highlighted build's log, the fired control's answer.
+var output := OutputPane.new()
 var confirm_box := PanelContainer.new()
 var confirm_label := Label.new()
 var runs_label := Label.new()
@@ -128,6 +131,7 @@ func _init() -> void:
 	column.add_child(card)
 	_groups.add_theme_constant_override("separation", 3)
 	column.add_child(_groups)
+	column.add_child(output)
 	_style(_jobs_title, 9, DIM)
 	_jobs_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_jobs_title)
@@ -212,6 +216,26 @@ func scroll_key(keycode: int) -> bool:
 		_:
 			return false
 	return true
+
+
+## `[` and `]` page the output pane while it shows; true when the key was taken.
+func output_key(keycode: int) -> bool:
+	match keycode:
+		KEY_BRACKETLEFT:
+			return output.page(-1)
+		KEY_BRACKETRIGHT:
+			return output.page(1)
+	return false
+
+
+## The output pane shows a whole text: a build's log so far (live, done or failed) or the answer of
+## the fired control; the note joins the line count.
+func show_output(caption: String, text: String, state: String, note: String = "") -> void:
+	output.show_text(caption, text, state, note)
+
+
+func clear_output() -> void:
+	output.clear()
 
 
 ## Esc inside the reason line goes to the owner's universal Esc (it cancels the arm).

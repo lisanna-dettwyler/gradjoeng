@@ -56,6 +56,8 @@ var _news: Array[Dictionary] = []
 ## The control of the arm or fire last sent, for a refusal's outcome line.
 var _requested := ""
 var _hurried := -INF
+## The fire whose whole answer was asked for already (see result_due).
+var _result_taken := ""
 
 
 func update(snapshot: Controls) -> void:
@@ -140,6 +142,19 @@ func outcome_text(id: String, now: float) -> String:
 	if fired["done"]:
 		return fired["outcome"]
 	return "running… %d s" % int(now - fired["at"])
+
+
+## The fired control whose whole answer the server now holds, once per fire: {control, target}
+## when a fire the server ran is done and was not asked for yet, else {} (a refusal has no answer
+## on the server).
+func result_due() -> Dictionary:
+	if fired.is_empty() or not fired["done"] or fired.get("refused", false):
+		return {}
+	var key := "%s %s %d %s" % [fired["id"], fired["target"], fired["since_seq"], fired["at"]]
+	if key == _result_taken:
+		return {}
+	_result_taken = key
+	return {"control": fired["id"], "target": fired["target"]}
 
 
 ## Whether the control's outcome line is bad news (a failure, a refusal, a held-back control).
@@ -351,6 +366,7 @@ func answer(path: String, ok: bool, answer_: Dictionary, now: float) -> Dictiona
 			pending = null
 			if _requested:
 				fired = _outcome(_requested, str(answer_.get("target", "")), error, false, true, now)
+				fired["refused"] = true
 				_news.append({"text": "%s refused: %s" % [_requested, error], "tone": "bad"})
 		_arm_after_select = ""
 		_notify(error, true, now)

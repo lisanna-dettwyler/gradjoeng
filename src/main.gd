@@ -29,6 +29,8 @@ var fleet_health := FleetHealth.new()
 var _parents_tick := 0
 var selected_host := ""
 var control_poll: ControlPoll
+## The log the controls panel's output pane follows (a highlighted build's).
+var log_tail := LogTail.new()
 var controls := Controls.new()
 var control_state := {}
 var controls_panel: ControlsPanel
@@ -103,6 +105,9 @@ func _ready() -> void:
 	controls_panel.toggled.connect(_on_controls_toggled)
 	controls_panel.escaped.connect(_escape)
 	hud.attach_controls(controls_panel)
+	log_tail.token = options.token
+	log_tail.updated.connect(_on_log)
+	add_child(log_tail)
 	moon_overlay.shields.append(controls_panel)
 	moon_overlay.shields.append(controls_panel.tab)
 	celestial_list = CelestialList.new()
@@ -154,6 +159,7 @@ func _process(delta: float) -> void:
 	effects_overlay.show_selection(_selection_spot(), ApiSource.now())
 	if control_poll and controls_panel.desk.wants_poll(ApiSource.now()):
 		control_poll.poll()
+	_fetch_result()
 	if controls_panel.visible:
 		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
 	if celestial_list.visible:
@@ -371,6 +377,7 @@ func _on_controls_toggled(open: bool) -> void:
 		panels.opened("controls")
 	else:
 		panels.closed("controls")
+	_sync_log()
 	hud.flash("c: controls panel %s" % ("open (c again closes it)" if open else "closed"))
 
 
@@ -422,6 +429,7 @@ func _open_fleet(options: Cli) -> void:
 	fleet_panel.cycle_requested.connect(_cycle_fleet_panel)
 	moon_overlay.band = fleet_panel
 	fleet_moons = FleetMoons.new()
+	log_tail.base = LogTail.bridge_base(options.fleet_url)
 	fleet_poll = FleetPoll.new(options.fleet_url, options.fleet_poll)
 	fleet_poll.fleet_ready.connect(fleet_panel.show_fleet)
 	fleet_poll.fleet_ready.connect(_on_fleet)
@@ -445,6 +453,7 @@ func _open_control(options: Cli) -> void:
 	control_poll = ControlPoll.new(options.control_url, options.control_poll)
 	control_poll.state_ready.connect(_on_controls)
 	control_poll.answered.connect(_on_control_answer)
+	control_poll.fetched.connect(_on_control_result)
 	add_child(control_poll)
 
 
@@ -468,6 +477,56 @@ func _on_control_answer(path: String, ok: bool, answer: Dictionary) -> void:
 	_control_news()
 	if controls_panel.visible:
 		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
+
+
+## Once a fired control is done, its whole answer is read from the server for the output pane
+## (the outcome line under the control is its summary).
+func _fetch_result() -> void:
+	var due := controls_panel.desk.result_due()
+	if due.is_empty() or control_poll == null:
+		return
+	control_poll.fetch("/control/result?control=%s&target=%s" % [str(due["control"]).uri_encode(), str(due["target"]).uri_encode()])
+
+
+## The whole answer lands in the output pane (a followed log gives way to it until the highlight
+## moves); a read that failed changes nothing.
+func _on_control_result(_path: String, ok: bool, answer: Dictionary) -> void:
+	if not ok:
+		return
+	log_tail.stop()
+	var what := ("%s %s" % [str(answer.get("control", "")), str(answer.get("target", ""))]).strip_edges()
+	var at := str(answer.get("at", ""))
+	var note := at.get_slice(" ", at.get_slice_count(" ") - 1)  # the clock of a "MM-DD H:MMPM" stamp
+	if answer.get("truncated", false):
+		note += " · oldest cut"
+	controls_panel.show_output(what, str(answer.get("text", "")), "answer" if Controls._flag(answer.get("ok", true)) else "error", note)
+
+
+## The output pane follows the highlighted build's log while the controls panel shows (through the
+## bridge that serves the fleet feed); any other highlight, or the panel closing, stops it.
+func _sync_log() -> void:
+	var wanted := LogTail.uuid_of(controls_panel.desk.highlight["id"]) if controls_panel.visible and controls_panel.desk.highlight["kind"] == "build" else ""
+	if wanted == "":
+		if log_tail.following():
+			log_tail.stop()
+			controls_panel.clear_output()
+		return
+	if log_tail.follows("build", wanted):
+		return
+	log_tail.follow("build", wanted)
+	if log_tail.following():
+		controls_panel.show_output(_log_caption(), "", "live", "waiting")
+
+
+func _log_caption() -> String:
+	return "log · %s" % controls_panel.desk.highlight["name"]
+
+
+func _on_log(state: Dictionary) -> void:
+	var error: String = state["error"]
+	var done: bool = state["done"]
+	var note := error if error else ("oldest cut" if state["truncated"] else "")
+	controls_panel.show_output(_log_caption(), state["text"], "error" if error else ("done" if done else "live"), note)
 
 
 ## What the desk has for the feed: a fire sent, its outcome, a refusal.
@@ -497,6 +556,7 @@ func _update_highlight() -> void:
 	var key := "%s:%s" % [kind, id]
 	if key == _highlight_key and _hover_tick % FACTS_EVERY != 0:
 		return
+	var moved := key != _highlight_key
 	_highlight_key = key
 	var entry := Celestials.describe(world, fleet_moons, kind, id) if kind else null
 	var role: String = fleet.topology.role_of(id, world)["role"] if kind == "worker" else ""
@@ -508,6 +568,8 @@ func _update_highlight() -> void:
 			controls_panel.show_card("worker", WorkerFacts.of(world, fleet, id))
 		_:
 			controls_panel.show_card("", {})
+	if moved:
+		_sync_log()
 
 
 ## The highlighted body on screen for the selection marker ({center, radius}); {} when nothing is
@@ -566,8 +628,8 @@ func _on_celestial_selected(kind: String, id: String, name: String) -> void:
 
 
 ## The controls panel's keys: `c` shows or hides it; while it shows, the desk's keys (`a`, the
-## controls' own) and the page keys (PageUp/PageDown, Home/End scroll it) go to it. True when
-## the key was taken.
+## controls' own), the page keys (PageUp/PageDown, Home/End scroll it) and the output pane's
+## (`[` and `]` page it) go to it. True when the key was taken.
 func _control_key(keycode: int) -> bool:
 	var key := Controls.key_name(keycode)
 	if key == Controls.KEY_PANEL:
@@ -575,7 +637,7 @@ func _control_key(keycode: int) -> bool:
 		return true
 	if not controls_panel.visible:
 		return false
-	if controls_panel.scroll_key(keycode):
+	if controls_panel.scroll_key(keycode) or controls_panel.output_key(keycode):
 		return true
 	return controls_panel.key_press(key, ApiSource.now())
 

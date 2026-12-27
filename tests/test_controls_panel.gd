@@ -244,6 +244,38 @@ func test_the_panel_is_as_tall_as_its_content_within_the_window_and_scrolls_with
 	panel_.free()
 
 
+func test_the_output_pane_shows_a_whole_text_under_the_controls_and_the_brackets_page_it() -> void:
+	var panel_ := panel()
+	panel_.refresh(100.0)
+	check(not panel_.output.visible, "nothing to show: no pane")
+	check(not panel_.output_key(KEY_BRACKETRIGHT), "the brackets mean nothing without the pane")
+	panel_.show_output("log · hello.drv", "\u001b[0mone\r\ntwo\nthree", "live")
+	panel_.refresh(100.0)
+	check(panel_.output.visible)
+	equal(panel_.output.caption_label.text, "log · hello.drv")
+	equal(panel_.output.body.text, "one\ntwo\nthree", "escape codes and carriage returns stripped")
+	equal(panel_.output.count_label.text, "3 lines")
+	equal(panel_.output.state, "live")
+	equal(panel_._column.get_child(panel_._column.get_children().find(panel_._groups) + 1), panel_.output, "the pane sits right under the controls")
+	check(panel_.output_key(KEY_BRACKETRIGHT) and panel_.output_key(KEY_BRACKETLEFT), "the brackets page the pane")
+	check(not panel_.output_key(KEY_A))
+	check(panel_.FOOTER.contains("[ ] output"), "the footer names the pane's keys")
+	panel_.show_output("drain n1", "written", "answer", "4:20PM")
+	equal(panel_.output.count_label.text, "1 line · 4:20PM")
+	var long := ""
+	for i in 9000:
+		long += "line %d of a long log\n" % i
+	panel_.show_output("worker_metrics w-1", long, "answer")
+	check(panel_.output.body.text.length() <= OutputPane.KEEP and panel_.output.body.text.begins_with("line "), "only the newest characters are laid out, from a line start")
+	check(panel_.output.count_label.text.ends_with(" · oldest cut"), "and the count says so")
+	equal(OutputPane.line_count(""), 0)
+	equal(OutputPane.line_count("a\nb\n"), 2)
+	panel_.clear_output()
+	check(not panel_.output.visible)
+	panel_.tab.free()
+	panel_.free()
+
+
 func test_a_button_whose_selection_the_console_makes_is_not_greyed() -> void:
 	var panel_ := ControlsPanel.new()
 	var script: GDScript = load("res://tests/test_controls.gd")

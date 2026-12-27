@@ -4,12 +4,14 @@
 
 ## Talks to a control server: polls its state (`GET /control/state`, guarded like the other polls)
 ## and sends the panel's requests (`POST /control/{select,armed,arm,fire}`), each answered through
-## `answered` with the server's JSON, or `{"error": ...}` when it refused or did not answer.
+## `answered` with the server's JSON, or `{"error": ...}` when it refused or did not answer; a read
+## of another path (`GET /control/result?...`) comes back through `fetched` the same way.
 class_name ControlPoll
 extends Node
 
 signal state_ready(controls: Controls)
 signal answered(path: String, ok: bool, answer: Dictionary)
+signal fetched(path: String, ok: bool, answer: Dictionary)
 
 const KEY := "control"
 const STATE_PATH := "/control/state"
@@ -85,6 +87,21 @@ func post(path: String, body: Dictionary) -> void:
 	if error != OK:
 		request.queue_free()
 		answered.emit(path, false, {"error": error_string(error)})
+
+
+## Reads a path; the answer comes back through `fetched` (never through the desk).
+func fetch(path: String) -> void:
+	var request := HTTPRequest.new()
+	request.timeout = REQUEST_TIMEOUT
+	request.max_redirects = 0
+	add_child(request)
+	request.request_completed.connect(func(result: int, code: int, _headers: PackedStringArray, bytes: PackedByteArray) -> void:
+		request.queue_free()
+		fetched.emit(path, result == HTTPRequest.RESULT_SUCCESS and code == HTTPClient.RESPONSE_OK, answer_of(result, code, bytes.get_string_from_utf8())))
+	var error := request.request(url_of(path))
+	if error != OK:
+		request.queue_free()
+		fetched.emit(path, false, {"error": error_string(error)})
 
 
 ## The server's JSON for an answer, with an `error` line when the request failed and it gave none.
