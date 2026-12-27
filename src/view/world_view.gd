@@ -489,7 +489,10 @@ static func spark_angles(time: float, count: int, spin: float) -> Array[float]:
 ## The binary caches substituted from, one stack per source seen so far, in the band beside the
 ## instance's satellites: platters in the source's own colour that light as a streak leaves them,
 ## the glyph above and the name beneath.
+## The sources' stacks, each with its glyph over it and its name under it; a stack whose source
+## has no body any more (folded into a binary cache's) is hidden, never left floating unlabelled.
 func _substituters(world: World) -> void:
+	var shown := {}
 	for entry in world.substituters.ordered():
 		var at: Vector3 = entry.position
 		var flash: float = entry.flash
@@ -498,6 +501,9 @@ func _substituters(world: World) -> void:
 		_stack(entry.id).place(at, world.time, 0.0 if flat else flash, tint(color))
 		labels.show_text(entry.glyph, at + Vector3.UP * 1.7, Color(color, 0.6 + flash * 0.4), SUBSTITUTER_TEXT * 0.9)
 		labels.show_text(entry.display, at + Vector3.DOWN * 1.7, Color(color, 0.45 + flash * 0.55), SUBSTITUTER_TEXT)
+		shown[entry.id] = true
+	for id in stacks:
+		stacks[id].visible = shown.has(id)
 
 
 func _stack(source_id: String) -> CacheStack:
