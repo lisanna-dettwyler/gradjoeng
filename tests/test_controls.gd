@@ -22,7 +22,7 @@ static func snapshot() -> Dictionary:
 				{"id": "cancel", "key": "K", "label": "cancel job", "needs": "job", "two_press": true, "mutates": true, "enabled": false, "hint": "select a job"},
 				{"id": "hold", "key": "H", "label": "cluster hold", "needs": "", "two_press": true, "mutates": true, "enabled": true, "hint": ""},
 				{"key": "Z", "label": "no id"}]},
-			{"id": "scale", "title": "SCALING", "kind": "worker", "role": "dispatcher", "lines": ["pool-a: target 3 · replicas 3"],
+			{"id": "scale", "title": "SCALING", "kind": "worker", "role": "dispatcher", "mode": "dry-run", "lines": ["pool-a: target 3 · replicas 3"],
 				"controls": [
 					{"id": "scale_up", "key": "U", "label": "target +1 (hold)", "needs": "partition", "two_press": false, "mutates": true, "reason": true, "prompt": "hold minutes (default 30)", "enabled": true, "hint": ""},
 					{"id": "set_min", "key": "N", "label": "set min", "needs": "partition", "two_press": false, "mutates": true, "reason": true, "prompt": "min nodes", "enabled": true, "hint": ""}]},
@@ -45,6 +45,10 @@ func test_parse_reads_the_server_state() -> void:
 	equal(controls.groups[0].title, "FLEET")
 	equal([controls.groups[0].role, controls.groups[1].kind, controls.groups[1].role, controls.groups[2].role], ["", "worker", "dispatcher", "exec_host"], "a worker group may be for one role")
 	equal([controls.action_of("scale_up").prompt, controls.action_of("set_min").prompt, controls.action_of("drain").prompt], ["hold minutes (default 30)", "min nodes", ""], "a control's prompt for its text line")
+	equal([controls.groups[1].mode, controls.groups[0].mode], ["dry-run", ""], "a group may run in its own mode")
+	equal([controls.group_title(controls.groups[1]), controls.group_title(controls.groups[0])], ["SCALING", "FLEET"], "the same mode as the server: the plain title")
+	controls.mode = "real"
+	equal([controls.group_title(controls.groups[1]), controls.group_title(controls.groups[0])], ["SCALING · DRY-RUN", "FLEET"], "a group behind the server's mode says so")
 	equal([controls.by_key("U", "moon").id, controls.by_key("U", "worker").id, controls.by_key("T", "moon")], ["resume", "scale_up", null], "a key is scoped to its kind")
 	equal(controls.groups[0].lines, PackedStringArray(["2 nodes: 1 allocated, 1 idle", "1 running · 1 pending"]), "only text lines")
 	equal(controls.actions().size(), 9, "a control without an id is dropped")

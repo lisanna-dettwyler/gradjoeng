@@ -291,7 +291,7 @@ func _show_groups(groups: Array[Controls.Group], now: float) -> void:
 		_rebuild_groups(groups)
 	for index in groups.size():
 		var group := groups[index]
-		_group_titles[index].text = group.title
+		_group_titles[index].text = desk.controls.group_title(group)
 		_group_lines[index].text = "\n".join(group.lines)
 		_group_lines[index].visible = not group.lines.is_empty()
 	var open := desk.open_pending(now)

@@ -51,6 +51,8 @@ class Group:
 	var title := ""
 	var kind := "moon"
 	var role := ""
+	## The mode the group's controls run in when it differs from the server's ("" when the same).
+	var mode := ""
 	var lines: PackedStringArray = []
 	var actions: Array[Action] = []
 
@@ -135,6 +137,7 @@ static func parse(snapshot: Variant) -> Controls:
 		var kind := _text(row.get("kind")).to_lower()
 		group.kind = kind if kind else "moon"
 		group.role = _text(row.get("role")).to_lower()
+		group.mode = _text(row.get("mode")).to_lower()
 		for line in row.get("lines") if row.get("lines") is Array else []:
 			if line is String and line:
 				group.lines.append(line)
@@ -170,6 +173,14 @@ func known() -> bool:
 
 func mode_text() -> String:
 	return MODES.get(mode, mode.to_upper())
+
+
+## A group's title with its own mode after it when that differs from the server's (`SCALING · DRY-RUN`
+## on a real server): the operator sees what a fire would do before arming.
+func group_title(group: Group) -> String:
+	if group.mode and group.mode != mode:
+		return "%s · %s" % [group.title, MODES.get(group.mode, group.mode.to_upper())]
+	return group.title
 
 
 ## Seconds the ARMED toggle still has at `now`, counted down from the snapshot; 0 when off.
