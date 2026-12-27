@@ -48,16 +48,15 @@ const SHOCK_TIME := 0.8
 const LINK_FADE := 1.2
 const OFFLINE_VISIBLE_SECONDS := 300.0
 const SCORE_HALF := 600.0
-## Seconds a build's dot takes to fade out after the build settled (its last state change).
-const DOT_FADE_DEFAULT := 3600.0
+## Seconds a build's dot takes to fade out once its output is stored in a cache (or substituted).
+const CACHED_FADE := 1.2
+## Derivation builds the fleet feed named as cached, remembered at most this many.
+const CACHED_REMEMBERED := 5000
 
 var sampler := DotSampler.new()
 var time := 0.0
-## The dot fade (see DOT_FADE_DEFAULT); the console's --dot-fade sets it.
-var dot_fade := DOT_FADE_DEFAULT
-## The wall clock (unix seconds), set in live mode: a build's settle time then comes from the
-## server's own timestamp; without it (replay, tests) the console's clock stands in.
-var wall_clock := Callable()
+## The derivation builds (or build ids) the fleet feed reported as stored in a cache, oldest first.
+var cached_ids := {}
 var shake := 0.0
 ## The sources substituted builds streak in from (a beacon each, made on first use), how many streaks
 ## came per kind, the feed's rows by derivation build, the builds waiting for the feed to name their
@@ -388,9 +387,9 @@ func _build_changed(change: Effects.BuildChanged) -> void:
 		return
 	var restarted := build.finished
 	build.state = change.state
-	build.settled = build.finished
-	build.settled_at = _settle_time(change.at) if build.finished else 0.0
 	build.alpha = 1.0
+	if not build.finished:
+		build.stored = false
 	if restarted and not build.finished:
 		build.absorbed = false
 		build.electron.jump(evaluation_host(evaluation.id), follow(evaluation.electron), _build_orbit(build.index))
@@ -415,12 +414,21 @@ func _build_changed(change: Effects.BuildChanged) -> void:
 		spawn([Ripple.new(func() -> Vector3: return build.position, color, 1.3, 0.8, 0.05)])
 
 
-## The world time a build settled at: the server's time when it gives one and the wall clock is
-## known (so a change seen late fades from when it happened), else now.
-func _settle_time(at: float) -> float:
-	if at > 0.0 and wall_clock.is_valid():
-		return time - maxf(0.0, float(wall_clock.call()) - at)
-	return time
+## The fleet feed's word on which builds have an output in a binary cache of the instance: their
+## dots vanish once the build has finished and fallen into its evaluation (an active build keeps
+## its dot until then; a substituted build counts as stored without a row).
+func observe_cached(rows: Array) -> void:
+	for row in rows:
+		if row is Fleet.Cached and not row.build.is_empty():
+			cached_ids[row.build] = true
+	while cached_ids.size() > CACHED_REMEMBERED:
+		cached_ids.erase(cached_ids.keys()[0])
+
+
+func _mark_stored(build: Bodies.Build) -> void:
+	if not build.stored:
+		build.stored = true
+		build.stored_at = time
 
 
 ## Whether this build gets a dot; a ratio step in auto mode first thins the dots the evaluation already has.
@@ -906,10 +914,12 @@ func _update_evaluations(dt: float) -> void:
 		evaluation.electron.update(dt)
 		SplitEvaluation.update(evaluation, dt)
 		for build in evaluation.builds.values().duplicate():
-			if build.settled and dot_fade > 0.0:
-				build.alpha = 1.0 - clampf((time - build.settled_at) / dot_fade, 0.0, 1.0)
+			if build.absorbed and not build.stored and (build.state == "substituted" or cached_ids.has(build.derivation_build) or cached_ids.has(build.id)):
+				_mark_stored(build)
+			if build.stored:
+				build.alpha = 1.0 - clampf((time - build.stored_at) / CACHED_FADE, 0.0, 1.0)
 				if build.alpha <= 0.0:
-					evaluation.builds.erase(build.id)  # faded out: the dot leaves, the counts stay exact
+					evaluation.builds.erase(build.id)  # its output is stored: the dot leaves, the counts stay exact
 					continue
 			build.flash *= pow(0.1, dt)
 			build.electron.update(dt)

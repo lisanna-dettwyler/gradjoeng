@@ -94,11 +94,12 @@ class Build:
 	var flash := 1.0
 	var incoming := false
 	var absorbed := false
-	## Whether the build settled (its last state change was into a finished state) and the world
-	## time of that change: the dot fades from then over World.dot_fade seconds. An active build
-	## never fades.
-	var settled := false
-	var settled_at := 0.0
+	## Whether the build's output is stored in a binary cache (the fleet feed's `cached` rows name
+	## the derivation build; a substituted build counts as stored) and the world time the dot
+	## learned it, once the build has fallen into its evaluation: the dot fades out from then over
+	## World.CACHED_FADE seconds and leaves. A build active again (a retry) gets its dot back.
+	var stored := false
+	var stored_at := 0.0
 	var alpha := 1.0
 
 	var position: Vector3:

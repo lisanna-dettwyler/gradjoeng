@@ -54,6 +54,15 @@ class Job:
 ## the derivation and its name, the source as the feed names it and its kind (`upstream`: a cache the
 ## instance pulls from, `cache`: a cache of the instance, `unknown`), the cache it came via, and the
 ## cache's id when the source is a cache of the instance.
+## A build whose output is stored in a cache: the derivation build's id, its derivation, when the
+## first output was stored, the cache's name.
+class Cached:
+	var build := ""
+	var derivation := ""
+	var at := ""
+	var cache := ""
+
+
 class Substitution:
 	var build := ""
 	var derivation := ""
@@ -70,6 +79,8 @@ var jobs: Array[Job] = []
 ## Newest first; and the feed's totals per source: [{source, kind, count}].
 var substitutions: Array[Substitution] = []
 var substitution_sources: Array[Dictionary] = []
+## The recent builds whose output a binary cache of the instance holds (the feed's `cached` rows).
+var cached: Array[Cached] = []
 ## The dispatchers, exec hosts and autoscale numbers the feed serves (empty without them).
 var topology := Topology.new()
 var polled_at := ""
@@ -146,6 +157,14 @@ static func parse(snapshot: Variant) -> Fleet:
 		substitution.cache_id = str(row.get("cache_id", ""))
 		if substitution.build:
 			fleet.substitutions.append(substitution)
+	for row in _rows(snapshot.get("cached")):
+		var entry := Cached.new()
+		entry.build = str(row.get("build", ""))
+		entry.derivation = str(row.get("derivation", ""))
+		entry.at = str(row.get("at", ""))
+		entry.cache = str(row.get("cache", ""))
+		if entry.build:
+			fleet.cached.append(entry)
 	for row in _rows(snapshot.get("substitution_sources")):
 		var source := str(row.get("source", ""))
 		if source:

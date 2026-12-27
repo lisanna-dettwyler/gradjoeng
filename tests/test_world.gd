@@ -150,12 +150,14 @@ func test_finished_builds_fall_into_their_evaluation() -> void:
 		step(world, 2.0)
 		world.apply(Effects.BuildChanged.new("b1", "e1", state, "d1"))
 		var evaluation: Bodies.Evaluation = world.evaluations["e1"]
-		step(world, 3.0)
+		step(world, 1.6)
 		var build: Bodies.Build = evaluation.builds["b1"]
 		equal(build.electron.host, World.evaluation_host("e1"), state)
 		near(build.position.distance_to(evaluation.position), 0.0, 0.01, state)
 		check(build.absorbed, "%s absorbed" % state)
 		equal(evaluation.visible_builds().map(func(b): return b.id), ["b2"], state)
+		step(world, 1.4)
+		equal(evaluation.builds.has("b1"), state != "substituted", "%s: only a substituted build (its output stored) leaves" % state)
 
 
 func test_stale_evaluation_retires() -> void:
