@@ -45,6 +45,8 @@ var tree_overlay := TreeOverlay.new()
 var settings_path := Settings.PATH
 var _tree_tick := 0
 var _tree_placed := {}
+## Whether the feeds are shown over the tree (`g`); they fold away as the tree opens.
+var _feeds_open := false
 const TREE_EVERY := 2
 const TREE_EASE := 0.9
 ## The first answer of the event stream (the backlog) only seeds the headlines with its newest
@@ -86,6 +88,7 @@ func _ready() -> void:
 	rig = CameraRig.new()
 	view = WorldView.new()
 	hud = Hud.new(options.banner, options.dect)
+	hud.feeds_requested.connect(_toggle_feeds)
 	for child in [rig, view, hud]:
 		add_child(child)
 	moon_overlay = MoonOverlay.new()
@@ -183,6 +186,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				file_source.clock.shift_speed(-1)
 		KEY_F:
 			_set_flat(not flat)
+		KEY_G:
+			if flat:
+				_toggle_feeds()
 		KEY_B:
 			if fleet_panel:
 				_cycle_fleet_panel()
@@ -286,13 +292,24 @@ func _radius_of(kind: String, id: String) -> float:
 ## to (the start-up call).
 func _set_flat(on: bool, remember: bool = true) -> void:
 	flat = on
+	_feeds_open = false
 	if view:
 		view.set_flat(on)
 	if hud:
 		hud.flat = on
+		hud.set_feeds(on, on)
 		hud.flash("f: tree view %s" % ("on" if on else "off"))
 	if remember:
 		Settings.save_flat(on, settings_path)
+
+
+## `g` (or the tab) in the tree view: the feeds unfold over the tree, or fold away again.
+func _toggle_feeds() -> void:
+	if not flat:
+		return
+	_feeds_open = not _feeds_open
+	hud.set_feeds(not _feeds_open, true)
+	hud.flash("g: log %s" % ("shown" if _feeds_open else "folded"))
 
 
 ## The tree view's frame: the blend eases toward the view that is on. While any of the tree

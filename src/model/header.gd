@@ -153,7 +153,7 @@ static func rows(clock: String, fleet: Fleet, world: World, transmission: Transm
 
 
 ## The keys the legend names.
-const KEYS_HINT := "keys: c controls · l list · f tree · b fleet · m moons · space pause · esc closes · q quit"
+const KEYS_HINT := "keys: c controls · l list · f tree · g log (tree) · b fleet · m moons · space pause · esc closes · q quit"
 ## What the legend says first while the tree view is on.
 const FLAT_LEGEND := "tree view: every body in its row, f returns"
 

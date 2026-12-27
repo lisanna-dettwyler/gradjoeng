@@ -61,6 +61,19 @@ var _right_inset := 0.0
 var _left_inset := 0.0
 ## Whether the tree view is on (the legend says so).
 var flat := false
+## The feeds fold away while the tree view shows: they slide down past the window's edge and fade
+## over FOLD_SECONDS (`fold` runs 0 to 1), a tab at the bottom left stands in their place, and
+## `g` or the tab brings them back over the tree. `feeds_folded` is where they are going,
+## `feeds_tab` whether the tab shows at all (only with the tree).
+signal feeds_requested
+const FOLD_SECONDS := 0.45
+const FEEDS_TAB_SIZE := Vector2(72.0, 20.0)
+const FEEDS_TAB_FOLDED := "▸ g log"
+const FEEDS_TAB_OPEN := "▾ g log"
+var feeds_folded := false
+var feeds_tab := false
+var fold := 0.0
+var _feeds_tab: Button
 ## Share of the window the headline feed may use before its lines are cut.
 const FEED_SHARE := 0.55
 ## The columns a headline's marker glyph and its space take before the text.
@@ -146,6 +159,23 @@ func _ready() -> void:
 		_messages.push_front(line)
 	sensor.add_child(traffic)
 
+	_feeds_tab = Button.new()
+	_feeds_tab.name = "FeedsTab"
+	_feeds_tab.focus_mode = Control.FOCUS_NONE
+	_feeds_tab.custom_minimum_size = FEEDS_TAB_SIZE
+	_feeds_tab.add_theme_font_override("font", monospace(true))
+	_feeds_tab.add_theme_font_size_override("font_size", 10)
+	_feeds_tab.add_theme_color_override("font_color", DetectionOverlay.ACCENT)
+	_feeds_tab.add_theme_color_override("font_hover_color", ControlsPanel.TEXT)
+	_feeds_tab.add_theme_color_override("font_pressed_color", ControlsPanel.TEXT)
+	_feeds_tab.add_theme_stylebox_override("normal", ControlsPanel._tab_box(Color(0.02, 0.02, 0.06, 0.82)))
+	_feeds_tab.add_theme_stylebox_override("hover", ControlsPanel._tab_box(Color(0.1, 0.1, 0.2, 0.92)))
+	_feeds_tab.add_theme_stylebox_override("pressed", ControlsPanel._tab_box(Color(0.14, 0.14, 0.26, 0.95)))
+	_feeds_tab.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	_feeds_tab.visible = false
+	_feeds_tab.pressed.connect(func() -> void: feeds_requested.emit())
+	add_child(_feeds_tab)
+
 	place_feeds()
 
 	if _banner:
@@ -156,7 +186,7 @@ func _ready() -> void:
 ## controls panel and its tab, the list, a flashed hint).
 func occupied() -> Array[Rect2]:
 	var rects: Array[Rect2] = []
-	var boxes: Array = [_header, _feed, _traffic, _fleet, _controls, _list, _flash]
+	var boxes: Array = [_header, _feed, _traffic, _fleet, _controls, _list, _flash, _feeds_tab]
 	if _controls:
 		boxes.append(_controls.tab)
 	for box in boxes:
@@ -198,6 +228,8 @@ func attach_controls(panel: ControlsPanel) -> void:
 
 ## A short line under the header box, fading over FLASH_SECONDS: a key that was heard says so.
 func flash(text: String) -> void:
+	if _flash == null:
+		return
 	_flash.text = text
 	_flash.position = Vector2(HEADER_AT.x, _header.position.y + _header.size.y + 6.0)
 	_flash.visible = true
@@ -235,6 +267,33 @@ func place_feeds() -> void:
 ## (above the anchor when negative), `side` its left edge, or its right edge when `from_right`.
 static func bottom_offsets(minimum: Vector2, bottom: float, side: float, from_right: bool) -> Dictionary:
 	return {"top": bottom - minimum.y, "bottom": bottom, "left": side - minimum.x if from_right else side, "right": side if from_right else side + minimum.x}
+
+
+## Where the feeds go: folded away (the tree view) or in place; and whether the tab shows.
+func set_feeds(folded: bool, tab: bool) -> void:
+	feeds_folded = folded
+	feeds_tab = tab
+
+
+## The feeds slide down past the window's edge and fade as `fold` rises toward where they are
+## going; folded away they are hidden (the room is the tree's) and the tab, in the headline
+## feed's corner, says what `g` does.
+func _fold_feeds(delta: float) -> void:
+	fold = move_toward(fold, 1.0 if feeds_folded else 0.0, delta / FOLD_SECONDS)
+	var eased := smoothstep(0.0, 1.0, fold)
+	for feed: Control in [_feed, _traffic]:
+		feed.visible = eased < 1.0
+		feed.modulate.a = 1.0 - eased
+		if eased > 0.0:
+			feed.position.y += eased * (feed.size.y + FEED_MARGIN + _inset)
+	if feeds_tab and eased < 1.0:
+		_feed.position.y -= (FEEDS_TAB_SIZE.y + 6.0) * (1.0 - eased)  # the headline feed sits above the tab
+	if _feeds_tab == null:
+		return
+	_feeds_tab.visible = feeds_tab or eased > 0.0
+	_feeds_tab.modulate.a = eased if not feeds_tab else 1.0
+	_feeds_tab.text = FEEDS_TAB_FOLDED if feeds_folded else FEEDS_TAB_OPEN
+	_fit(_feeds_tab, Control.PRESET_BOTTOM_LEFT, bottom_offsets(FEEDS_TAB_SIZE, -FEED_MARGIN - _inset, FEED_MARGIN + _left_inset, false))
 
 
 ## The height the headline feed may take: from FEED_TOP_GAP under the header box to its bottom edge.
@@ -337,6 +396,7 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 	_show_quiet(world)
 	_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe)
 	place_feeds()
+	_fold_feeds(get_process_delta_time())
 	if _banner:
 		_banner.visible = world.banner > 0.0
 		_banner.modulate.a = world.banner
