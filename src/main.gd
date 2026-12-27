@@ -4,7 +4,7 @@
 
 extends Node3D
 
-const TITLE := "pebble-dash 2"
+const TITLE := Header.TITLE
 const MAX_STEP := 0.1
 ## Seconds of failing polls after which the event stream is dropped and reconnected.
 const STREAM_RESET_AFTER := 30.0

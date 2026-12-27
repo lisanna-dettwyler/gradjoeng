@@ -5,12 +5,18 @@
 class_name Hud
 extends CanvasLayer
 
-const INSTANCE := "greydient"
 const BANNER_HEADLINE := "Want to see your Nix Flake building?"
 const MATRIX := "Matrix: @derdennisop:matrix.org"
 const TITLE_COLOR := Color("c8beff")
 const SUBTITLE_COLOR := Color("8c96be")
-const HEADER_ROWS := 2
+## The header box: its corner, text sizes, backdrop and border.
+const HEADER_AT := Vector2(14, 14)
+const HEADER_TITLE_SIZE := 20
+const HEADER_ROW_SIZE := 13
+const HEADER_LEGEND_SIZE := 11
+const HEADER_FILL := Color(0.02, 0.02, 0.06, 0.62)
+const HEADER_EDGE := Color(0.78, 0.74, 1.0, 0.35)
+const HEADER_COLUMN_GAP := 14
 const BANNER_COLOR := Color("e6dcff")
 const HEADLINE_FADE := 20.0
 ## Fades after which the feed calls the stream quiet, and the alpha of that line.
@@ -28,8 +34,11 @@ static var _sans_bold: FontVariation
 var _headlines: Array[Label] = []
 var _messages: Array[Label] = []
 var _banner: VBoxContainer
-var _header: VBoxContainer
-var _rows: Array[HBoxContainer] = []
+var _header: PanelContainer
+var _title: Label
+var _grid: GridContainer
+var _row_labels: Array[Label] = []
+var _row_values: Array[HBoxContainer] = []
 var _legend: Label
 var _contact: String
 var _detections := DetectionScreen.new()
@@ -78,19 +87,27 @@ func _ready() -> void:
 	sensor.layer = -1
 	sensor.add_child(_detections)
 	add_child(sensor)
-	_header = VBoxContainer.new()
-	_header.position = Vector2(20, 14)
-	_header.add_theme_constant_override("separation", 0)
+	_header = PanelContainer.new()
+	_header.position = HEADER_AT
+	_header.add_theme_stylebox_override("panel", _header_box())
 	_header.mouse_filter = Control.MOUSE_FILTER_STOP
-	for row in HEADER_ROWS:
-		var line := HBoxContainer.new()
-		line.add_theme_constant_override("separation", 0)
-		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_header.add_child(line)
-		_rows.append(line)
-	_legend = _label("", 12, SUBTITLE_COLOR)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 2)
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title = _label(Header.TITLE, HEADER_TITLE_SIZE, TITLE_COLOR, true)
+	column.add_child(_title)
+	_grid = GridContainer.new()
+	_grid.columns = 2
+	_grid.add_theme_constant_override("h_separation", HEADER_COLUMN_GAP)
+	_grid.add_theme_constant_override("v_separation", 1)
+	_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(_grid)
+	_legend = _label("", HEADER_LEGEND_SIZE, SUBTITLE_COLOR)
 	_legend.visible = false
-	_header.add_child(_legend)
+	_legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_legend.custom_minimum_size.x = 300.0
+	column.add_child(_legend)
+	_header.add_child(column)
 	_header.mouse_entered.connect(func() -> void: _legend.visible = true)
 	_header.mouse_exited.connect(func() -> void: _legend.visible = false)
 	add_child(_header)
@@ -169,8 +186,7 @@ func _build_banner() -> void:
 
 func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fleet = null, control: Dictionary = {}) -> void:
 	_detections.track(world, camera)
-	_fill_header(0, Header.title_line(INSTANCE, control), 26, true)
-	_fill_header(1, Header.status_line(Time.get_time_string_from_system(), fleet, world, transmission, control), 14, false)
+	_fill_rows(Header.rows(Time.get_time_string_from_system(), fleet, world, transmission, control))
 	var legend := Header.legend(world)
 	if _legend.text != legend:
 		_legend.text = legend
@@ -186,18 +202,43 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 		_banner.modulate.a = world.banner
 
 
-## One label per segment of a header row, reused across frames; the tones come from Header.TONES.
-func _fill_header(row: int, line: Array[Dictionary], size: int, bold: bool) -> void:
-	var box := _rows[row]
-	while box.get_child_count() < line.size():
-		box.add_child(_label("", size, Color.WHITE, bold))
+## One grid row (a label, then one label per value segment) per header row, reused across frames;
+## rows beyond this frame's are hidden, and the tones come from Header.TONES.
+func _fill_rows(rows: Array[Dictionary]) -> void:
+	while _row_labels.size() < rows.size():
+		var label := _label("", HEADER_ROW_SIZE, SUBTITLE_COLOR)
+		var values := HBoxContainer.new()
+		values.add_theme_constant_override("separation", 0)
+		values.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_grid.add_child(label)
+		_grid.add_child(values)
+		_row_labels.append(label)
+		_row_values.append(values)
+	for index in _row_labels.size():
+		var label := _row_labels[index]
+		var values := _row_values[index]
+		if index >= rows.size():
+			label.visible = false
+			values.visible = false
+			continue
+		label.visible = true
+		values.visible = true
+		var entry: Dictionary = rows[index]
+		if label.text != entry["label"]:
+			label.text = entry["label"]
+		_fill_segments(values, entry["segments"])
+
+
+func _fill_segments(box: HBoxContainer, segments: Array[Dictionary]) -> void:
+	while box.get_child_count() < segments.size():
+		box.add_child(_label("", HEADER_ROW_SIZE, Color.WHITE))
 	for index in box.get_child_count():
 		var label: Label = box.get_child(index)
-		if index >= line.size():
+		if index >= segments.size():
 			label.visible = false
 			continue
 		label.visible = true
-		var part: Dictionary = line[index]
+		var part: Dictionary = segments[index]
 		if label.text != part["text"]:
 			label.text = part["text"]
 		var tone: Color = Header.TONES.get(part["tone"], Header.TONES["text"])
@@ -239,6 +280,19 @@ static func quiet_text(seconds: float) -> String:
 	if whole < 3600:
 		return "%dm" % (whole / 60)
 	return "%dh%02dm" % [whole / 3600, (whole % 3600) / 60]
+
+
+func _header_box() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = HEADER_FILL
+	style.border_color = HEADER_EDGE
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(3)
+	style.content_margin_left = 12
+	style.content_margin_right = 14
+	style.content_margin_top = 8
+	style.content_margin_bottom = 9
+	return style
 
 
 func _backdrop() -> StyleBoxFlat:

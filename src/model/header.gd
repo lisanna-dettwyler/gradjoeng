@@ -4,10 +4,10 @@
 
 class_name Header
 extends RefCounted
-## The two header lines of the console, as segments [{text, tone}]: the title with its badges, and
-## one status line with what an operator needs at a glance. Pure text, no nodes.
+## The console's header box: the title, then short rows of what an operator needs at a glance, each
+## a label and value segments [{text, tone}], laid out as one compact panel. Pure text, no nodes.
 
-const TITLE := "pebble-dash 2"
+const TITLE := "Greydient"
 const SEPARATOR := "   "
 const BUSY_STATES := ["allocated", "mixed"]
 const FAILED_STATES := ["failed", "dependency_failed", "timeout"]
@@ -18,23 +18,31 @@ static func segment(text: String, tone: String = "text") -> Dictionary:
 	return {"text": text, "tone": tone}
 
 
-## Title line: the console, the instance, then the badges (mode, ARMED, HOLD, ALERT) the control server reports.
-static func title_line(instance: String, control: Dictionary) -> Array[Dictionary]:
-	var line: Array[Dictionary] = [segment(TITLE, "title")]
-	if instance:
-		line.append(segment(" · " + instance, "dim"))
+static func row(label: String, segments: Array[Dictionary]) -> Dictionary:
+	return {"label": label, "segments": segments}
+
+
+## The title row: the title alone.
+static func title_line() -> Array[Dictionary]:
+	return [segment(TITLE, "title")]
+
+
+## The mode row's segments: what the control server reports (DRY-RUN or REAL, ARMED Ns, HOLD,
+## ALERT ×N); empty without a control server.
+static func mode_segments(control: Dictionary) -> Array[Dictionary]:
+	var parts: Array[Dictionary] = []
 	var mode := str(control.get("mode", ""))
 	if mode:
-		line.append(segment(SEPARATOR + mode.to_upper(), "good" if mode == "dry-run" else "warn"))
+		parts.append(segment(mode.to_upper(), "good" if mode == "dry-run" else "warn"))
 	var armed := float(control.get("armed_for", 0.0))
 	if armed > 0.0:
-		line.append(segment(SEPARATOR + "ARMED %ds" % int(armed), "bad"))
+		parts.append(segment(" · ARMED %ds" % int(armed) if parts else "ARMED %ds" % int(armed), "bad"))
 	if control.get("hold", false):
-		line.append(segment(SEPARATOR + "HOLD", "bad"))
+		parts.append(segment(" · HOLD" if parts else "HOLD", "bad"))
 	var alerts := int(control.get("alerts", 0))
 	if alerts > 0:
-		line.append(segment(SEPARATOR + "ALERT ×%d" % alerts, "bad"))
-	return line
+		parts.append(segment(" · ALERT ×%d" % alerts if parts else "ALERT ×%d" % alerts, "bad"))
+	return parts
 
 
 ## Per-pool counts of a fleet: {pool: {up, busy, idle, drained, down}} in the band's pool order.
@@ -58,8 +66,8 @@ static func pool_counts(fleet: Fleet) -> Dictionary:
 	return pools
 
 
-static func pool_text(pool: String, counts: Dictionary) -> String:
-	var text := "%s %d up · %d busy · %d idle" % [pool if pool else "?", counts["up"], counts["busy"], counts["idle"]]
+static func count_text(counts: Dictionary) -> String:
+	var text := "%d up · %d busy · %d idle" % [counts["up"], counts["busy"], counts["idle"]]
 	if counts["drained"] > 0:
 		text += " · %d drained" % counts["drained"]
 	if counts["down"] > 0:
@@ -67,23 +75,25 @@ static func pool_text(pool: String, counts: Dictionary) -> String:
 	return text
 
 
-## Evaluations still running and the build counts of the newest one.
-static func evaluation_text(world: World) -> Array[Dictionary]:
+static func pool_text(pool: String, counts: Dictionary) -> String:
+	return "%s %s" % [pool if pool else "?", count_text(counts)]
+
+
+## The evaluations still running and the build counts of the newest one, as rows.
+static func evaluation_rows(world: World) -> Array[Dictionary]:
 	var active := world.evaluations.values().filter(func(evaluation: Bodies.Evaluation) -> bool: return not evaluation.finished)
 	if active.is_empty():
-		return [segment("no evaluation in flight", "dim")]
+		return [row("evals", [segment("none in flight", "dim")])]
 	active.sort_custom(func(a: Bodies.Evaluation, b: Bodies.Evaluation) -> bool: return a.born > b.born)
 	var newest: Bodies.Evaluation = active[0]
 	var counts: Dictionary = newest.state_counts
 	var failed := 0
 	for state in FAILED_STATES:
 		failed += int(counts.get(state, 0))
-	var line: Array[Dictionary] = [segment("evals %d in flight" % active.size())]
-	var builds := "builds %d building · %d queued" % [int(counts.get("building", 0)), int(counts.get("queued", 0)) + int(counts.get("created", 0)) + int(counts.get("waiting", 0))]
-	line.append(segment(SEPARATOR + builds, "text"))
+	var builds: Array[Dictionary] = [segment("%d building · %d queued" % [int(counts.get("building", 0)), int(counts.get("queued", 0)) + int(counts.get("created", 0)) + int(counts.get("waiting", 0))])]
 	if failed > 0:
-		line.append(segment(" · %d failed" % failed, "bad"))
-	return line
+		builds.append(segment(" · %d failed" % failed, "bad"))
+	return [row("evals", [segment("%d in flight" % active.size())]), row("builds", builds)]
 
 
 static func link_text(transmission: Transmission) -> Dictionary:
@@ -96,32 +106,33 @@ static func link_text(transmission: Transmission) -> Dictionary:
 	return segment("LINK OK", "good")
 
 
-## Status line: the clock, the pools, the evaluations, then what the control server adds (merge
-## queue, worst disk) and the link.
-static func status_line(clock: String, fleet: Fleet, world: World, transmission: Transmission, control: Dictionary) -> Array[Dictionary]:
-	var line: Array[Dictionary] = [segment(clock, "dim")]
+## The box's rows under the title: the mode (while a control server reports one), the fleet per
+## pool, the evaluations, what the control server adds (merge queue, worst disk), the link, the clock.
+static func rows(clock: String, fleet: Fleet, world: World, transmission: Transmission, control: Dictionary) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var mode := mode_segments(control)
+	if not mode.is_empty():
+		result.append(row("mode", mode))
 	var pools := pool_counts(fleet) if fleet else {}
 	if pools.is_empty():
-		line.append(segment(SEPARATOR + "fleet: waiting for feed", "dim"))
+		result.append(row("fleet", [segment("waiting for feed", "dim")]))
 	for pool in pools:
-		line.append(segment(SEPARATOR + pool_text(pool, pools[pool]), "text"))
-	line.append(segment(SEPARATOR, "dim"))
-	line.append_array(evaluation_text(world))
+		result.append(row(pool if pool else "?", [segment(count_text(pools[pool]))]))
+	result.append_array(evaluation_rows(world))
 	var depth := int(control.get("mq_depth", -1))
 	if depth >= 0:
 		var tip := str(control.get("main_tip", ""))
-		line.append(segment(SEPARATOR + "mq %d deep" % depth + (" · main %s" % tip.left(7) if tip else ""), "text"))
+		result.append(row("mq", [segment("%d deep" % depth + (" · main %s" % tip.left(7) if tip else ""))]))
 	var worst := str(control.get("disk_worst", ""))
 	if worst:
 		var pct := int(control.get("disk_pct", 0))
-		line.append(segment(SEPARATOR + "disk worst %s %d%%" % [worst, pct], "warn" if pct >= 75 else "text"))
-	var link := link_text(transmission)
-	link["text"] = SEPARATOR + link["text"]
-	line.append(link)
-	return line
+		result.append(row("disk", [segment("worst %s %d%%" % [worst, pct], "warn" if pct >= 75 else "text")]))
+	result.append(row("link", [link_text(transmission)]))
+	result.append(row("clock", [segment(clock, "dim")]))
+	return result
 
 
-## The legend behind the status line: what a dot and a moon mean.
+## The legend behind the box: what a dot and a moon mean.
 static func legend(world: World) -> String:
 	return "%s · moon = fleet host (size cpus, lit building, phase allocated share, dark drained, cracked down, mote = running job)" % world.dot_label()
 
@@ -131,3 +142,11 @@ static func join(line: Array[Dictionary]) -> String:
 	for part in line:
 		text += part["text"]
 	return text
+
+
+## The rows as one line of text (`label value   label value …`), for logs and tests.
+static func status_line(rows_: Array[Dictionary]) -> String:
+	var parts: Array[String] = []
+	for entry in rows_:
+		parts.append("%s %s" % [entry["label"], join(entry["segments"])])
+	return SEPARATOR.join(parts)

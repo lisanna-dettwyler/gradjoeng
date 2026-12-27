@@ -70,7 +70,7 @@ Every build of an evaluation is a dot orbiting it. With `--dot-ratio N`, only on
 
 ## Header
 
-The header is the console's own: `pebble-dash 2 · <instance>` with its badges (the control mode, `ARMED`, `HOLD`, `ALERT ×N` when a control server reports them), then one status line with the clock, the fleet per pool (`arm 3 up · 2 busy · 1 idle · 1 drained`), the evaluations in flight with the newest one's building, queued and failed builds, the merge-queue depth and worst disk when a control server reports them, and the link state. Hovering the header shows the legend (the dot ratio, what a moon shows).
+The header is a compact box in the top-left corner titled `Greydient`, with one short row per fact an operator needs at a glance, label and value in two aligned columns: `mode` (the control mode, `ARMED Ns`, `HOLD`, `ALERT ×N`, shown while a control server reports them), the fleet per pool (`arm  3 up · 2 busy · 1 idle · 1 drained`), `evals` in flight, the newest evaluation's `builds` (building, queued, failed), `mq` depth and `disk` worst node when a control server reports them, the `link` state and the clock. Hovering the box shows the legend (the dot ratio, what a moon shows).
 
 ## Slurm fleet view
 
