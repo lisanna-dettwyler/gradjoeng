@@ -31,6 +31,8 @@ const FILL := Color(0.02, 0.02, 0.06, 0.78)
 const EDGE := Color(0.78, 0.74, 1.0, 0.35)
 const CONFIRM_FILL := Color(0.16, 0.05, 0.05, 0.9)
 const TONES := {"dry": Color("ffd27f"), "real": Color("ff5d5d"), "armed": Color("ff5d5d"), "dim": Color(1, 1, 1, 0.45), "warn": Color("ffd27f"), "error": Color("ff5d5d")}
+## The reason line's own prompt, when the control names none.
+const REASON_PLACEHOLDER := "reason (optional, goes in the drain)"
 const FOOTER := "c closes · a toggles ARMED · a key arms its control, the same key again fires it · esc cancels"
 
 var desk := ControlDesk.new()
@@ -90,6 +92,7 @@ func _init() -> void:
 	column.add_child(_title_row)
 	_style(_cluster, 9, DIM)
 	_style(_selection, 10, TEXT)
+	_selection.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style(highlight_label, 10, DetectionOverlay.ACCENT, true)
 	highlight_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style(facts_label, 9, DIM)
@@ -367,7 +370,7 @@ func _build_confirm_box() -> void:
 	column.add_child(runs_label)
 	_style(countdown_label, 10, TEXT, true)
 	column.add_child(countdown_label)
-	reason_edit.placeholder_text = "reason (optional, goes in the drain)"
+	reason_edit.placeholder_text = REASON_PLACEHOLDER
 	reason_edit.add_theme_font_override("font", Hud.monospace())
 	reason_edit.add_theme_font_size_override("font_size", 10)
 	reason_edit.text_changed.connect(func(text: String) -> void: desk.reason = text)
@@ -397,6 +400,7 @@ func _show_confirm(now: float) -> void:
 	runs_label.text = "runs: %s" % open.runs if open.runs else "runs: (the server named no command)"
 	countdown_label.text = ControlDesk.countdown_text(open, now)
 	reason_edit.visible = open.reason
+	reason_edit.placeholder_text = open.prompt if open.prompt else REASON_PLACEHOLDER
 	fire_button.disabled = desk.awaiting != ""
 	fire_button.text = "FIRE (%s)" % open.mode.to_upper() if open.mode else "FIRE"
 

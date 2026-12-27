@@ -453,12 +453,15 @@ func _vms(world: World) -> void:
 			labels.show_text(world.names[moon.job_id], moon.position + Vector3.UP * 0.8, Color(LABEL, moon.alpha), EVALUATION_TEXT * 0.8)
 
 
-## The fleet's hosts as moons on their pool rings: a faint ring per pool, the moon lit by its pool
-## colour while it builds, a selection halo, a mote per running job, the host's name beneath.
+## The fleet's hosts as moons: a faint ring per pool at the centre and one around each worker
+## that has moons, the moon lit by its pool colour while it builds, a selection halo, a mote per
+## running job, the host's name beneath.
 func _fleet_moons(moons: FleetMoons) -> void:
-	for ring in moons.pools.size():
-		var frame := Basis.from_scale(Vector3(FleetMoons.ring_radius(ring), 1.0, FleetMoons.ring_radius(ring))).rotated(Vector3.RIGHT, -FleetMoons.RING_TILT * (ring + 1))
-		orbits.add_frame(frame, Vector3.ZERO, Palette.shade(FleetMoons.pool_color(moons.pools[ring], ring), 0.05), Color(ORBIT_WIDTH * 1.4, 0, 0, 0))
+	for ring in moons.rings():
+		if ring["alpha"] <= 0.0:
+			continue
+		var frame := Basis.from_scale(Vector3(ring["radius"], 1.0, ring["radius"])).rotated(Vector3.RIGHT, -ring["tilt"])
+		orbits.add_frame(frame, ring["centre"], Palette.shade(ring["color"], 0.05 * ring["alpha"]), Color(ORBIT_WIDTH * 1.4, 0, 0, 0))
 	for moon in moons.moons.values():
 		if moon.alpha <= 0.0:
 			continue

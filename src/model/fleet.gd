@@ -70,6 +70,8 @@ var jobs: Array[Job] = []
 ## Newest first; and the feed's totals per source: [{source, kind, count}].
 var substitutions: Array[Substitution] = []
 var substitution_sources: Array[Dictionary] = []
+## The dispatchers, exec hosts and autoscale numbers the feed serves (empty without them).
+var topology := Topology.new()
 var polled_at := ""
 var label := ""
 var error := ""
@@ -83,6 +85,7 @@ static func parse(snapshot: Variant) -> Fleet:
 	fleet.polled_at = str(snapshot.get("polled_at", ""))
 	fleet.label = str(snapshot.get("label", ""))
 	fleet.error = str(snapshot.get("error", ""))
+	fleet.topology = Topology.parse(snapshot)
 	for row in _rows(snapshot.get("nodes")):
 		var host := Host.new()
 		host.name = str(row.get("name", ""))

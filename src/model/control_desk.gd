@@ -35,8 +35,9 @@ var notice_error := false
 ## The path of the request still unanswered, so a button cannot be pressed twice.
 var awaiting := ""
 ## What the console highlights now (the body under the pointer, else the followed one): its kind,
-## id, name and read-only facts. The panel shows that kind's controls.
-var highlight := {"kind": "", "id": "", "name": "", "lines": PackedStringArray()}
+## id, name, read-only facts and, for a worker, its role in the fleet (`dispatcher`, `exec_host`,
+## ""). The panel shows that kind's (and role's) controls.
+var highlight := {"kind": "", "id": "", "name": "", "lines": PackedStringArray(), "role": ""}
 ## An arm that waits for the server to take the highlighted body as its selection first.
 var _arm_after_select := ""
 ## Whether this console made the server's selection (a select it sent was taken): only then is
@@ -55,8 +56,8 @@ func open_pending(now: float) -> Controls.Pending:
 	return pending if pending and pending.open(now) else null
 
 
-func set_highlight(kind: String, id: String, name: String = "", lines: PackedStringArray = PackedStringArray()) -> void:
-	highlight = {"kind": kind, "id": id, "name": name if name else id, "lines": lines}
+func set_highlight(kind: String, id: String, name: String = "", lines: PackedStringArray = PackedStringArray(), role: String = "") -> void:
+	highlight = {"kind": kind, "id": id, "name": name if name else id, "lines": lines, "role": role}
 
 
 ## What the console highlights: the body under the pointer, else the list's cursor row while the
@@ -77,13 +78,17 @@ func active_kind() -> String:
 	return highlight["kind"]
 
 
-## The groups the panel shows: the active kind's controls; a kind the server has none for shows
-## one group that says so (or that no server has answered yet). Nothing with nothing highlighted.
+## The groups the panel shows: the active kind's controls (a worker's: the groups of its role and
+## the ones for every worker); a kind the server has none for shows one group that says so (or
+## that no server has answered yet). Nothing with nothing highlighted.
 func groups() -> Array[Controls.Group]:
 	var kind := active_kind()
 	if kind == "":
 		return []
-	var own := controls.groups_of(kind)
+	var own: Array[Controls.Group] = []
+	for group in controls.groups_of(kind):
+		if group.role == "" or group.role == highlight["role"]:
+			own.append(group)
 	if not own.is_empty():
 		return own
 	var group := Controls.Group.new()
@@ -118,13 +123,22 @@ func shows_node_jobs() -> bool:
 	return active_kind() == "moon" and controls.selected_node != "" and controls.selected_node == highlight["id"]
 
 
-## Whether a key means something on the desk: the ARMED toggle or an action's key of the active kind.
+## Whether a key means something on the desk: the ARMED toggle or an action's key among the shown groups.
 func handles(key: String) -> bool:
 	var wanted := key.to_upper()
 	if wanted == Controls.KEY_ARMED:
 		return true
-	var kind := active_kind()
-	return kind != "" and controls.by_key(wanted, kind) != null
+	return action_by_key(wanted) != null
+
+
+## The action behind a key among the groups the panel shows (null when none has it).
+func action_by_key(key: String) -> Controls.Action:
+	var wanted := key.to_upper()
+	for group in groups():
+		for candidate in group.actions:
+			if candidate.key == wanted:
+				return candidate
+	return null
 
 
 ## A key press: `A` toggles ARMED; an action's key (of the active kind) fires it while its arm is
@@ -133,8 +147,7 @@ func press(key: String, now: float) -> Dictionary:
 	var wanted := key.to_upper()
 	if wanted == Controls.KEY_ARMED:
 		return toggle_armed()
-	var kind := active_kind()
-	var action := controls.by_key(wanted, kind) if kind else null
+	var action := action_by_key(wanted)
 	if action == null:
 		return {}
 	return activate(action.id, now)
@@ -165,12 +178,16 @@ func activate(id: String, now: float) -> Dictionary:
 
 
 ## The select the server needs before the action can target the highlighted body: a fleet host
-## under the pointer that is not the server's node yet ({} when none is needed).
+## under the pointer that is not the server's node yet, a dispatching worker or exec host it does
+## not hold selected yet ({} when none is needed).
 func _selection_for(action: Controls.Action) -> Dictionary:
-	if controls.kind_of(action.id) != "moon" or highlight["kind"] != "moon" or highlight["id"] == "":
+	var kind := controls.kind_of(action.id)
+	if kind != highlight["kind"] or highlight["id"] == "":
 		return {}
-	if action.needs == "node" and controls.selected_node != highlight["id"]:
+	if kind == "moon" and action.needs == "node" and controls.selected_node != highlight["id"]:
 		return select_node(highlight["id"])
+	if kind == "worker" and action.needs in ["partition", "exec_host"] and controls.selected_id != highlight["id"]:
+		return select_worker(highlight["id"], highlight["name"])
 	return {}
 
 
@@ -214,6 +231,11 @@ func select_job(id: String) -> Dictionary:
 	return {"path": PATH_SELECT, "body": {"job": id}}
 
 
+## A worker as the server's target for the scaling and exec host controls.
+func select_worker(id: String, name: String) -> Dictionary:
+	return {"path": PATH_SELECT, "body": {"kind": "worker", "id": id, "name": name}}
+
+
 ## The server's answer to a request: an arm opens the pending window with the server's words, a fire
 ## closes it, the ARMED toggle lands in the state at once, a select lands too and sends the arm
 ## that waited for it (the request returned; {} otherwise), a refusal becomes the notice.
@@ -231,6 +253,7 @@ func answer(path: String, ok: bool, answer_: Dictionary, now: float) -> Dictiona
 			var action := controls.action_of(str(answer_.get("control", "")))
 			pending = Controls.pending_from(answer_, now, action.key if action else "")
 			pending.reason = action.reason if action else false
+			pending.prompt = action.prompt if action else ""
 			reason = ""
 			_notify("", false, now)
 		PATH_FIRE:
@@ -251,6 +274,7 @@ func answer(path: String, ok: bool, answer_: Dictionary, now: float) -> Dictiona
 			controls.selected_kind = str(answer_.get("kind", controls.selected_kind)).to_lower()
 			controls.selected_id = str(answer_.get("id", controls.selected_id))
 			controls.selected_name = str(answer_.get("name", controls.selected_name))
+			controls.selected_role = str(answer_.get("role", controls.selected_role)).to_lower()
 			if _arm_after_select:
 				var next := _arm_after_select
 				_arm_after_select = ""

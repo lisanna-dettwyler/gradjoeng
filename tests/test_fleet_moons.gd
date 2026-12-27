@@ -151,3 +151,43 @@ func test_the_nearest_mote_wins_over_its_moon() -> void:
 	equal(MoonOverlay.nearest_spot(spots, Vector2(106, 100))["job"], "j1")
 	equal(MoonOverlay.nearest_spot(spots, Vector2(90, 100))["job"], null, "the moon where no mote reaches")
 	equal(MoonOverlay.nearest_spot(spots, Vector2(500, 500)), {})
+
+
+func step_with(moons: FleetMoons, seconds: float, anchors: Dictionary, dt: float = 0.05) -> void:
+	for i in ceili(seconds / dt):
+		moons.update(dt, anchors)
+
+
+func test_a_moon_orbits_the_worker_that_dispatches_into_its_partition() -> void:
+	var moons := FleetMoons.new()
+	moons.observe(Fleet.parse({"nodes": [
+		{"name": "a-0", "arch": "x86_64", "partition": "pool-a", "state": "idle", "cpus_total": 4},
+		{"name": "a-1", "arch": "x86_64", "partition": "pool-a", "state": "idle", "cpus_total": 4},
+		{"name": "b-0", "arch": "aarch64", "partition": "pool-b", "state": "idle", "cpus_total": 4}]}), 0.0)
+	moons.set_parents({"pool-a": "w1"})
+	var anchor := Vector3(40.0, 0.0, 0.0)
+	step_with(moons, FleetMoons.REPARENT + 2.0, {"w1": anchor})
+	var a0: FleetMoons.Moon = moons.moons["a-0"]
+	var a1: FleetMoons.Moon = moons.moons["a-1"]
+	var b0: FleetMoons.Moon = moons.moons["b-0"]
+	equal([a0.parent, a1.parent, b0.parent], ["w1", "w1", ""], "the partition's moons orbit its dispatcher, the other pool stays")
+	equal([a0.blend, a1.blend, b0.blend], [1.0, 1.0, 0.0])
+	equal([a0.slot, a1.slot, a0.siblings], [0, 1, 2])
+	near(a0.position.distance_to(anchor), FleetMoons.local_radius(2), 0.05, "on the worker's orbit")
+	near(a1.position.distance_to(anchor), FleetMoons.local_radius(2), 0.05)
+	near((a0.position - anchor).angle_to(a1.position - anchor), PI, 0.05, "two moons share the orbit half a turn apart")
+	near(b0.position.length(), FleetMoons.ring_radius(b0.ring), 0.05, "the pool ring at the centre")
+	var rings := moons.rings()
+	equal(rings.size(), 3, "a ring per pool and one around the worker")
+	equal([rings[0]["alpha"], rings[1]["alpha"]], [1.0, 0.0], "the pool ring the moons left has faded")
+	equal([rings[2]["centre"], rings[2]["radius"], rings[2]["alpha"]], [anchor, FleetMoons.local_radius(2), 1.0])
+	moons.set_parents({"pool-a": "missing"})
+	step_with(moons, FleetMoons.REPARENT + 2.0, {"w1": anchor})
+	equal([a0.parent, a0.blend], ["", 0.0], "a dispatcher the view has no body for: back to the pool ring")
+	near(a0.position.length(), FleetMoons.ring_radius(a0.ring), 0.05)
+	equal(moons.rings().size(), 2)
+	moons.set_parents({"x86": "w1"})
+	moons.update(0.05, {"w1": anchor})
+	equal(a0.parent, "w1", "a pool's dispatcher stands in when the partition has none")
+	moons.update(0.05, {})
+	equal(a0.parent, "", "no anchor, no orbit")

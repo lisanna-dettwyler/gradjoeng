@@ -7,7 +7,9 @@ extends RefCounted
 ## The hosts of the Slurm fleet as moons: one ring per pool between the evaluation orbits and the
 ## worker ring, a moon per host sized by its CPUs, lit while it builds and dim while it idles, its
 ## phase the share of its allocated CPUs (or the disk the feed reports), dark when drained and
-## cracked when down, a mote circling it per running job. Pure simulation, no nodes.
+## cracked when down, a mote circling it per running job. A host whose partition has a dispatching
+## worker (the feed's topology) leaves its pool ring and orbits that worker instead, moving over
+## in REPARENT seconds; without one it keeps the pool ring. Pure simulation, no nodes.
 
 const RING_BASE := 24.0
 const RING_GAP := 3.2
@@ -24,6 +26,13 @@ const MOTE_RATE := 1.4
 const POOL_COLORS := {"arm": Color("c8a2ff"), "x86": Color("7fe7ff")}
 const SPARE_COLORS := [Color("ffd27f"), Color("7fffb5"), Color("ff9ad5"), Color("b5b5ff")]
 const UNKNOWN_COLOR := Color("9aa0b4")
+## The orbit around a dispatching worker: its radius (growing with the moons on it), spin, tilt,
+## and the seconds a moon takes to move between its pool ring and it.
+const LOCAL_BASE := 5.0
+const LOCAL_GAP := 0.35
+const LOCAL_SPIN := 0.22
+const LOCAL_TILT := 0.42
+const REPARENT := 4.0
 
 
 class Moon:
@@ -46,9 +55,19 @@ class Moon:
 	var position := Vector3.ZERO
 	var host: Fleet.Host
 	var born := 0.0
+	## The worker the moon orbits ("" on the pool ring), its place among that worker's moons, and
+	## how far over it has moved (0 = the pool ring, 1 = the worker's orbit); the worker's last position.
+	var parent := ""
+	var slot := 0
+	var siblings := 1
+	var blend := 0.0
+	var anchor := Vector3.ZERO
 
 
 var moons := {}
+## Partition (or pool) -> the id of the worker that dispatches into it; worker id -> its position.
+var parents := {}
+var anchors := {}
 var pools: Array[String] = []
 var selected := ""
 var time := 0.0
@@ -145,8 +164,37 @@ func observe(fleet: Fleet, now: float) -> void:
 		selected = ""
 
 
-func update(dt: float) -> void:
+func set_parents(by_partition: Dictionary) -> void:
+	parents = by_partition
+
+
+## The worker a moon orbits: its host's partition's dispatcher, else its pool's; "" without one
+## among the anchored workers.
+func parent_of(moon: Moon) -> String:
+	var partition: String = moon.host.partition if moon.host else ""
+	var id: String = str(parents.get(partition, "")) if partition else ""
+	if id.is_empty():
+		id = str(parents.get(moon.pool, ""))
+	return id if anchors.has(id) else ""
+
+
+## A frame: the moons settle on their rings or move over to their workers (`p_anchors`: worker id
+## -> position), the lights ease, the gone ones fade.
+func update(dt: float, p_anchors: Dictionary = {}) -> void:
 	time += dt
+	anchors = p_anchors
+	var families := {}
+	for moon in ordered():
+		moon.parent = parent_of(moon)
+		if moon.parent:
+			if not families.has(moon.parent):
+				families[moon.parent] = []
+			families[moon.parent].append(moon)
+	for parent in families:
+		var family: Array = families[parent]
+		for index in family.size():
+			family[index].slot = index
+			family[index].siblings = family.size()
 	for name in moons.keys():
 		var moon: Moon = moons[name]
 		moon.angle += wrapf(moon.target - moon.angle, -PI, PI) * minf(dt / SETTLE, 1.0)
@@ -158,7 +206,14 @@ func update(dt: float) -> void:
 			if selected == name:
 				selected = ""
 			continue
-		moon.position = place(moon.ring, moon.angle, time)
+		if moon.parent:
+			moon.anchor = anchors[moon.parent]
+		moon.blend = move_toward(moon.blend, 1.0 if moon.parent else 0.0, dt / REPARENT)
+		var on_ring := place(moon.ring, moon.angle, time)
+		if moon.blend <= 0.0:
+			moon.position = on_ring
+		else:
+			moon.position = on_ring.lerp(place_local(moon.anchor, moon.slot, moon.siblings, time), smoothstep(0.0, 1.0, moon.blend))
 
 
 ## Position of a moon on its ring: the inner ring spins fastest, every ring tilts a little more.
@@ -167,6 +222,46 @@ static func place(ring: int, angle: float, at: float) -> Vector3:
 	var spin := angle + at * RING_SPIN / (1.0 + 0.5 * ring)
 	var tilt := RING_TILT * (ring + 1)
 	return Vector3(cos(spin) * radius, sin(spin) * radius * sin(tilt), sin(spin) * radius * cos(tilt))
+
+
+## Position of a moon on its worker's orbit: `count` moons share it evenly, spinning together.
+static func place_local(centre: Vector3, slot: int, count: int, at: float) -> Vector3:
+	var radius := local_radius(count)
+	var a := slot * TAU / maxi(count, 1) + at * LOCAL_SPIN
+	return centre + Vector3(cos(a) * radius, sin(a) * radius * sin(LOCAL_TILT), sin(a) * radius * cos(LOCAL_TILT))
+
+
+static func local_radius(count: int) -> float:
+	return LOCAL_BASE + LOCAL_GAP * count
+
+
+## The rings to draw: one per pool at the centre (fading as its moons leave for their workers) and
+## one per worker with moons (growing in as they arrive): [{centre, radius, tilt, color, alpha}].
+func rings() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var families := {}
+	for ring in pools.size():
+		var pool: String = pools[ring]
+		var count := 0
+		var away := 0.0
+		for moon in moons.values():
+			if moon.pool != pool or moon.gone:
+				continue
+			count += 1
+			away += moon.blend
+			if moon.parent:
+				if not families.has(moon.parent):
+					families[moon.parent] = {"centre": moon.anchor, "radius": local_radius(moon.siblings), "tilt": LOCAL_TILT, "color": pool_color(pool, ring), "alpha": 0.0, "count": 0}
+				families[moon.parent]["alpha"] += moon.blend
+				families[moon.parent]["count"] += 1
+		var alpha := 1.0 - away / count if count > 0 else 1.0
+		result.append({"centre": Vector3.ZERO, "radius": ring_radius(ring), "tilt": RING_TILT * (ring + 1), "color": pool_color(pool, ring), "alpha": alpha})
+	for parent in families:
+		var family: Dictionary = families[parent]
+		family["alpha"] = family["alpha"] / maxi(family["count"], 1)
+		family.erase("count")
+		result.append(family)
+	return result
 
 
 ## Positions of the motes circling a moon, one per running job (MAX_MOTES at most).

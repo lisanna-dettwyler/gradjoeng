@@ -153,3 +153,21 @@ func test_matches_words_and_kind_prefixes() -> void:
 	check(not Celestials.matches(entry, Celestials.words_of("kind:worker")))
 	check(not Celestials.matches(entry, Celestials.words_of("arm idle")))
 	equal(entry.row(), PackedStringArray(["moon", "arm-0", "allocated", "4/16 cpus"]))
+
+
+func test_facts_with_the_fleet_name_the_dispatcher_and_its_gate_numbers() -> void:
+	var world := world_with_bodies()
+	var moons := moons_with_hosts()
+	var fleet := Fleet.parse({"nodes": [], "topology": {"dispatchers": {"arm": {"worker": "worker one"}}, "exec_hosts": {"host-x": {"worker": "w2"}}},
+		"autoscale": {"slurm": {"known": true, "stale": false, "age_s": 3, "entries": {"arm": {"target": 1, "replicas": 1, "busy": 1, "usable": 1, "min": 0, "max": 2, "paused": false, "last_decision": "arm steady"}}}}})
+	var moon := Celestials.facts(world, Celestials.describe(world, moons, "moon", "arm-0"), fleet, moons)
+	check("partition: arm" in moon and "dispatcher: worker one" in moon and "target: 1" in moon and "last: arm steady" in moon, "a node names its partition, dispatcher and numbers: %s" % moon)
+	var other := Celestials.facts(world, Celestials.describe(world, moons, "moon", "x86-1"), fleet, moons)
+	check("dispatcher: none known (orbits the server)" in other and "gate: no numbers for x86" in other, "a partition without a dispatcher says so: %s" % other)
+	var worker := Celestials.facts(world, Celestials.describe(world, moons, "worker", "w1"), fleet, moons)
+	check("dispatches to: partition arm (1 nodes · 1 busy)" in worker and "max: 2" in worker, "a dispatcher names its partition: %s" % worker)
+	world.apply(Effects.WorkerMessage.new("w2", true, "assign_job", 320))
+	var host := Celestials.facts(world, Celestials.describe(world, moons, "worker", "w2"), fleet, moons)
+	check("exec host: host-x" in host and "gate: %s" % Topology.NO_STATE in host, "an exec host names its gate's gap: %s" % host)
+	var plain := Celestials.facts(world, Celestials.describe(world, moons, "worker", "w1"))
+	check(not "dispatches to" in "\n".join(plain), "without the fleet, no fleet lines")

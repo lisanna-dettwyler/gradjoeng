@@ -35,17 +35,22 @@ class Action:
 	var enabled := false
 	var hint := ""
 	var armed_left := 0.0
+	## What the fire's text line asks for when the control takes one (a number, minutes); "" for
+	## the plain reason line.
+	var prompt := ""
 
 	func caption() -> String:
 		return "%s  %s" % [key, label]
 
 
 ## A group of controls for one kind of body: `moon` (a fleet host; the default), `worker`,
-## `evaluation`, `build`.
+## `evaluation`, `build`; a worker group may be for one role of worker only (`dispatcher`,
+## `exec_host`).
 class Group:
 	var id := ""
 	var title := ""
 	var kind := "moon"
+	var role := ""
 	var lines: PackedStringArray = []
 	var actions: Array[Action] = []
 
@@ -61,6 +66,7 @@ class Pending:
 	var seconds := ARM_SECONDS
 	var since := 0.0
 	var reason := false
+	var prompt := ""
 	var mode := ""
 
 	func left(now: float) -> float:
@@ -85,6 +91,7 @@ var selected_job := ""
 var selected_kind := ""
 var selected_id := ""
 var selected_name := ""
+var selected_role := ""
 var nodes: Array[Dictionary] = []
 var jobs: Array[Dictionary] = []
 var groups: Array[Group] = []
@@ -115,6 +122,7 @@ static func parse(snapshot: Variant) -> Controls:
 		controls.selected_kind = _text(selected.get("kind")).to_lower()
 		controls.selected_id = _text(selected.get("id"))
 		controls.selected_name = _text(selected.get("name"))
+		controls.selected_role = _text(selected.get("role")).to_lower()
 	for row in _rows(snapshot.get("nodes")):
 		controls.nodes.append({"name": _text(row.get("name")), "state": _text(row.get("state")), "reason": _text(row.get("reason")), "partition": _text(row.get("partition"))})
 	for row in _rows(snapshot.get("jobs")):
@@ -126,6 +134,7 @@ static func parse(snapshot: Variant) -> Controls:
 		group.title = _text(row.get("title"))
 		var kind := _text(row.get("kind")).to_lower()
 		group.kind = kind if kind else "moon"
+		group.role = _text(row.get("role")).to_lower()
 		for line in row.get("lines") if row.get("lines") is Array else []:
 			if line is String and line:
 				group.lines.append(line)
@@ -142,6 +151,7 @@ static func parse(snapshot: Variant) -> Controls:
 			action.enabled = _flag(entry.get("enabled", false))
 			action.hint = _text(entry.get("hint"))
 			action.armed_left = _number(entry.get("armed_left"))
+			action.prompt = _text(entry.get("prompt"))
 			if action.id:
 				group.actions.append(action)
 		controls.groups.append(group)

@@ -9,7 +9,7 @@ static func snapshot() -> Dictionary:
 	return {
 		"mode": "dry-run", "armed": true, "armed_for": 170.0, "armed_until": 1000.0, "cluster": "lab (dev)",
 		"hold": false, "hold_mismatch": false, "busy": null, "action": "lab: n1 selected", "result": "",
-		"selected": {"node": "n1", "job": "7", "kind": "", "id": "", "name": ""},
+		"selected": {"node": "n1", "job": "7", "kind": "", "id": "", "name": "", "role": ""},
 		"nodes": [{"name": "n1", "state": "idle", "reason": "none", "partition": "p"}, {"name": "n2", "state": "allocated", "reason": "none", "partition": "p"}],
 		"jobs": [{"id": "7", "partition": "p", "state": "RUNNING", "elapsed": "1:00", "node": "n2", "name": "job7", "user": "u"},
 			{"id": "8", "partition": "p", "state": "PENDING", "elapsed": "0:00", "node": "", "name": "job8", "user": "u"}],
@@ -21,7 +21,13 @@ static func snapshot() -> Dictionary:
 				{"id": "delete", "key": "X", "label": "delete pod", "needs": "node", "two_press": true, "mutates": true, "enabled": true, "hint": "", "armed_left": 4.5},
 				{"id": "cancel", "key": "K", "label": "cancel job", "needs": "job", "two_press": true, "mutates": true, "enabled": false, "hint": "select a job"},
 				{"id": "hold", "key": "H", "label": "cluster hold", "needs": "", "two_press": true, "mutates": true, "enabled": true, "hint": ""},
-				{"key": "Z", "label": "no id"}]}],
+				{"key": "Z", "label": "no id"}]},
+			{"id": "scale", "title": "SCALING", "kind": "worker", "role": "dispatcher", "lines": ["pool-a: target 3 · replicas 3"],
+				"controls": [
+					{"id": "scale_up", "key": "U", "label": "target +1 (hold)", "needs": "partition", "two_press": false, "mutates": true, "reason": true, "prompt": "hold minutes (default 30)", "enabled": true, "hint": ""},
+					{"id": "set_min", "key": "N", "label": "set min", "needs": "partition", "two_press": false, "mutates": true, "reason": true, "prompt": "min nodes", "enabled": true, "hint": ""}]},
+			{"id": "exec", "title": "EXEC HOST", "kind": "worker", "role": "exec_host", "lines": [],
+				"controls": [{"id": "stop_host", "key": "T", "label": "stop host", "needs": "exec_host", "two_press": false, "mutates": true, "reason": false, "enabled": true, "hint": ""}]}],
 		"results": [{"seq": 1, "at": "11:00PM", "text": "ARMED on (dry-run) for 180 s"}, {"seq": 2, "at": "11:01PM", "text": "ARM delete n1: lab: X again (10s) deletes pod w-n1"}],
 		"polled_at": 999.0, "poll_error": "", "log_seq": 2, "alerts": 0}
 
@@ -35,10 +41,13 @@ func test_parse_reads_the_server_state() -> void:
 	equal(controls.nodes.size(), 2)
 	equal(controls.nodes[1]["state"], "allocated")
 	equal(controls.jobs[0]["state"], "running", "job states are lower case")
-	equal(controls.groups.size(), 1)
+	equal(controls.groups.size(), 3)
 	equal(controls.groups[0].title, "FLEET")
+	equal([controls.groups[0].role, controls.groups[1].kind, controls.groups[1].role, controls.groups[2].role], ["", "worker", "dispatcher", "exec_host"], "a worker group may be for one role")
+	equal([controls.action_of("scale_up").prompt, controls.action_of("set_min").prompt, controls.action_of("drain").prompt], ["hold minutes (default 30)", "min nodes", ""], "a control's prompt for its text line")
+	equal([controls.by_key("U", "moon").id, controls.by_key("U", "worker").id, controls.by_key("T", "moon")], ["resume", "scale_up", null], "a key is scoped to its kind")
 	equal(controls.groups[0].lines, PackedStringArray(["2 nodes: 1 allocated, 1 idle", "1 running · 1 pending"]), "only text lines")
-	equal(controls.actions().size(), 6, "a control without an id is dropped")
+	equal(controls.actions().size(), 9, "a control without an id is dropped")
 	var delete := controls.action_of("delete")
 	equal([delete.key, delete.label, delete.needs, delete.two_press, delete.mutates, delete.enabled, delete.armed_left], ["X", "delete pod", "node", true, true, true, 4.5])
 	var drain := controls.action_of("drain")

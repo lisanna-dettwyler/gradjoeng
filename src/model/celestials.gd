@@ -147,8 +147,10 @@ static func describe(world: World, moons: FleetMoons, kind: String, id: String) 
 
 
 ## The read-only facts of a body, one line each: what it is, its state, its detail, its id; a
-## substituter adds its stats.
-static func facts(world: World, entry: Entry) -> PackedStringArray:
+## substituter adds its stats; with the fleet, a slurm node names the worker that dispatches to it
+## and its partition's gate numbers, a dispatching worker its partition and those numbers, an exec
+## host its gate's.
+static func facts(world: World, entry: Entry, fleet: Fleet = null, moons: FleetMoons = null) -> PackedStringArray:
 	var lines := PackedStringArray()
 	if entry == null:
 		return lines
@@ -163,6 +165,66 @@ static func facts(world: World, entry: Entry) -> PackedStringArray:
 		for line in Substituters.tooltip(world.substituters.entries[entry.id]):
 			if not line["text"] in lines:
 				lines.append(line["text"])
+	if fleet and fleet.topology.known():
+		if entry.kind == "moon":
+			lines.append_array(moon_facts(world, fleet, moons, entry.id))
+		elif entry.kind == "worker":
+			lines.append_array(worker_facts(world, fleet, moons, entry.id))
+	return lines
+
+
+## A slurm node's place in the fleet: its partition, the worker that dispatches into it (or that
+## none is known: it orbits the server), the partition's gate numbers or why they are missing.
+static func moon_facts(world: World, fleet: Fleet, moons: FleetMoons, name: String) -> PackedStringArray:
+	var lines := PackedStringArray()
+	var moon: FleetMoons.Moon = moons.moons.get(name) if moons else null
+	if moon == null:
+		return lines
+	var partition: String = moon.host.partition if moon.host and moon.host.partition else moon.pool
+	lines.append("partition: %s" % partition)
+	var parent: String = fleet.topology.parents(world).get(partition, "")
+	if parent and world.workers.has(parent):
+		lines.append("dispatcher: %s" % title("worker", world.worker_label(world.workers[parent])))
+	else:
+		lines.append("dispatcher: none known (orbits the server)")
+	lines.append_array(gate_facts(fleet, "slurm", partition))
+	return lines
+
+
+## A worker's place in the fleet: the partition it dispatches into with its nodes, or the exec host
+## it is, and that gate's numbers; nothing for any other worker.
+static func worker_facts(world: World, fleet: Fleet, moons: FleetMoons, id: String) -> PackedStringArray:
+	var lines := PackedStringArray()
+	var role := fleet.topology.role_of(id, world)
+	match role["role"]:
+		Topology.ROLE_DISPATCHER:
+			var nodes := 0
+			var busy := 0
+			if moons:
+				for moon in moons.moons.values():
+					if moon.gone or (moon.host.partition if moon.host and moon.host.partition else moon.pool) != role["which"]:
+						continue
+					nodes += 1
+					busy += 1 if moon.jobs > 0 else 0
+			lines.append("dispatches to: partition %s (%d nodes · %d busy)" % [role["which"], nodes, busy])
+			lines.append_array(gate_facts(fleet, "slurm", role["which"]))
+		Topology.ROLE_EXEC_HOST:
+			lines.append("exec host: %s" % role["which"])
+			lines.append_array(gate_facts(fleet, "exec", role["which"]))
+	return lines
+
+
+## A gate's numbers for one partition or host, or the one line that says why there are none.
+static func gate_facts(fleet: Fleet, kind: String, which: String) -> PackedStringArray:
+	var status := fleet.topology.status(kind)
+	var numbers := fleet.topology.numbers(kind, which)
+	if status and numbers.is_empty():
+		return PackedStringArray(["gate: %s" % status])
+	var lines := Topology.lines(kind, numbers)
+	if lines.is_empty():
+		lines.append("gate: no numbers for %s" % which)
+	if status:
+		lines.append("gate: %s" % status)
 	return lines
 
 

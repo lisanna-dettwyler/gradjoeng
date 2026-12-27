@@ -25,6 +25,7 @@ var fleet_panel: FleetPanel
 var fleet_moons: FleetMoons
 var moon_overlay: MoonOverlay
 var fleet := Fleet.new()
+var _parents_tick := 0
 var selected_host := ""
 var control_poll: ControlPoll
 var controls := Controls.new()
@@ -50,6 +51,8 @@ const CLICK_SLACK := 4.0
 const HOVER_EVERY := 4
 const HOVER_BUILD_LIMIT := 600
 const FACTS_EVERY := 30
+## Frames between two resolutions of the fleet's dispatchers against the workers (names arrive late).
+const PARENTS_EVERY := 30
 var _hover := {}
 var _hover_tick := 0
 var _highlight_key := ""
@@ -113,7 +116,10 @@ func _process(delta: float) -> void:
 	rig.anchor = focus.centre
 	rig.follow(world.shake, delta)
 	if fleet_moons:
-		fleet_moons.update(minf(delta, MAX_STEP))
+		_parents_tick += 1
+		if _parents_tick % PARENTS_EVERY == 0:
+			fleet_moons.set_parents(fleet.topology.parents(world))
+		fleet_moons.update(minf(delta, MAX_STEP), _worker_anchors())
 	view.draw(world, rig.global_position, fleet_moons if moon_overlay.visible else null)
 	moon_overlay.track(fleet_moons, fleet, rig, world.substituters)
 	view.transmit(transmission)
@@ -317,6 +323,7 @@ func _open_fleet(options: Cli) -> void:
 
 func _on_fleet(snapshot: Fleet) -> void:
 	fleet = snapshot
+	fleet_moons.set_parents(fleet.topology.parents(world))
 	fleet_moons.observe(snapshot, Time.get_unix_time_from_system())
 	world.observe_substitutions(snapshot.substitutions, snapshot.substitution_sources)
 
@@ -372,7 +379,16 @@ func _update_highlight() -> void:
 		return
 	_highlight_key = key
 	var entry := Celestials.describe(world, fleet_moons, kind, id) if kind else null
-	controls_panel.desk.set_highlight(kind, id, entry.name if entry else id, Celestials.facts(world, entry))
+	var role: String = fleet.topology.role_of(id, world)["role"] if kind == "worker" else ""
+	controls_panel.desk.set_highlight(kind, id, entry.name if entry else id, Celestials.facts(world, entry, fleet, fleet_moons), role)
+
+
+## Where every worker is now, for the moons that orbit one.
+func _worker_anchors() -> Dictionary:
+	var anchors := {}
+	for worker in world.workers.values():
+		anchors[worker.id] = worker.position
+	return anchors
 
 
 ## The celestial list's keys: `l` opens or closes it; while it shows, its navigation keys (and Esc)

@@ -1,0 +1,86 @@
+# SPDX-FileCopyrightText: 2026 Wavelens GmbH <info@wavelens.io>
+#
+# SPDX-License-Identifier: MIT
+
+extends Suite
+
+const SNAPSHOT := {
+	"topology": {
+		"dispatchers": {"pool-a": {"worker": "^builder-a-"}, "pool-b": {"worker": "0123456789abcdef"}},
+		"exec_hosts": {"host-a": {"worker": "fedcba98"}}},
+	"autoscale": {
+		"slurm": {"known": true, "stale": false, "age_s": 12.0, "error": "", "entries": {
+			"pool-a": {"target": 3, "replicas": 3, "busy": 1, "usable": 3, "pending_jobs": 0, "pending_cpus": 0, "need": 1, "min": 0, "max": 12, "hold_target": null, "hold_until": 0, "paused": true, "last_decision": "pool-a paused by override"},
+			"gate": {"heartbeat": 1, "pid": 2}}},
+		"exec": {"known": false, "stale": false, "age_s": -1, "error": "no state file yet", "entries": {}}}}
+
+
+static func world_with_workers() -> World:
+	var world := World.new()
+	for id in ["aaaa1111", "0123456789abcdef", "fedcba9876543210"]:
+		world.apply(Effects.WorkerMessage.new(id, true, "assign_job", 320))
+	world.apply(Effects.Names.new({"aaaa1111": "builder-a-0", "0123456789abcdef": "builder-b-0", "fedcba9876543210": "exec-host-a"}))
+	return world
+
+
+func test_the_fleet_snapshot_carries_the_dispatchers_exec_hosts_and_gate_numbers() -> void:
+	var topology := Fleet.parse(SNAPSHOT).topology
+	check(topology.known())
+	equal(topology.dispatchers, {"pool-a": "^builder-a-", "pool-b": "0123456789abcdef"})
+	equal(topology.exec_hosts, {"host-a": "fedcba98"})
+	equal(topology.autoscale["slurm"]["known"], true)
+	equal(topology.autoscale["slurm"]["entries"].keys(), ["pool-a", "gate"])
+	equal(topology.autoscale["exec"]["error"], "no state file yet")
+	var bare := Fleet.parse({"nodes": []}).topology
+	check(not bare.known(), "a feed without topology names none")
+	equal(bare.status("slurm"), Topology.NO_STATE)
+	equal(bare.numbers("slurm", "pool-a"), {})
+	equal(Topology.parse({"topology": {"dispatchers": {"p": "plain-ref"}}}).dispatchers, {"p": "plain-ref"}, "a bare string is a reference too")
+
+
+func test_a_reference_names_a_worker_by_id_prefix_name_or_pattern() -> void:
+	var topology := Topology.new()
+	check(topology.matches("0123456789abcdef", "0123456789abcdef", ""), "the id")
+	check(topology.matches("01234567", "0123456789abcdef", ""), "8 characters of the id")
+	check(not topology.matches("0123456", "0123456789abcdef", ""), "7 are too few")
+	check(topology.matches("Builder-A-0", "x", "builder-a-0"), "the name, case aside")
+	check(topology.matches("^BUILDER-A-", "x", "builder-a-0"), "a pattern on the name, case aside")
+	check(not topology.matches("^builder-a-", "x", "builder-b-0"))
+	check(not topology.matches("", "x", "builder-a-0"), "an empty reference matches nothing")
+	check(not topology.matches("^b", "", ""), "no name, no pattern match")
+
+
+func test_dispatchers_resolve_to_one_worker_of_the_view_each() -> void:
+	var topology := Topology.parse(SNAPSHOT)
+	var world := world_with_workers()
+	equal(topology.parents(world), {"pool-a": "aaaa1111", "pool-b": "0123456789abcdef"})
+	equal(topology.role_of("aaaa1111", world), {"role": "dispatcher", "which": "pool-a"})
+	equal(topology.role_of("0123456789abcdef", world), {"role": "dispatcher", "which": "pool-b"})
+	equal(topology.role_of("fedcba9876543210", world), {"role": "exec_host", "which": "host-a"})
+	equal(topology.role_of("nobody", world), {"role": "", "which": ""})
+	world.apply(Effects.WorkerMessage.new("bbbb2222", true, "assign_job", 320))
+	world.apply(Effects.Names.new({"bbbb2222": "builder-a-1"}))
+	equal(topology.resolve("^builder-a-", world), "", "two workers match: none is the dispatcher")
+	equal(topology.parents(world), {"pool-b": "0123456789abcdef"}, "the ambiguous partition keeps its fallback orbit")
+
+
+func test_gate_numbers_become_facts_lines_and_their_status_says_why_they_are_missing() -> void:
+	var topology := Topology.parse(SNAPSHOT)
+	equal(topology.numbers("slurm", "pool-a")["target"], 3)
+	equal(topology.numbers("slurm", "gate"), {}, "the gate's heartbeat is not a partition")
+	equal(topology.numbers("exec", "host-a"), {})
+	equal(topology.status("slurm"), "")
+	equal(topology.status("exec"), "no state file yet")
+	var lines := Topology.lines("slurm", topology.numbers("slurm", "pool-a"))
+	equal(lines[0], "target: 3")
+	check("paused: yes" in lines, "a flag reads yes/no: %s" % lines)
+	check("hold until: -" in lines, "a zero time reads -")
+	check(not lines.has("hold target: <null>"), "a null is skipped: %s" % lines)
+	equal(lines[lines.size() - 1], "last: pool-a paused by override")
+	var stale := Topology.parse({"autoscale": {"slurm": {"known": true, "stale": true, "age_s": 300, "entries": {}}}})
+	equal(stale.status("slurm"), "stale: 5m old")
+	var clock := Topology.value_text("hold_until", 1798360234)
+	check(clock.length() >= 6 and (clock.ends_with("AM") or clock.ends_with("PM")) and ":" in clock, "a time reads as the clock: " + clock)
+	equal(Topology.value_text("want", "auto"), "auto")
+	equal(Topology.value_text("busy", 2.0), "2")
+	equal(Topology.lines("exec", {"state": "running", "work": 57, "open_attempts": 2, "idle_since": null, "want": "auto", "hold_until": 0}), PackedStringArray(["state: running", "work: 57", "open attempts: 2", "want: auto", "hold until: -"]))
