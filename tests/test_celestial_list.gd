@@ -1,0 +1,72 @@
+# SPDX-FileCopyrightText: 2026 Wavelens GmbH <info@wavelens.io>
+#
+# SPDX-License-Identifier: MIT
+
+extends Suite
+
+
+func fixtures() -> Array:
+	var script: GDScript = load("res://tests/test_celestials.gd")
+	return [script.world_with_bodies(), script.moons_with_hosts()]
+
+
+func shown(panel: CelestialList) -> Array:
+	return panel.row_buttons.filter(func(button: Button) -> bool: return button.visible).map(func(button: Button) -> String: return button.text)
+
+
+func test_rows_follow_the_query_and_the_cursor() -> void:
+	var panel := CelestialList.new()
+	var parts := fixtures()
+	panel.refresh(parts[0], parts[1])
+	var rows := shown(panel)
+	equal(rows.size(), 7)
+	check(rows[0].begins_with("▸ sun"), rows[0])
+	check(rows[1].begins_with("  worker") and rows[1].contains("worker one") and rows[1].contains("connected"), rows[1])
+	equal(panel.count_label.text, "7 listed")
+	equal(panel.note_label.text, "builds appear once you type a filter")
+	check(panel.key(KEY_DOWN) and panel.model.cursor == 1)
+	check(panel.key(KEY_J) and panel.model.cursor == 2)
+	check(panel.key(KEY_K) and panel.model.cursor == 1)
+	panel.refresh(parts[0], parts[1])
+	check(shown(panel)[1].begins_with("▸ worker"), "the cursor row is marked")
+	panel.set_query("kind:build")
+	equal([panel.model.query, panel.model.cursor, panel.search.text], ["kind:build", 0, "kind:build"])
+	panel.refresh(parts[0], parts[1])
+	equal(shown(panel).size(), 3)
+	equal(panel.count_label.text, "3 listed · 3 builds behind the filter")
+	check(not panel.note_label.visible)
+	check(not panel.key(KEY_Z), "other keys pass")
+	panel.free()
+
+
+func test_enter_selects_the_row_and_esc_closes() -> void:
+	var panel := CelestialList.new()
+	var picked: Array = []
+	var closed := [0]
+	panel.selected.connect(func(kind: String, id: String, name: String) -> void: picked.append([kind, id, name]))
+	panel.closed.connect(func() -> void: closed[0] += 1)
+	var parts := fixtures()
+	panel.refresh(parts[0], parts[1])
+	panel.key(KEY_DOWN)
+	panel.key(KEY_DOWN)
+	check(panel.key(KEY_ENTER))
+	equal(picked, [["moon", "arm-0", "arm-0"]])
+	panel.row_buttons[4].pressed.emit()
+	equal(picked.back(), ["evaluation", "e1", "gobgp.nix"], "a click on a row selects it")
+	equal(panel.model.cursor, 4)
+	panel.visible = true
+	check(panel.key(KEY_ESCAPE))
+	equal([panel.visible, closed[0]], [false, 1])
+	panel.toggle()
+	check(panel.visible)
+	panel.free()
+
+
+func test_layout_at_the_left_edge_under_the_header() -> void:
+	var panel := CelestialList.new()
+	equal([panel.offset_left, panel.offset_right, panel.offset_top], [CelestialList.MARGIN, CelestialList.MARGIN + CelestialList.WIDTH, CelestialList.TOP])
+	panel.set_inset(100.0)
+	equal(panel.offset_bottom, -100.0 - CelestialList.MARGIN)
+	equal(CelestialList._fit("a-very-long-name-indeed-yes", 10), "a-very-lo…")
+	equal(CelestialList._fit("ab", 4), "ab  ")
+	panel.free()

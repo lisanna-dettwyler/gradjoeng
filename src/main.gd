@@ -30,6 +30,7 @@ var control_poll: ControlPoll
 var controls := Controls.new()
 var control_state := {}
 var controls_panel: ControlsPanel
+var celestial_list: CelestialList
 var focus := Focus.new()
 var _press_at := Vector2.INF
 ## Pixels a press may travel and still count as a click rather than a drag.
@@ -63,6 +64,12 @@ func _ready() -> void:
 	hud.attach_controls(controls_panel)
 	moon_overlay.shields.append(controls_panel)
 	moon_overlay.shields.append(controls_panel.tab)
+	celestial_list = CelestialList.new()
+	celestial_list.visible = false
+	celestial_list.selected.connect(_on_celestial_selected)
+	celestial_list.closed.connect(func() -> void: hud.flash("l: list closed"))
+	hud.attach_list(celestial_list)
+	moon_overlay.shields.append(celestial_list)
 	if options.fleet_url:
 		_open_fleet(options)
 	if options.control_url:
@@ -90,6 +97,8 @@ func _process(delta: float) -> void:
 		control_state = controls.header(ApiSource.now())
 	if controls_panel.visible:
 		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
+	if celestial_list.visible:
+		celestial_list.refresh(world, fleet_moons)
 	hud.draw(world, transmission, rig, fleet if fleet_poll else null, control_state)
 
 
@@ -102,7 +111,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if _control_key(event.keycode):
+	if _list_key(event.keycode) or _control_key(event.keycode):
 		get_viewport().set_input_as_handled()
 		return
 	match event.keycode:
@@ -209,6 +218,32 @@ func _on_control_answer(path: String, ok: bool, answer: Dictionary) -> void:
 	controls_panel.desk.answer(path, ok, answer, ApiSource.now())
 
 
+## The celestial list's keys: `l` opens or closes it; while it shows, its navigation keys (and Esc)
+## go to it. True when the key was taken.
+func _list_key(keycode: int) -> bool:
+	if keycode == KEY_L:
+		celestial_list.toggle()
+		if celestial_list.visible:
+			hud.flash("l: celestial list open (type to filter, enter selects, esc closes)")
+		return true
+	if not celestial_list.visible:
+		return false
+	return celestial_list.key(keycode)
+
+
+## A row chosen in the list: the camera locks on that body and it is the highlighted one (a moon
+## also becomes the control server's node).
+func _on_celestial_selected(kind: String, id: String, name: String) -> void:
+	if kind == "moon":
+		if not focus.is_on("moon", id):
+			_on_host_selected(id)
+	else:
+		if focus.kind == "moon" and fleet_moons:
+			selected_host = fleet_moons.select("")
+		focus.fall_back(kind, id)
+	hud.flash("following %s %s" % [kind, name])
+
+
 ## The controls panel's keys: `c` shows or hides it; while it shows, Esc cancels a pending arm and
 ## the desk's keys (`a`, the controls' own) go to it. True when the key was taken.
 func _control_key(keycode: int) -> bool:
@@ -257,6 +292,8 @@ func _spots() -> Array[Dictionary]:
 		_spot(spots, "worker", worker.id, worker.position, WorldView.WORKER_RADIUS)
 	for cache in world.caches.values():
 		_spot(spots, "cache", cache.id, cache.position, WorldView.CACHE_RADIUS)
+	for beacon in world.substituters.ordered():
+		_spot(spots, "beacon", beacon.id, beacon.position, WorldView.SUBSTITUTER_RADIUS)
 	for evaluation in world.evaluations.values():
 		_spot(spots, "evaluation", evaluation.id, evaluation.position, WorldView.EVALUATION_RADIUS)
 		for build in evaluation.builds.values():
@@ -296,6 +333,9 @@ func _focused_position() -> Vector3:
 		"moon":
 			if fleet_moons and fleet_moons.moons.has(focus.id):
 				return fleet_moons.moons[focus.id].position
+		"beacon":
+			if world.substituters.entries.has(focus.id):
+				return world.substituters.entries[focus.id].position
 	_fall_back()
 	return focus.anchor
 

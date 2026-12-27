@@ -95,6 +95,10 @@ The feed is a plain `GET` that answers a JSON snapshot, without authentication, 
 
 `state` may carry Slurm spellings such as `draining` or `idle*`; `arch` groups the rows; `jobs` on a node or `node` on a job links the pucks; `label` names the fleet in the header; a non-empty `error` is shown in red. `building` lists what a job builds, `building_kind` says whether those build now (`live`) or started last (`recent`), `building_more` counts names left out and `log_bytes` is the size of the job's log; a job without `building` only shows its name. A node may carry `building`, `building_kind` and `building_more` the same way for what the host builds or built last. `activity` (free text) and `activity_kind` (`copying`, `substituting`, `fetching`, `waiting`, `error`) on a job or a node describe what happens while nothing builds. Unknown fields are ignored.
 
+## Celestial list
+
+`l` opens a list of every selectable body at the left edge: the server, the Gradient workers, the fleet moons, the evaluations, the caches and the substituter beacons, one row each with its kind, name, state and a one-line detail (jobs, cpu, build counts, the last substitution). Builds join the list only while a filter narrows them, at most 200 at a time, so thousands of dots never flood it. Typing filters (every word must appear in the row; `kind:moon` keeps one kind), `↑`/`↓` move the cursor (`j`/`k` once `Tab` has left the box, `/` returns to it), `Enter` or a click on a row locks the camera on that body and makes it the highlighted one (a moon also becomes the control server's node), `Esc` closes.
+
 ## Control server
 
 With `--control-url`, Gradjöng polls a control server, a separate local service that holds the operator actions for the fleet (drain or resume a host, delete its pod, cancel a job, hold the cluster) behind an ARMED toggle and a dry-run mode. The header's `mode` row shows what it reports: `DRY-RUN` or `REAL`, `ARMED Ns` while the toggle is on, `HOLD` while the cluster is held. A click on a fleet moon names that host to the server as the selected node (`POST /control/select {"node": ...}`). The server is reached over plain HTTP without authentication, so keep it on localhost or behind a tunnel.
@@ -135,6 +139,7 @@ When no headline has arrived yet, or the newest one is a minute old, the bottom 
 | `f` | Show or hide the Slurm fleet band (with `--fleet-url`) |
 | `m` | Show or hide the fleet moons (with `--fleet-url`) |
 | `c` | Show or hide the controls panel (with `--control-url`) |
+| `l` | Show or hide the celestial list: every selectable body with a filter box; `↑`/`↓` (`j`/`k` outside the box) move, `Enter` locks the camera on the row, `Tab` leaves the box, `Esc` closes |
 | `a` | Toggle ARMED (controls panel open) |
 | `d` `u` `i` `x` `k` `h` … | The controls' own keys (controls panel open): arm on the first press, fire on the second within the window |
 | `F11` | Fullscreen |

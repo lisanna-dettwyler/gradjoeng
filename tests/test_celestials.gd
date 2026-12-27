@@ -1,0 +1,94 @@
+# SPDX-FileCopyrightText: 2026 Wavelens GmbH <info@wavelens.io>
+#
+# SPDX-License-Identifier: MIT
+
+extends Suite
+
+
+static func world_with_bodies(builds: int = 3) -> World:
+	var world := World.new()
+	world.apply(Effects.WorkerMessage.new("w1", true, "assign_job", 320))
+	world.apply(Effects.Names.new({"w1": "worker one"}))
+	world.apply(Effects.EvaluationChanged.new("e1", "queued", "gobgp.nix"))
+	for index in builds:
+		world.apply(Effects.BuildChanged.new("b%d" % index, "e1", "building" if index == 1 else "queued"))
+	world.apply(Effects.CacheStored.new("c1"))
+	world.substituters.streak("cache.nixos.org", "upstream", "hello-2.12", 0.0)
+	return world
+
+
+static func moons_with_hosts() -> FleetMoons:
+	var moons := FleetMoons.new()
+	moons.observe(Fleet.parse({"nodes": [
+		{"name": "arm-0", "arch": "aarch64", "state": "allocated", "cpus_alloc": 4, "cpus_total": 16, "jobs": ["7"], "activity": "copying in"},
+		{"name": "x86-1", "arch": "x86_64", "state": "idle", "cpus_alloc": 0, "cpus_total": 32, "jobs": []}],
+		"jobs": [{"id": "7", "name": "job7", "node": "arm-0", "state": "RUNNING"}]}), 0.0)
+	return moons
+
+
+func kinds(listing: Celestials.Listing) -> Array:
+	return listing.rows.map(func(entry: Celestials.Entry) -> String: return entry.kind)
+
+
+func test_lists_every_kind_in_order_and_keeps_builds_out_without_a_query() -> void:
+	var listing := Celestials.list(world_with_bodies(), moons_with_hosts(), "")
+	equal(kinds(listing), ["sun", "worker", "moon", "moon", "evaluation", "cache", "beacon"])
+	equal([listing.builds_total, listing.hidden_builds], [0, 0])
+	var sun := listing.rows[0]
+	equal([sun.name, sun.state, sun.detail], [Header.TITLE, "server", "1 workers · 1 evaluations · 1 caches"])
+	var worker := listing.rows[1]
+	equal([worker.id, worker.name, worker.state], ["w1", "worker one", "connected"])
+	var moon := listing.rows[2]
+	equal([moon.id, moon.name, moon.state, moon.detail], ["arm-0", "arm-0", "allocated", "4/16 cpus · 1 jobs · copying in"])
+	equal(listing.rows[3].detail, "0/32 cpus · 0 jobs")
+	var evaluation := listing.rows[4]
+	equal([evaluation.id, evaluation.name, evaluation.state, evaluation.detail], ["e1", "gobgp.nix", "queued", "3 builds · 1 building · 2 queued"])
+	equal([listing.rows[5].id, listing.rows[5].state], ["c1", "cache"])
+	var beacon := listing.rows[6]
+	equal([beacon.id, beacon.name, beacon.state, beacon.detail], ["cache.nixos.org", "cache.nixos.org", "upstream cache", "×1 · last hello-2.12"])
+	equal(Celestials.list(world_with_bodies(), null, "").rows.size(), 5, "no fleet: no moons")
+
+
+func test_a_query_narrows_the_rows_and_brings_the_builds_in() -> void:
+	var world := world_with_bodies()
+	var moons := moons_with_hosts()
+	var builds := Celestials.list(world, moons, "kind:build")
+	equal(kinds(builds), ["build", "build", "build"])
+	equal([builds.rows[0].id, builds.rows[0].name, builds.rows[0].state, builds.rows[0].detail], ["e1/b0", "build b0", "queued", "in gobgp.nix"])
+	equal(builds.builds_total, 3)
+	var building := Celestials.list(world, moons, "building")
+	equal(kinds(building), ["evaluation", "build"], "the evaluation's detail names it too")
+	equal(building.rows[1].id, "e1/b1")
+	equal(kinds(Celestials.list(world, moons, "worker one")), ["worker"])
+	equal(kinds(Celestials.list(world, moons, "kind:mo arm")), ["moon"])
+	equal(kinds(Celestials.list(world, moons, "nothing-like-this")), [])
+	equal(kinds(Celestials.list(world, moons, "  ")), ["sun", "worker", "moon", "moon", "evaluation", "cache", "beacon"], "blank is no query")
+
+
+func test_the_build_cap_hides_the_rest() -> void:
+	var listing := Celestials.list(world_with_bodies(Celestials.BUILD_CAP + 50), null, "kind:build")
+	equal([listing.rows.size(), listing.builds_total, listing.hidden_builds], [Celestials.BUILD_CAP, Celestials.BUILD_CAP + 50, 50])
+
+
+func test_cursor_moves_and_wraps() -> void:
+	var model := Celestials.new()
+	equal(model.move(-1, 5), 4, "wraps up")
+	equal(model.move(1, 5), 0, "wraps down")
+	equal(model.move(7, 5), 2)
+	equal(model.move(1, 0), 0, "nothing listed")
+	model.cursor = 9
+	equal(model.clamp_cursor(3), 2)
+	equal(model.clamp_cursor(0), 0)
+
+
+func test_matches_words_and_kind_prefixes() -> void:
+	var entry := Celestials.Entry.new()
+	entry.kind = "moon"
+	entry.name = "arm-0"
+	entry.state = "allocated"
+	entry.detail = "4/16 cpus"
+	check(Celestials.matches(entry, Celestials.words_of("ARM alloc")))
+	check(Celestials.matches(entry, Celestials.words_of("kind:m cpus")))
+	check(not Celestials.matches(entry, Celestials.words_of("kind:worker")))
+	check(not Celestials.matches(entry, Celestials.words_of("arm idle")))
+	equal(entry.row(), PackedStringArray(["moon", "arm-0", "allocated", "4/16 cpus"]))

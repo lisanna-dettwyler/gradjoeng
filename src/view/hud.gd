@@ -49,10 +49,12 @@ var _feed := VBoxContainer.new()
 var _traffic := VBoxContainer.new()
 var _fleet: FleetPanel
 var _controls: ControlsPanel
+var _list: CelestialList
 var _flash: Label
 var _flash_until := 0.0
 var _inset := 0.0
 var _right_inset := 0.0
+var _left_inset := 0.0
 
 
 func _init(banner: bool, dect: String) -> void:
@@ -185,9 +187,15 @@ func flashing() -> bool:
 	return _flash.visible
 
 
+## Shows the celestial list at the left edge under the header; the headline feed moves right of it.
+func attach_list(panel: CelestialList) -> void:
+	_list = panel
+	add_child(panel)
+
+
 func _place_bottom_feeds() -> void:
 	_feed.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	_feed.position += Vector2(18, -18 - _inset)
+	_feed.position += Vector2(18 + _left_inset, -18 - _inset)
 	_traffic.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	_traffic.position += Vector2(-18 - _right_inset, -18 - _inset)
 
@@ -222,12 +230,16 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 		_legend.text = legend
 	var inset := _fleet.height() if _fleet and _fleet.visible else 0.0
 	var right_inset := _controls.size.x + ControlsPanel.MARGIN if _controls and _controls.visible else 0.0
-	if inset != _inset or right_inset != _right_inset:
+	var left_inset := _list.size.x + CelestialList.MARGIN if _list and _list.visible else 0.0
+	if inset != _inset or right_inset != _right_inset or left_inset != _left_inset:
 		_inset = inset
 		_right_inset = right_inset
+		_left_inset = left_inset
 		_place_bottom_feeds()
 	if _controls:
 		_controls.set_inset(inset)
+	if _list:
+		_list.set_inset(inset)
 	if _flash.visible:
 		var left := _flash_until - Time.get_unix_time_from_system()
 		_flash.modulate.a = clampf(left / FLASH_SECONDS * 2.0, 0.0, 1.0)
