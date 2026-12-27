@@ -264,7 +264,7 @@ func _orbits(world: World) -> void:
 		_orbit_ring(evaluation.electron, Color(color, evaluation.alpha))
 		for build in evaluation.visible_builds():
 			if not build.electron.host.begins_with("evaluation:"):
-				_orbit_ring(build.electron, Color(Palette.shade(Palette.state(build.state), 0.06), evaluation.alpha))
+				_orbit_ring(build.electron, Color(Palette.shade(Palette.state(build.state), 0.06), evaluation.alpha * build.alpha))
 		for shard in evaluation.shards.values():
 			if not shard.merging:
 				_orbit_ring(shard.electron, Color(color, evaluation.alpha))
@@ -388,7 +388,7 @@ func _evaluations(world: World) -> void:
 		var age: float = world.time - evaluation.born
 		_evaluation_text(evaluation, at, color, alpha, age, world.time)
 		for build in evaluation.visible_builds():
-			_build(build, alpha)
+			_build(build, alpha * build.alpha)
 		if not evaluation.shards.is_empty():
 			glows.add(at, EVALUATION_RADIUS * 2.4, Color(Palette.SHARD, alpha * 0.7), Color(RING, 0.2, 0, 0))
 		for shard in evaluation.shards.values():

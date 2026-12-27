@@ -50,6 +50,7 @@ nix run .#gradjoeng -- --file events/1.log
 | `--events-url URL` | off | The operator's event stream, merged into the headline feed and played as effects on the bodies it names; see [Event stream](#event-stream) |
 | `--control-poll SECONDS` | `5` | Interval for the control server's state |
 | `--dot-ratio N\|auto` | `auto` | Builds per dot in an evaluation, so huge evaluations don't flood the screen; `auto` shows every build up to 1,000 builds, 1 dot per 100 up to 50,000 and 1 per 1,000 beyond; see [Dots per build](#dots-per-build) |
+| `--dot-fade SECONDS` | `3600` | How long a build's dot takes to fade out once the build settled; see [Dots per build](#dots-per-build) |
 
 ## Live Data
 
@@ -70,6 +71,8 @@ Gradjöng can display cache and protocol traffic only for the connected instance
 ## Dots per build
 
 Every build of an evaluation is a dot orbiting it. With `--dot-ratio N`, only one build in N gets a dot, chosen by a stable hash of the build id, so the same builds carry the dots on every run and a sampled dot still shows every state change. Counts stay exact: the evaluation label reads for example `building · 45210 builds`, and only the header shows the ratio as `1 dot = N builds`. `auto` (the default) steps the ratio with the builds seen so far: every build up to 1,000, 1 in 100 up to 50,000, 1 in 1,000 beyond. Each step only thins the dots already shown. `--dot-ratio 1` draws every build.
+
+A dot is fully visible while its build is active (queued, building, retrying). Once the build settles (completed, failed, substituted, aborted, skipped) the dot fades to nothing over `--dot-fade` seconds, an hour by default, counted from the server's time of the change when the stream gives one, else from when the console saw it; a dot that has faded out leaves the scene, so the dots never pile up, while the evaluation's counts stay exact. A build that becomes active again (a retry) comes back at full strength, a settled build that was faded out gets a fresh dot.
 
 ## Header
 

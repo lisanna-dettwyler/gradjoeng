@@ -5,7 +5,7 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL) [--token-file FILE | --token TOKEN] [--hide-private-names] [--poll SECONDS] [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--dot-ratio N|auto]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL) [--token-file FILE | --token TOKEN] [--hide-private-names] [--poll SECONDS] [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--dot-ratio N|auto] [--dot-fade SECONDS]"
 ## The feeds a bridge serves beside the Gradient API, under the one `--url`, unless given on their own.
 const FLEET_PATH := "/fleet"
 const CONTROL_PATH := "/control"
@@ -29,6 +29,7 @@ var control_url := ""
 var control_poll := 5.0
 var events_url := ""
 var dot_ratio := DotSampler.AUTO
+var dot_fade := World.DOT_FADE_DEFAULT
 var error := ""
 
 
@@ -112,6 +113,8 @@ func _assign(flag: String, value: String) -> void:
 			dot_ratio = DotSampler.parse(value)
 			if dot_ratio < 0:
 				error = "--dot-ratio needs a whole number above 0 or auto"
+		"--dot-fade":
+			dot_fade = _read_positive_number(flag, value)
 		"--size":
 			size = Vector2i(value.get_slice("x", 0).to_int(), value.get_slice("x", 1).to_int())
 			if "%dx%d" % [size.x, size.y] != value or size.x < 1 or size.y < 1:

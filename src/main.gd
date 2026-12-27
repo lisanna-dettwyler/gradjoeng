@@ -62,6 +62,7 @@ func _ready() -> void:
 		_fail("%s\n%s" % [options.error, Cli.USAGE])
 		return
 	world.sampler.ratio = options.dot_ratio
+	world.dot_fade = options.dot_fade
 	get_window().title = TITLE
 	get_window().size = options.size
 	if options.fullscreen:
@@ -288,6 +289,7 @@ func _open_file(options: Cli) -> void:
 func _open_url(options: Cli) -> void:
 	if options.is_token_sent_unencrypted():
 		push_warning("Don't send the API token unencrypted over http://. Use https:// for this host.")
+	world.wall_clock = Callable(Time, "get_unix_time_from_system")
 	var permission_check := GradientTokenPermissionCheck.new(options.url, options.token)
 	permission_check.gradient_token_refused.connect(_fail)
 	add_child(permission_check)

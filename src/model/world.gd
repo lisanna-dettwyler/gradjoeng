@@ -48,9 +48,16 @@ const SHOCK_TIME := 0.8
 const LINK_FADE := 1.2
 const OFFLINE_VISIBLE_SECONDS := 300.0
 const SCORE_HALF := 600.0
+## Seconds a build's dot takes to fade out after the build settled (its last state change).
+const DOT_FADE_DEFAULT := 3600.0
 
 var sampler := DotSampler.new()
 var time := 0.0
+## The dot fade (see DOT_FADE_DEFAULT); the console's --dot-fade sets it.
+var dot_fade := DOT_FADE_DEFAULT
+## The wall clock (unix seconds), set in live mode: a build's settle time then comes from the
+## server's own timestamp; without it (replay, tests) the console's clock stands in.
+var wall_clock := Callable()
 var shake := 0.0
 ## The sources substituted builds streak in from (a beacon each, made on first use), how many streaks
 ## came per kind, the feed's rows by derivation build, the builds waiting for the feed to name their
@@ -378,6 +385,9 @@ func _build_changed(change: Effects.BuildChanged) -> void:
 		return
 	var restarted := build.finished
 	build.state = change.state
+	build.settled = build.finished
+	build.settled_at = _settle_time(change.at) if build.finished else 0.0
+	build.alpha = 1.0
 	if restarted and not build.finished:
 		build.absorbed = false
 		build.electron.jump(evaluation_host(evaluation.id), follow(evaluation.electron), _build_orbit(build.index))
@@ -400,6 +410,14 @@ func _build_changed(change: Effects.BuildChanged) -> void:
 		shake = maxf(shake, 0.5)
 		spawn(Spark.burst(build.position, color, 45, 6.4, 1.3))
 		spawn([Ripple.new(func() -> Vector3: return build.position, color, 1.3, 0.8, 0.05)])
+
+
+## The world time a build settled at: the server's time when it gives one and the wall clock is
+## known (so a change seen late fades from when it happened), else now.
+func _settle_time(at: float) -> float:
+	if at > 0.0 and wall_clock.is_valid():
+		return time - maxf(0.0, float(wall_clock.call()) - at)
+	return time
 
 
 ## Whether this build gets a dot; a ratio step in auto mode first thins the dots the evaluation already has.
@@ -854,7 +872,12 @@ func _update_evaluations(dt: float) -> void:
 			continue
 		evaluation.electron.update(dt)
 		SplitEvaluation.update(evaluation, dt)
-		for build in evaluation.builds.values():
+		for build in evaluation.builds.values().duplicate():
+			if build.settled and dot_fade > 0.0:
+				build.alpha = 1.0 - clampf((time - build.settled_at) / dot_fade, 0.0, 1.0)
+				if build.alpha <= 0.0:
+					evaluation.builds.erase(build.id)  # faded out: the dot leaves, the counts stay exact
+					continue
 			build.flash *= pow(0.1, dt)
 			build.electron.update(dt)
 			_absorb(evaluation, build)

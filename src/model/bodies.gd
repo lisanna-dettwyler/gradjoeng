@@ -79,6 +79,12 @@ class Build:
 	var flash := 1.0
 	var incoming := false
 	var absorbed := false
+	## Whether the build settled (its last state change was into a finished state) and the world
+	## time of that change: the dot fades from then over World.dot_fade seconds. An active build
+	## never fades.
+	var settled := false
+	var settled_at := 0.0
+	var alpha := 1.0
 
 	var position: Vector3:
 		get:
@@ -86,7 +92,7 @@ class Build:
 
 	var visible: bool:
 		get:
-			return state != "created" and not incoming and not absorbed
+			return state != "created" and not incoming and not absorbed and alpha > 0.0
 
 	var finished: bool:
 		get:
