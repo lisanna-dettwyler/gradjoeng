@@ -5,28 +5,32 @@
 class_name FlatLabels
 extends RefCounted
 ## The flat view's labels: the technical text of every body (its kind, its name, the one or two
-## numbers that matter) and their placement on screen so that no two labels overlap and none
-## covers a body. Each body keeps the slot it found (one of the candidate positions around it)
-## while that slot stays free, so the labels hold still between frames; a slot past the first
-## ring needs a leader line to its body.
+## numbers that matter) and their placement on screen as tidy columns. The bodies come in
+## families (the server with the workers, the cache band, the evaluations, each worker's fleet
+## nodes, the dots); a family's labels stack in one column at a shared x with a fixed row pitch,
+## the same width each, in the order the bodies sit top to bottom, a straight leader line from
+## each row to its body. Columns go right of their family (else left, else wherever the window
+## has room), never over a body, a HUD box or another column, and keep their place between
+## frames while it stays free. A family taller than the window continues in the next column; a
+## column that finds no room at full size takes its first lines alone.
 
-## At most this many labels a frame; the bodies come in rank order (the server, workers, caches,
-## substituters, evaluations, fleet nodes, vms, builds), so the dots lose theirs first.
+## At most this many labels a frame; the families come in rank order (the server and workers,
+## the cache band, the evaluations, the fleet nodes, the dots), so the dots lose theirs first.
 const MAX_LABELS := 160
-## Pixels between a body's edge and its label, around a label that another may not enter, and
-## between the rings of candidate slots.
-const GAP := 6.0
+## Pixels between a label and anything else, between rows of a column, between a family's bodies
+## and its column, and between the candidate positions of a column.
 const PAD := 3.0
-const RING := 26.0
-## The first ring's slots touch the body (right, left, below, above); the outer rings add the
-## diagonals and need a leader line (a crowded ring of fleet nodes sends its labels far out). A
-## build's dot only takes a slot against itself: a label far from a dot would say nothing.
-const FIRST_RING := 4
-const RINGS := 12
-const DOT_RINGS := 1
+const ROW_GAP := 2.0
+const COLUMN_GAP := 12.0
+const STEP := 24.0
+## Candidate columns tried outward on each side of a family and inward from the window's edges,
+## and the vertical shifts (of SHIFT pixels) tried around the family's centre. A family wider
+## than WIDE of the window (the server with its ring of workers) prefers the window's edge.
+const REACH := 16
+const SHIFTS := 17
+const SHIFT := 48.0
+const WIDE := 0.5
 const CELL := 64.0
-## No slot remembered.
-const NONE := -1
 const RANKS := {"sun": 0, "worker": 1, "cache": 2, "beacon": 3, "evaluation": 4, "moon": 5, "vm": 6, "build": 7}
 ## The evaluation's build counts in the order they are listed, with the word each state gets.
 const COUNTS := [["building", "building"], ["completed", "ok"], ["substituted", "cached"], ["failed", "failed"], ["dependency_failed", "dep-failed"], ["retrying", "retrying"], ["queued", "queued"], ["created", "created"], ["waiting", "waiting"], ["timeout", "timeout"], ["aborted", "aborted"], ["skipped", "skipped"]]
@@ -34,10 +38,6 @@ const COUNTS := [["building", "building"], ["completed", "ok"], ["substituted", 
 
 static func rank(kind: String) -> int:
 	return RANKS.get(kind, RANKS.size())
-
-
-static func rings_for(kind: String) -> int:
-	return DOT_RINGS if kind == "build" else RINGS
 
 
 ## The label's lines for a body of `kind` from its fields: the first line names it (kind and
@@ -99,118 +99,63 @@ static func counts_text(counts: Dictionary) -> String:
 	return " · ".join(parts)
 
 
-## The candidate rectangles for a label of `size` around a body at `anchor` with `radius` on
-## screen: the first ring's four slots against the body, the second ring in eight directions,
-## the rings beyond in sixteen, so a crowd's labels fan out.
-static func candidates(anchor: Vector2, radius: float, size: Vector2, rings: int = RINGS) -> Array[Rect2]:
-	var result: Array[Rect2] = []
-	for ring in rings:
-		var reach := radius + GAP + ring * RING
-		for direction in directions_of(ring):
-			result.append(Rect2(corner(anchor + direction * reach, direction, size), size))
-	return result
-
-
-## The directions of a ring's slots: the four sides first, then the diagonals, then the
-## sixteenths, in a fixed order so a slot index means the same every frame.
-static func directions_of(ring: int) -> Array[Vector2]:
-	var result: Array[Vector2] = [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP]
-	if ring == 0:
-		return result
-	for eighth in [1, 3, 5, 7]:
-		result.append(Vector2.from_angle(TAU * eighth / 8.0))
-	if ring >= 2:
-		for sixteenth in [1, 3, 5, 7, 9, 11, 13, 15]:
-			result.append(Vector2.from_angle(TAU * sixteenth / 16.0))
-	return result
-
-
-## The label's top-left for a point on the side `direction` of the body: the label starts at the
-## point when the direction points right, ends at it pointing left, is centred on it across the
-## other axis; a slanted direction slides the label along so its edge meets the point.
-static func corner(point: Vector2, direction: Vector2, size: Vector2) -> Vector2:
-	return point - size * Vector2(0.5 - 0.5 * clampf(direction.x * 2.0, -1.0, 1.0), 0.5 - 0.5 * clampf(direction.y * 2.0, -1.0, 1.0))
-
-
-## Places the labels: `items` carry {kind, id, anchor, radius, size} (and whatever else the view
-## wants back) per body; with `short` and `short_size` (the first line alone) a body whose whole
-## label finds no room gets that line instead. Returns each item placed, with its `rect`, whether
-## it needs a `leader` line and whether it is `short` (then its `text` is the short line), inside
-## `viewport`, no two labels overlapping and none over a body. `slots` remembers each body's slot
-## between frames (id -> candidate index, -2 - index for a short label's) and is pruned of the
-## bodies that left. A body with a slot tries it first and searches all of them when it is
-## blocked; a body without one searches them all on a `full` pass and only the first ring
-## otherwise, so a crowd of dots that found no room does not cost every frame. No label enters
-## a `blocked` rectangle (the HUD's boxes).
-static func place(items: Array, viewport: Rect2, slots: Dictionary = {}, full: bool = true, blocked: Array[Rect2] = []) -> Array[Dictionary]:
-	var ordered := items.duplicate()
-	ordered.sort_custom(FlatLabels.before)
+## Places the labels: `items` carry {kind, id, family, anchor, radius, size, short, short_size}
+## (and whatever else the view wants back) per body. Returns each item placed, with its `rect`
+## (the row's box: the column's x and width, the row's y), `leader` (always: a line to the body)
+## and `short` (then its `text` is the first line), inside `viewport`, no two labels overlapping
+## and none over a body or a `blocked` rectangle (the HUD's boxes). `memory` keeps each column's
+## position between frames (family and chunk -> position) and is pruned of the columns that left.
+static func place(items: Array, viewport: Rect2, memory: Dictionary = {}, blocked: Array[Rect2] = []) -> Array[Dictionary]:
 	var taken := Grid.new()
 	for rect in blocked:
 		taken.add(rect)
-	for item in ordered:
-		var radius: float = item["radius"]
-		taken.add(Rect2(item["anchor"] - Vector2.ONE * radius, Vector2.ONE * radius * 2.0))
+	for item in items:
+		taken.add(body_rect(item))
+	var families := {}
+	for item in items:
+		var family := str(item.get("family", item["kind"]))
+		if not families.has(family):
+			families[family] = []
+		families[family].append(item)
+	var keys: Array = families.keys()
+	keys.sort_custom(func(a: String, b: String) -> bool: return family_before(families[a], a, families[b], b))
 	var result: Array[Dictionary] = []
 	var seen := {}
-	for item in ordered:
+	for key in keys:
 		if result.size() >= MAX_LABELS:
 			break
-		var id: String = item["id"]
-		seen[id] = true
-		var remembered: int = slots.get(id, NONE)
-		var rings := rings_for(item["kind"])
-		var options := candidates(item["anchor"], item["radius"], item["size"], rings)
-		var found := _find(options, remembered if remembered >= 0 else NONE, full, viewport, taken)
-		var short := false
-		if found < 0 and item.has("short_size"):
-			options = candidates(item["anchor"], item["radius"], item["short_size"], rings)
-			found = _find(options, short_slot(remembered), full, viewport, taken)
-			short = found >= 0
-		if found < 0:
-			slots.erase(id)
-			continue
-		slots[id] = -found - 2 if short else found
-		taken.add(options[found])
-		var placed: Dictionary = item.duplicate()
-		placed["rect"] = options[found]
-		placed["leader"] = found >= FIRST_RING
-		placed["short"] = short
-		if short:
-			placed["text"] = item["short"]
-		result.append(placed)
-	for id in slots.keys():
-		if not seen.has(id):
-			slots.erase(id)
+		var members: Array = families[key]
+		members.sort_custom(FlatLabels.before_in_column)
+		result.append_array(_place_family(key, members.slice(0, MAX_LABELS - result.size()), viewport, taken, memory, seen))
+	for key in memory.keys():
+		if not seen.has(key):
+			memory.erase(key)
 	return result
 
 
-## A remembered short label's slot index, NONE when the memory is of a whole label or nothing.
-static func short_slot(remembered: int) -> int:
-	return -remembered - 2 if remembered <= -2 else NONE
+## The square a body covers on screen.
+static func body_rect(item: Dictionary) -> Rect2:
+	var radius: float = item["radius"]
+	return Rect2(item["anchor"] - Vector2.ONE * radius, Vector2.ONE * radius * 2.0)
 
 
-## The first free slot among `options`: the remembered one first (then all of them), else all of
-## them on a full pass, else the first ring only; -1 when none is free.
-static func _find(options: Array[Rect2], remembered: int, full: bool, viewport: Rect2, taken: Grid) -> int:
-	var order: Array = range(options.size()) if full or remembered >= 0 else range(mini(FIRST_RING, options.size()))
-	if remembered >= 0 and remembered < options.size():
-		order.erase(remembered)
-		order.push_front(remembered)
-	for index in order:
-		var rect: Rect2 = options[index]
-		if viewport.encloses(rect) and taken.clear_of(rect.grow(PAD)):
-			return index
-	return -1
+## The families in rank order (the lowest rank among a family's bodies), then by name.
+static func family_before(a: Array, a_key: String, b: Array, b_key: String) -> bool:
+	var ra := family_rank(a)
+	var rb := family_rank(b)
+	return ra < rb if ra != rb else a_key < b_key
 
 
-## Rank first (the server before the workers before the dots), then top to bottom, left to
-## right, then by id, so the order and with it the placement is the same frame after frame.
-static func before(a: Dictionary, b: Dictionary) -> bool:
-	var ra := rank(a["kind"])
-	var rb := rank(b["kind"])
-	if ra != rb:
-		return ra < rb
+static func family_rank(members: Array) -> int:
+	var best := RANKS.size()
+	for item in members:
+		best = mini(best, rank(item["kind"]))
+	return best
+
+
+## Rows follow the bodies top to bottom (left to right at a tie), then by id, so the order holds
+## from frame to frame while the bodies keep their places.
+static func before_in_column(a: Dictionary, b: Dictionary) -> bool:
 	var pa: Vector2 = a["anchor"]
 	var pb: Vector2 = b["anchor"]
 	if pa.y != pb.y:
@@ -218,6 +163,117 @@ static func before(a: Dictionary, b: Dictionary) -> bool:
 	if pa.x != pb.x:
 		return pa.x < pb.x
 	return str(a["id"]) < str(b["id"])
+
+
+## A family's labels, in as many columns as the window's height takes (each chunk a column of
+## its own), each column at full size when it finds room, else with the first lines alone.
+static func _place_family(key: String, members: Array, viewport: Rect2, taken: Grid, memory: Dictionary, seen: Dictionary) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var line := 0.0
+	for item in members:
+		line = maxf(line, item["size"].y)
+	var rows := maxi(1, floori((viewport.size.y - 2.0 * COLUMN_GAP + ROW_GAP) / (line + ROW_GAP)))
+	var chunk := 0
+	var start := 0
+	var previous := Rect2()
+	while start < members.size():
+		var part: Array = members.slice(start, start + rows)
+		var column_key := "%s#%d" % [key, chunk]
+		seen[column_key] = true
+		var placed := _place_column(column_key, part, viewport, taken, memory, false, previous)
+		if placed.is_empty():
+			placed = _place_column(column_key, part, viewport, taken, memory, true, previous)
+		if placed.is_empty():
+			memory.erase(column_key)
+		else:
+			previous = placed[0]["rect"].merge(placed[placed.size() - 1]["rect"])
+		result.append_array(placed)
+		start += rows
+		chunk += 1
+	return result
+
+
+## One column: the widest label sets the width, the tallest the pitch; the remembered position
+## first, then under or beside the family's previous column, then the candidates; the first that
+## is inside the window and clear of everything wins.
+static func _place_column(key: String, members: Array, viewport: Rect2, taken: Grid, memory: Dictionary, short: bool, previous: Rect2 = Rect2()) -> Array[Dictionary]:
+	var width := 0.0
+	var line := 0.0
+	for item in members:
+		var size: Vector2 = item["short_size"] if short and item.has("short_size") else item["size"]
+		width = maxf(width, size.x)
+		line = maxf(line, size.y)
+	var pitch := line + ROW_GAP
+	var size := Vector2(width, pitch * members.size() - ROW_GAP)
+	var candidates := column_candidates(bounds_of(members), size, viewport)
+	if previous.has_area():
+		candidates.push_front(Vector2(previous.end.x + COLUMN_GAP, previous.position.y))
+		candidates.push_front(Vector2(previous.position.x, previous.end.y + COLUMN_GAP))
+	if memory.has(key):
+		candidates.push_front(memory[key])
+	for at in candidates:
+		var rect := Rect2(at, size)
+		if not viewport.encloses(rect) or not taken.clear_of(rect.grow(PAD)):
+			continue
+		memory[key] = at
+		taken.add(rect)
+		var rows: Array[Dictionary] = []
+		for index in members.size():
+			var row: Dictionary = members[index].duplicate()
+			row["rect"] = Rect2(at + Vector2(0.0, index * pitch), Vector2(width, line))
+			row["leader"] = true
+			row["short"] = short
+			if short and row.has("short"):
+				row["text"] = members[index]["short"]
+			rows.append(row)
+		return rows
+	return []
+
+
+## The box around a family's bodies.
+static func bounds_of(members: Array) -> Rect2:
+	var bounds := body_rect(members[0])
+	for item in members:
+		bounds = bounds.merge(body_rect(item))
+	return bounds
+
+
+## Where a column of `size` may go for a family inside `bounds`: right of it stepping outward,
+## left of it, then from the window's right edge inward and from its left edge (a family wider
+## than half the window takes the window's edges first); at each x the column centred on the
+## family, then shifted up and down (kept inside the window).
+static func column_candidates(bounds: Rect2, size: Vector2, viewport: Rect2) -> Array[Vector2]:
+	var beside := PackedFloat32Array()
+	for step in REACH:
+		beside.append(bounds.end.x + COLUMN_GAP + step * STEP)
+	for step in REACH:
+		beside.append(bounds.position.x - COLUMN_GAP - size.x - step * STEP)
+	var edges := PackedFloat32Array()
+	for step in REACH:
+		edges.append(viewport.end.x - COLUMN_GAP - size.x - step * STEP)
+	for step in REACH:
+		edges.append(viewport.position.x + COLUMN_GAP + step * STEP)
+	var xs := PackedFloat32Array()
+	if bounds.size.x > viewport.size.x * WIDE:
+		xs.append_array(edges)
+		xs.append_array(beside)
+	else:
+		xs.append_array(beside)
+		xs.append_array(edges)
+	var top := viewport.position.y + COLUMN_GAP
+	var bottom := viewport.end.y - COLUMN_GAP - size.y
+	var centred := clampf(bounds.get_center().y - size.y * 0.5, top, maxf(top, bottom))
+	var ys := PackedFloat32Array([centred])
+	for shift in range(1, SHIFTS + 1):
+		for y in [centred - shift * SHIFT, centred + shift * SHIFT]:
+			var kept := clampf(y, top, maxf(top, bottom))
+			if not ys.has(kept):
+				ys.append(kept)
+	var result: Array[Vector2] = []
+	for x in xs:
+		for y in ys:
+			result.append(Vector2(x, y))
+	return result
 
 
 ## The rectangles taken so far, bucketed by CELL-sized squares so a candidate is checked

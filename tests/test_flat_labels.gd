@@ -17,9 +17,9 @@ static func size_of(text: String) -> Vector2:
 	return Vector2(7.0 * longest + 16.0, 14.0 * lines.size() + 6.0)
 
 
-static func item(kind: String, id: String, anchor: Vector2, radius: float, text: String) -> Dictionary:
+static func item(kind: String, id: String, family: String, anchor: Vector2, radius: float, text: String) -> Dictionary:
 	var short := text.get_slice("\n", 0)
-	return {"kind": kind, "id": id, "anchor": anchor, "radius": radius, "size": size_of(text), "text": text, "short": short, "short_size": size_of(short), "color": Color.WHITE}
+	return {"kind": kind, "id": id, "family": family, "anchor": anchor, "radius": radius, "size": size_of(text), "text": text, "short": short, "short_size": size_of(short), "color": Color.WHITE}
 
 
 static func on_ring(centre: Vector2, radius: float, index: int, count: int, phase: float = 0.0) -> Vector2:
@@ -28,31 +28,32 @@ static func on_ring(centre: Vector2, radius: float, index: int, count: int, phas
 
 ## A fleet of the live size: the server, five workers, two caches, three substituters, 25
 ## evaluations with five builds each, two workers with twelve fleet nodes each on a tight ring.
-static func live_fleet() -> Array:
+static func live_fleet(shift: Vector2 = Vector2.ZERO) -> Array:
 	var items := []
-	items.append(item("sun", "", CENTRE, 40.0, FlatLabels.text("sun", {"evaluations": 25, "workers": 5})))
+	var centre := CENTRE + shift
+	items.append(item("sun", "", "headline", centre, 40.0, FlatLabels.text("sun", {"evaluations": 25, "workers": 5})))
 	for w in 5:
 		var role := Topology.ROLE_DISPATCHER if w < 2 else (Topology.ROLE_EXEC_HOST if w == 2 else "")
 		var text := FlatLabels.text("worker", {"name": "w%d" % w, "role": role, "which": ["x86", "arm", "metal-1"][mini(w, 2)], "state": "connected", "jobs": w, "cpu": 10 * w, "guests": 2})
-		items.append(item("worker", "w%d" % w, on_ring(CENTRE, 220.0, w, 5), 14.0, text))
+		items.append(item("worker", "w%d" % w, "headline", on_ring(centre, 220.0, w, 5), 14.0, text))
 	for c in 2:
-		items.append(item("cache", "c%d" % c, on_ring(CENTRE, 300.0, c, 2, 0.4), 12.0, FlatLabels.text("cache", {"name": "cache-%d" % c})))
+		items.append(item("cache", "c%d" % c, "band", on_ring(centre, 300.0, c, 2, 0.4), 12.0, FlatLabels.text("cache", {"name": "cache-%d" % c})))
 	for b in 3:
-		items.append(item("beacon", "b%d" % b, on_ring(CENTRE, 300.0, b, 3, 1.3), 10.0, FlatLabels.text("beacon", {"host": "host-%d.example" % b, "fetched": 40 * b})))
+		items.append(item("beacon", "b%d" % b, "band", on_ring(centre, 300.0, b, 3, 1.3), 10.0, FlatLabels.text("beacon", {"host": "host-%d.example" % b, "fetched": 40 * b})))
 	for e in 25:
-		var at := on_ring(CENTRE, 120.0, e, 25)
-		items.append(item("evaluation", "e%d" % e, at, 5.0, FlatLabels.text("evaluation", {"label": "eval-%d" % e, "phase": "building", "builds": 5, "counts": {"building": 2, "completed": 3}})))
+		var at := on_ring(centre, 120.0, e, 25)
+		items.append(item("evaluation", "e%d" % e, "evaluations", at, 5.0, FlatLabels.text("evaluation", {"label": "eval-%d" % e, "phase": "building", "builds": 5, "counts": {"building": 2, "completed": 3}})))
 		for d in 5:
-			items.append(item("build", "e%d/d%d" % [e, d], on_ring(at, 11.0, d, 5), 3.0, FlatLabels.text("build", {"id": "0123456789abcdef", "state": "building"})))
+			items.append(item("build", "e%d/d%d" % [e, d], "dots", on_ring(at, 11.0, d, 5), 3.0, FlatLabels.text("build", {"id": "0123456789abcdef", "state": "building"})))
 	for w in 2:
-		var worker: Vector2 = on_ring(CENTRE, 220.0, w, 5)
+		var worker: Vector2 = on_ring(centre, 220.0, w, 5)
 		for m in 12:
-			items.append(item("moon", "node-%d-%d" % [w, m], on_ring(worker, 40.0, m, 12), 5.0, FlatLabels.text("moon", {"name": "node-%d-%d" % [w, m], "state": "idle" if m % 2 else "allocated", "jobs": m % 3, "partition": ["x86", "arm"][w]})))
+			items.append(item("moon", "node-%d-%d" % [w, m], "worker:w%d" % w, on_ring(worker, 40.0, m, 12), 5.0, FlatLabels.text("moon", {"name": "node-%d-%d" % [w, m], "state": "idle" if m % 2 else "allocated", "jobs": m % 3})))
 	return items
 
 
-static func body_rect(it: Dictionary) -> Rect2:
-	return Rect2(it["anchor"] - Vector2.ONE * it["radius"], Vector2.ONE * it["radius"] * 2.0)
+static func of_family(placed: Array, family: String) -> Array:
+	return placed.filter(func(p: Dictionary) -> bool: return p["family"] == family)
 
 
 func test_text_names_the_body_and_its_numbers_and_changes_with_its_state() -> void:
@@ -73,92 +74,98 @@ func test_text_names_the_body_and_its_numbers_and_changes_with_its_state() -> vo
 		check(not text.contains("  ") and text == text.strip_edges(), "clean text: %s" % text)
 
 
-func test_the_first_ring_touches_the_body_and_the_outer_rings_need_a_leader() -> void:
-	var size := Vector2(100, 40)
-	var options := FlatLabels.candidates(Vector2(500, 300), 10.0, size)
-	equal(options.size(), FlatLabels.FIRST_RING + 8 + 16 * (FlatLabels.RINGS - 2))
-	equal(options[0], Rect2(Vector2(516, 280), size), "right of the body, centred on it")
-	equal(options[1], Rect2(Vector2(384, 280), size), "left of the body")
-	equal(options[2], Rect2(Vector2(450, 316), size), "under the body")
-	equal(options[3], Rect2(Vector2(450, 244), size), "over the body")
-	equal(FlatLabels.candidates(Vector2(500, 300), 3.0, size, FlatLabels.rings_for("build")).size(), FlatLabels.FIRST_RING, "a dot's label stays against it")
-	for index in FlatLabels.FIRST_RING:
-		check(not options[index].intersects(Rect2(490, 290, 20, 20)), "slot %d clears the body" % index)
-	var outer: Rect2 = options[FlatLabels.FIRST_RING]
-	check(outer.position.x > 516.0, "the second ring sits further out")
-	var placed := FlatLabels.place([item("worker", "w", Vector2(500, 300), 10.0, "worker w\nconnected · 0 jobs")], VIEWPORT)
-	equal(placed.size(), 1)
-	equal(placed[0]["leader"], false, "a label against its body needs no leader")
-	var crowd := []
-	for index in 4:
-		crowd.append(item("evaluation", "e%d" % index, Vector2(500, 300) + [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP][index] * 24.0, 6.0, "evaluation e%d\nbuilding · 3 builds" % index))
-	crowd.append(item("worker", "w", Vector2(500, 300), 10.0, "worker w\nconnected · 0 jobs"))
-	placed = FlatLabels.place(crowd, VIEWPORT)
-	equal(placed.size(), 5, "every body of the crowd is labelled")
-	check(placed.any(func(p: Dictionary) -> bool: return p["leader"]), "a crowded body's label moved out and got a leader")
-
-
-func test_a_fleet_of_the_live_size_gets_labels_that_never_overlap_nor_cover_a_body() -> void:
+func test_a_familys_labels_share_a_column_at_a_fixed_pitch_in_the_bodies_order_and_hold_still() -> void:
 	var items := live_fleet()
+	var memory := {}
 	var started := Time.get_ticks_usec()
-	var placed := FlatLabels.place(items, VIEWPORT)
+	var placed := FlatLabels.place(items, VIEWPORT, memory)
 	var first_pass := Time.get_ticks_usec() - started
-	var slots := {}
-	FlatLabels.place(items, VIEWPORT, slots)
 	started = Time.get_ticks_usec()
-	FlatLabels.place(items, VIEWPORT, slots, false)
+	var again := FlatLabels.place(items, VIEWPORT, memory)
 	print("flat labels: %d bodies, %d labelled, first pass %d us, settled pass %d us" % [items.size(), placed.size(), first_pass, Time.get_ticks_usec() - started])
+	for family in ["headline", "band", "evaluations", "worker:w0", "worker:w1"]:
+		var rows := of_family(placed, family)
+		check(rows.size() >= 2, "%s has rows (%d)" % [family, rows.size()])
+		var columns := {}
+		for row in rows:
+			var x: float = row["rect"].position.x
+			if not columns.has(x):
+				columns[x] = []
+			columns[x].append(row)
+		for x in columns:
+			var column: Array = columns[x]
+			var width: float = column[0]["rect"].size.x
+			var pitch: float = column[0]["rect"].size.y + FlatLabels.ROW_GAP
+			var top: float = column[0]["rect"].position.y
+			for index in column.size():
+				var rect: Rect2 = column[index]["rect"]
+				equal(rect.size.x, width, "%s: every row the column's width" % family)
+				near(fmod(rect.position.y - top, pitch), 0.0, 1e-3, "%s: rows at multiples of the pitch" % family)
+				if index > 0:
+					check(column[index - 1]["anchor"].y <= column[index]["anchor"].y, "%s: rows follow the bodies top to bottom" % family)
+					check(column[index]["rect"].position.y > column[index - 1]["rect"].position.y, "%s: rows go down" % family)
+				check(column[index]["leader"], "a row has its leader")
+		check(columns.size() <= 2, "%s fits in one or two columns (%d)" % [family, columns.size()])
+	equal(again.size(), placed.size())
+	for index in placed.size():
+		equal(again[index]["rect"], placed[index]["rect"], "%s holds still" % placed[index]["id"])
+	var moved := FlatLabels.place(live_fleet(Vector2(0, 1)), VIEWPORT, memory)
+	equal(moved.map(func(p: Dictionary) -> String: return p["id"]), placed.map(func(p: Dictionary) -> String: return p["id"]), "the order holds while the bodies drift")
+	check(memory.has("headline#0") and memory.has("evaluations#0"), "the columns are remembered")
+	FlatLabels.place(live_fleet().filter(func(it: Dictionary) -> bool: return it["family"] != "band"), VIEWPORT, memory)
+	check(not memory.has("band#0"), "a family that left is forgotten")
+
+
+func test_a_fleet_of_the_live_size_gets_columns_that_never_overlap_nor_cover_a_body_or_a_box() -> void:
+	var items := live_fleet()
+	var box := Rect2(0, 0, 320, 180)
+	var placed := FlatLabels.place(items, VIEWPORT, {}, [box] as Array[Rect2])
 	for i in placed.size():
 		var a: Rect2 = placed[i]["rect"]
 		check(VIEWPORT.encloses(a), "%s on screen" % placed[i]["id"])
+		check(not a.intersects(box), "%s stays out of the blocked box" % placed[i]["id"])
 		for j in range(i + 1, placed.size()):
 			check(not a.intersects(placed[j]["rect"]), "%s and %s overlap" % [placed[i]["id"], placed[j]["id"]])
 		for it in items:
-			check(not a.intersects(body_rect(it)), "label %s covers body %s" % [placed[i]["id"], it["id"]])
+			check(not a.intersects(FlatLabels.body_rect(it)), "label %s covers body %s" % [placed[i]["id"], it["id"]])
 	var ids := placed.map(func(p: Dictionary) -> String: return p["id"])
 	for must in ["", "w0", "w1", "w2", "w3", "w4", "c0", "c1", "b0", "b1", "b2"]:
 		check(ids.has(must), "%s labelled" % must)
-	var evaluations := ids.filter(func(id: String) -> bool: return id.begins_with("e") and not "/" in id).size()
-	var nodes := ids.filter(func(id: String) -> bool: return id.begins_with("node-")).size()
+	var evaluations := of_family(placed, "evaluations").size()
+	var nodes := of_family(placed, "worker:w0").size() + of_family(placed, "worker:w1").size()
 	var shortened := placed.filter(func(p: Dictionary) -> bool: return p["short"])
-	print("flat labels: evaluations %d of 25, nodes %d of 24, short %d" % [evaluations, nodes, shortened.size()])
-	check(evaluations == 25, "every evaluation labelled, got %d" % evaluations)
-	check(nodes >= 18, "nearly every node of a tight ring labelled, got %d of 24" % nodes)
+	print("flat labels: evaluations %d of 25, nodes %d of 24, dots %d of 125, short %d" % [evaluations, nodes, of_family(placed, "dots").size(), shortened.size()])
+	for family in ["headline", "band", "evaluations", "worker:w0", "worker:w1", "dots"]:
+		var columns := {}
+		for row in of_family(placed, family):
+			columns[row["rect"].position.x] = columns.get(row["rect"].position.x, 0) + 1
+		print("  %s: %s" % [family, columns])
+	equal(evaluations, 25, "every evaluation labelled")
+	equal(nodes, 24, "every node labelled")
 	check(placed.size() <= FlatLabels.MAX_LABELS, "at most the cap")
 	for p in shortened:
-		check(not str(p["text"]).contains("\n") and p["rect"].size == p["short_size"], "a short label is its first line alone")
-	var box := Rect2(0, 0, 320, 180)
-	var kept_clear := FlatLabels.place(items, VIEWPORT, {}, true, [box] as Array[Rect2])
-	check(kept_clear.size() >= placed.size() - 6, "the fleet is still labelled around a blocked box (%d vs %d)" % [kept_clear.size(), placed.size()])
-	for p in kept_clear:
-		check(not p["rect"].intersects(box), "label %s stays out of the blocked box" % p["id"])
+		check(not str(p["text"]).contains("\n") and p["rect"].size.y == p["short_size"].y, "a short label is its first line alone")
 
 
-func test_a_body_keeps_its_slot_while_it_stays_free_and_leaves_it_when_it_goes() -> void:
-	var items := live_fleet()
-	var slots := {}
-	var first := FlatLabels.place(items, VIEWPORT, slots)
-	var again := FlatLabels.place(items, VIEWPORT, slots)
-	equal(again.size(), first.size())
-	for i in first.size():
-		equal(again[i]["rect"], first[i]["rect"], "%s holds still" % first[i]["id"])
-	equal(slots.size(), first.size(), "every placed body remembers its slot")
-	check(slots.has("w0"), "the slots are remembered")
-	var fewer := items.filter(func(it: Dictionary) -> bool: return it["id"] != "w0")
-	FlatLabels.place(fewer, VIEWPORT, slots)
-	check(not slots.has("w0"), "a body that left is forgotten")
-	var far := FlatLabels.place([item("worker", "gone", Vector2(-500, -500), 10.0, "worker gone\nconnected · 0 jobs")], VIEWPORT, slots)
-	equal(far.size(), 0, "a body off the screen has no label")
+func test_a_tall_family_continues_in_the_next_column_the_cap_holds_and_a_cramped_column_takes_first_lines() -> void:
 	var many := []
 	for index in FlatLabels.MAX_LABELS + 40:
-		many.append(item("build", "d%d" % index, Vector2(40 + (index % 21) * 60, 40 + (index / 21) * 50), 3.0, "d%d" % (index % 10)))
-	equal(FlatLabels.place(many, VIEWPORT).size(), FlatLabels.MAX_LABELS, "the cap holds")
+		many.append(item("build", "d%d" % index, "dots", Vector2(20, 20 + index * 3.8), 3.0, "build %d\nbuilding" % index))
+	var placed := FlatLabels.place(many, VIEWPORT)
+	equal(placed.size(), FlatLabels.MAX_LABELS, "the cap holds")
+	var xs := {}
+	for p in placed:
+		xs[p["rect"].position.x] = true
+		check(not p["short"], "room enough for whole labels")
+	check(xs.size() >= 4, "a family taller than the window takes several columns (%d)" % xs.size())
+	var first_column: Array = placed.filter(func(p: Dictionary) -> bool: return p["rect"].position.x == placed[0]["rect"].position.x)
+	check(first_column.size() >= 15, "a column runs the window's height (%d rows)" % first_column.size())
+	var cramped := Rect2(0, 0, 170, 200)
 	var crowd := []
-	for index in 6:
-		crowd.append(item("evaluation", "e%d" % index, Vector2(600 + index * 2, 400), 5.0, "evaluation e%d\nbuilding · 3 builds" % index))
-	var slots2 := {}
-	var quick := FlatLabels.place(crowd, VIEWPORT, slots2, false)
-	var whole := FlatLabels.place(crowd, VIEWPORT, slots2, true)
-	check(quick.size() < whole.size(), "a quick pass only tries the first ring for a body without a slot (%d < %d)" % [quick.size(), whole.size()])
-	equal(FlatLabels.place(crowd, VIEWPORT, slots2, false).size(), whole.size(), "a slot once found is kept on a quick pass")
-	equal([FlatLabels.short_slot(FlatLabels.NONE), FlatLabels.short_slot(3), FlatLabels.short_slot(-2), FlatLabels.short_slot(-7)], [FlatLabels.NONE, FlatLabels.NONE, 0, 5], "a short slot is told from none and from a whole label's")
+	for index in 3:
+		crowd.append(item("evaluation", "e%d" % index, "evaluations", Vector2(20, 40 + index * 50), 6.0, "evaluation e%d\nbuilding · 3 builds" % index))
+	var rows := FlatLabels.place(crowd, cramped)
+	equal(rows.size(), 3)
+	for row in rows:
+		equal([row["short"], row["text"]], [true, "evaluation %s" % row["id"]], "no room for the whole labels: the first lines alone")
+		check(cramped.encloses(row["rect"]), "inside the small window")

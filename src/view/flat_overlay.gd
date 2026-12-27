@@ -4,10 +4,11 @@
 
 class_name FlatOverlay
 extends Control
-## The flat view's labels in screen space: one box per body in the plain monospace face,
-## left-aligned, the first line (kind and name) in the body's colour and the numbers under it in
-## grey, a thin bar of the body's colour at the left edge, a leader line to the body when the
-## label sits away from it, a frame around the followed body's label. It takes no mouse.
+## The flat view's labels in screen space: the rows of FlatLabels' columns, one box per body in
+## the plain monospace face, left-aligned, the first line (kind and name) in the body's colour
+## and the numbers under it in grey, a thin bar of the body's colour at the left edge, a straight
+## leader line from the row's near edge to the body, a frame around the followed body's label.
+## It takes no mouse.
 
 const FONT_PX := 11
 const PADDING := Vector2(5.0, 3.0)
@@ -52,14 +53,16 @@ func _draw() -> void:
 	var font := Fonts.regular()
 	var line := font.get_height(FONT_PX)
 	var ascent := font.get_ascent(FONT_PX)
+	# every leader first, then every box: a leader that passes another row runs under its backdrop
+	for label in labels:
+		if label["leader"]:
+			var start: Vector2 = label["anchor"]
+			var end := leader_end(label["rect"], start)
+			var direction := (end - start).normalized()
+			draw_line(start + direction * float(label["radius"]), end, LEADER, 1.0, true)
 	for label in labels:
 		var rect: Rect2 = label["rect"]
 		var color: Color = label["color"]
-		if label["leader"]:
-			var start: Vector2 = label["anchor"]
-			var end := nearest_edge(rect, start)
-			var direction := (end - start).normalized()
-			draw_line(start + direction * float(label["radius"]), end, LEADER, 1.0, true)
 		draw_rect(rect, BACKDROP)
 		draw_rect(Rect2(rect.position, Vector2(BAR, rect.size.y)), color)
 		if "%s:%s" % [label["kind"], label["id"]] == selected:
@@ -70,6 +73,11 @@ func _draw() -> void:
 			draw_string(font, at + Vector2(0.0, index * line), lines[index], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX, color if index == 0 else TEXT)
 
 
-## The point of the label's edge nearest to the body: where the leader line ends.
-static func nearest_edge(rect: Rect2, from: Vector2) -> Vector2:
+## Where the leader line ends: the middle of the row's left edge for a body left of the column,
+## of its right edge for a body right of it, else the nearest point of the edge.
+static func leader_end(rect: Rect2, from: Vector2) -> Vector2:
+	if from.x < rect.position.x:
+		return Vector2(rect.position.x, rect.get_center().y)
+	if from.x > rect.end.x:
+		return Vector2(rect.end.x, rect.get_center().y)
 	return Vector2(clampf(from.x, rect.position.x, rect.end.x), clampf(from.y, rect.position.y, rect.end.y))
