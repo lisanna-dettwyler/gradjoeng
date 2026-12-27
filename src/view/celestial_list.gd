@@ -13,7 +13,7 @@ extends PanelContainer
 signal selected(kind: String, id: String, name: String)
 signal closed
 
-const WIDTH := 480.0
+const WIDTH := 660.0
 const MARGIN := 10.0
 ## Below the header box.
 const TOP := 196.0
@@ -64,6 +64,8 @@ func _init() -> void:
 		var button := ControlsPanel._button("", 11)
 		button.visible = false
 		button.flat = true
+		button.clip_text = true
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 		var index := row_buttons.size()
 		button.pressed.connect(func() -> void: _pick(_first + index))
