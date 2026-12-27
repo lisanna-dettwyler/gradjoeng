@@ -13,9 +13,10 @@ func test_a_source_appears_the_first_time_it_is_used() -> void:
 	equal([entry.display, entry.kind, entry.glyph, entry.index, entry.born], ["cache.nixos.org", "upstream", "Ni", 0, 3.0])
 	equal(entry.color, Substituters.PALETTE[0], "the first colour of the palette")
 	equal([entry.count, Array(entry.recent), entry.flash], [1, ["hello-2.12"], 1.0])
-	near(Vector2(entry.position.x, entry.position.z).length(), Substituters.RING, 0.001, "its beacon sits on the rim")
-	equal(entry.position.y, Substituters.HEIGHT)
-	equal(entry.position, Substituters.position_of(0, 1), "alone, at the arc's middle")
+	near(Vector2(entry.position.x, entry.position.z).length(), Bodies.CACHE_BAND_RADIUS, 0.001, "its stack sits on the cache band's circle")
+	equal(entry.position.y, Bodies.CACHE_BAND_CENTER.y, "at the band's height, with the instance's satellites")
+	equal(entry.position, Substituters.position_of(0, 1), "alone, at the middle of its half")
+	check(entry.position.z > 0.0 and Bodies.band_slot(0, 1, true).z < 0.0, "on the near half; the instance's caches take the far one")
 
 
 func test_a_second_source_gets_the_next_colour_and_both_move_to_their_slots() -> void:
@@ -29,7 +30,9 @@ func test_a_second_source_gets_the_next_colour_and_both_move_to_their_slots() ->
 	equal(second.glyph, "Fl")
 	equal(first.position, Substituters.position_of(0, 2), "the first beacon moved over to make room")
 	equal(second.position, Substituters.position_of(1, 2))
-	check(first.position.distance_to(second.position) > 1.0, "the beacons do not overlap")
+	check(first.position.distance_to(second.position) > 1.0, "the stacks do not overlap")
+	for index in 2:
+		check(Substituters.position_of(index, 2).distance_to(Bodies.band_slot(index, 2, true)) > 10.0, "never in a satellite's slot")
 
 
 func test_a_repeat_uses_the_existing_entry() -> void:

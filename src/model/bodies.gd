@@ -7,6 +7,21 @@ class_name Bodies
 const UNSTABLE_CPU := 90.0
 const TERMINAL_PHASES := ["completed", "failed", "aborted"]
 const MAX_NAME_LENGTH := 48
+## The band above the server where the caches sit: the instance's caches (satellites) on its far
+## half, the binary caches substituted from (stacks) on its near half, on the same circle, which
+## widens as either half fills so neighbours stay CACHE_BAND_SPACING apart.
+const CACHE_BAND_CENTER := Vector3(0.0, 17.0, 0.0)
+const CACHE_BAND_RADIUS := 18.0
+const CACHE_BAND_SPACING := 14.0
+
+
+## The slot of the index-th of `count` bodies on one half of the cache band: evenly spread over
+## the half-circle, the far half (behind the server from the default view) or the near one.
+static func band_slot(index: int, count: int, far: bool) -> Vector3:
+	var radius := maxf(CACHE_BAND_RADIUS, CACHE_BAND_SPACING * (count + 1) / PI)
+	var angle := PI * (index + 1) / (count + 1)
+	var side := -1.0 if far else 1.0
+	return CACHE_BAND_CENTER + Vector3(cos(angle), 0.0, sin(angle)) * radius * side
 
 
 static func repository_label(repository: String) -> String:

@@ -4,16 +4,12 @@
 
 class_name Substituters
 extends RefCounted
-## The sources substituted builds come from, as beacons at the rim: there is no fixed list. A
-## source gets its beacon, its colour (from the palette, in order of first appearance) and its
-## glyph the first time a substitution from it is seen, keeps them for the session, and the
-## beacons re-space themselves along the rim as more appear. Pure simulation, no nodes.
+## The sources substituted builds come from, the binary caches, as stacks in the cache band
+## beside the instance's own caches (the satellites): there is no fixed list. A source gets its
+## body, its colour (from the palette, in order of first appearance) and its glyph the first time
+## a substitution from it is seen, keeps them for the session, and the stacks re-space themselves
+## along their half of the band as more appear. Pure simulation, no nodes.
 
-## The beacons' ring (beyond the worker ring), the arc's middle and the angle between beacons.
-const RING := 54.0
-const BASE_ANGLE := 3.75
-const STEP := 0.22
-const HEIGHT := 3.0
 const PALETTE := [Color("ff9ee0"), Color("7fffb5"), Color("ffd27f"), Color("b5b5ff"), Color("ff9a7a"), Color("7fe7ff"), Color("f0ff7a"), Color("ff7ab8")]
 ## The source of a substitution nothing attributes.
 const UNKNOWN := "unknown source"
@@ -43,8 +39,8 @@ var entries := {}
 var order: Array[String] = []
 
 
-## The source's entry, made on its first use: the next colour of the palette, its glyph, a slot at
-## the rim; every beacon moves to its new slot when a source is added.
+## The source's entry, made on its first use: the next colour of the palette, its glyph, a slot in
+## the band; every stack moves to its new slot when a source is added.
 func observe(source: String, kind: String = "", now: float = 0.0) -> Entry:
 	var id := source if source else UNKNOWN
 	if entries.has(id):
@@ -67,7 +63,7 @@ func observe(source: String, kind: String = "", now: float = 0.0) -> Entry:
 	return entry
 
 
-## A streak leaves the source's beacon: the beacon pulses and remembers the name.
+## A streak leaves the source's stack: the stack lights and remembers the name.
 func streak(source: String, kind: String, name: String, now: float) -> Entry:
 	var entry := observe(source, kind, now)
 	entry.flash = 1.0
@@ -105,10 +101,9 @@ static func color_of(index: int) -> Color:
 	return PALETTE[maxi(index, 0) % PALETTE.size()]
 
 
-## The beacon's slot: the beacons spread evenly about the arc's middle, one STEP apart.
+## The source's slot: the near half of the cache band, the stacks spread evenly along it.
 static func position_of(index: int, count: int) -> Vector3:
-	var angle := BASE_ANGLE + (index - (maxi(count, 1) - 1) / 2.0) * STEP
-	return Vector3(cos(angle) * RING, HEIGHT, sin(angle) * RING)
+	return Bodies.band_slot(index, maxi(count, 1), false)
 
 
 ## Two letters that tell a source apart: the first word of its name that is not generic

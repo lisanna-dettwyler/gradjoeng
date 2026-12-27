@@ -562,10 +562,11 @@ func test_substituted_build_without_a_cache_or_feed_streaks_in_from_the_unknown_
 	var comet: Comet = fx_of(world, Comet)[0]
 	equal(world.substituters.order, [Substituters.UNKNOWN], "the unknown source appears on first use")
 	var entry: Substituters.Entry = world.substituters.entries[Substituters.UNKNOWN]
-	equal(comet.source.call(), entry.position, "from the unknown source's beacon at the rim")
+	equal(comet.source.call(), entry.position, "from the unknown source's stack in the cache band")
 	equal(comet.color, entry.color, "in the beacon's own colour")
 	equal(entry.color, Palette.SUBSTITUTER, "the first beacon wears the palette's first colour")
-	check(comet.source.call().length() > World.WORKER_RING, "the beacon sits beyond the worker ring")
+	near(comet.source.call().y, Bodies.CACHE_BAND_CENTER.y, 0.001, "the stack sits at the band's height")
+	near(Vector2(comet.source.call().x, comet.source.call().z).length(), Bodies.CACHE_BAND_RADIUS, 0.001, "on the band's circle, beside the instance's caches")
 	equal(world.substitutions, {"unknown": 1})
 	equal(entry.flash, 1.0, "the beacon pulses")
 	world.update(1.0)

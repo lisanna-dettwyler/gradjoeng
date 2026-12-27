@@ -59,7 +59,7 @@ const WORKER_TEXT := 1.1
 const BUILDING_SPARKS := 3
 const BUILDING_SPIN := 2.6
 const BUILDING_RING := 2.3
-const SUBSTITUTER_RADIUS := 0.45
+const SUBSTITUTER_RADIUS := 1.1
 const SUBSTITUTER_TEXT := 1.0
 
 var glows := SpriteBatch.new(GLOW_SHADER)
@@ -77,6 +77,7 @@ var sun := MeshInstance3D.new()
 var chromosphere := MeshInstance3D.new()
 var lens := ColorRect.new()
 var satellites := {}
+var stacks := {}
 var eye := Vector3.ZERO
 
 
@@ -426,17 +427,25 @@ static func spark_angles(time: float, count: int, spin: float) -> Array[float]:
 	return angles
 
 
-## The substituters' beacons at the rim, one per source seen so far: a small body in the source's own
-## colour that pulses as a streak leaves it, its glyph above and its name beneath.
+## The binary caches substituted from, one stack per source seen so far, in the band beside the
+## instance's satellites: platters in the source's own colour that light as a streak leaves them,
+## the glyph above and the name beneath.
 func _substituters(world: World) -> void:
 	for entry in world.substituters.ordered():
 		var at: Vector3 = entry.position
 		var flash: float = entry.flash
 		var color: Color = entry.color
 		glows.add(at, 1.2 + flash * 1.8, Palette.shade(color, 0.25 + flash * 0.7))
-		bodies.add(at, SUBSTITUTER_RADIUS, Color(color, 0.55 + flash * 0.45), Color(0.3, 0, 0, 0))
-		labels.show_text(entry.glyph, at + Vector3.UP * 0.95, Color(color, 0.6 + flash * 0.4), SUBSTITUTER_TEXT * 0.9)
-		labels.show_text(entry.display, at + Vector3.DOWN * 1.1, Color(color, 0.45 + flash * 0.55), SUBSTITUTER_TEXT)
+		_stack(entry.id).place(at, world.time, flash, color)
+		labels.show_text(entry.glyph, at + Vector3.UP * 1.7, Color(color, 0.6 + flash * 0.4), SUBSTITUTER_TEXT * 0.9)
+		labels.show_text(entry.display, at + Vector3.DOWN * 1.7, Color(color, 0.45 + flash * 0.55), SUBSTITUTER_TEXT)
+
+
+func _stack(source_id: String) -> CacheStack:
+	if not stacks.has(source_id):
+		stacks[source_id] = CacheStack.new()
+		add_child(stacks[source_id])
+	return stacks[source_id]
 
 
 func _moon_color(moon: Bodies.Vm) -> Color:

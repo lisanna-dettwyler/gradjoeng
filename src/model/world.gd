@@ -11,9 +11,9 @@ const FLARE_COLOR := Color("ff5a1e")
 const WORKER_RING := 40.0
 const WORKER_SPIN := 0.04
 const WORKER_ORBIT_MAX := 5.5
-const CACHE_ARC_CENTER := Vector3(0.0, 17.0, 0.0)
-const CACHE_ARC := 18.0
-const CACHE_SPACING := 14.0
+const CACHE_ARC_CENTER := Bodies.CACHE_BAND_CENTER
+const CACHE_ARC := Bodies.CACHE_BAND_RADIUS
+const CACHE_SPACING := Bodies.CACHE_BAND_SPACING
 const SKY := 60.0
 ## Seconds a substituted build waits for the fleet feed to name its source before it streaks in from
 ## the unknown-source beacon; without a feed it never waits.
@@ -730,10 +730,8 @@ func _cache(cache_id: String) -> Bodies.Cache:
 func _place_caches() -> void:
 	var ids := caches.keys()
 	ids.sort()
-	var radius := maxf(CACHE_ARC, CACHE_SPACING * (ids.size() + 1) / PI)
 	for index in ids.size():
-		var angle := PI * (index + 1) / (ids.size() + 1)
-		caches[ids[index]].position = CACHE_ARC_CENTER + Vector3(-cos(angle), 0.0, -sin(angle)) * radius
+		caches[ids[index]].position = Bodies.band_slot(index, ids.size(), true)
 
 
 func worker_body(worker_id: String) -> Bodies.Worker:
