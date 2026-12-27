@@ -104,6 +104,7 @@ func _ready() -> void:
 	controls_panel.requested.connect(_on_control_request)
 	controls_panel.toggled.connect(_on_controls_toggled)
 	controls_panel.escaped.connect(_escape)
+	controls_panel.job_picked.connect(_on_job_picked)
 	hud.attach_controls(controls_panel)
 	log_tail.token = options.token
 	log_tail.updated.connect(_on_log)
@@ -447,6 +448,7 @@ func _on_fleet(snapshot: Fleet) -> void:
 	fleet_moons.observe(snapshot, Time.get_unix_time_from_system())
 	world.observe_substitutions(snapshot.substitutions, snapshot.substitution_sources)
 	world.observe_cached(snapshot.cached)
+	controls_panel.set_fleet_jobs(fleet.jobs)
 
 
 ## The control server: its state feeds the header's ops row and the controls panel (which exists
@@ -523,6 +525,17 @@ func _sync_log() -> void:
 
 func _log_caption() -> String:
 	return "log · %s" % controls_panel.desk.highlight["name"]
+
+
+## A job row clicked in the controls panel: when the fleet feed names a build the job builds now
+## that the view knows, the camera follows that build (its card, controls and log then show).
+func _on_job_picked(job: Dictionary) -> void:
+	var key := JobFacts.build_of(world, job)
+	if key == "":
+		return
+	if not focus.is_on("build", key):
+		focus.toggle("build", key)
+	hud.flash("job %s → %s" % [job.get("id", ""), world.names.get(key.get_slice("/", 1), "build")])
 
 
 func _on_log(state: Dictionary) -> void:

@@ -23,6 +23,8 @@ signal requested(path: String, body: Dictionary)
 signal toggled(open: bool)
 ## Esc pressed inside the reason line: the owner closes the topmost thing (the confirm box).
 signal escaped
+## A job row clicked: the job's facts (JobFacts.of), after the server was asked to select it.
+signal job_picked(job: Dictionary)
 
 const WIDTH := 296.0
 const MARGIN := 10.0
@@ -81,6 +83,12 @@ var _action_ids: Array[String] = []
 var _jobs_title := Label.new()
 var _jobs := VBoxContainer.new()
 var job_buttons: Array[Button] = []
+## Under each job's button, its whole name and what it builds, wrapped.
+var job_names: Array[Label] = []
+## The server's selected job, when it is on the highlighted node.
+var job_card := FactCard.new()
+## The fleet feed's jobs by id (what each builds now, its activity, its log size).
+var fleet_jobs := {}
 ## The whole text of one thing: a highlighted build's log, the fired control's answer.
 var output := OutputPane.new()
 var confirm_box := PanelContainer.new()
@@ -137,6 +145,7 @@ func _init() -> void:
 	column.add_child(_jobs_title)
 	_jobs.add_theme_constant_override("separation", 1)
 	column.add_child(_jobs)
+	column.add_child(job_card)
 	_build_confirm_box()
 	column.add_child(confirm_box)
 	_style(notice_label, 10, TEXT)
@@ -236,6 +245,14 @@ func show_output(caption: String, text: String, state: String, note: String = ""
 
 func clear_output() -> void:
 	output.clear()
+
+
+## The fleet feed's jobs, for the job rows and the job card.
+func set_fleet_jobs(jobs: Array) -> void:
+	fleet_jobs = {}
+	for job in jobs:
+		if job is Fleet.Job:
+			fleet_jobs[job.id] = job
 
 
 ## Esc inside the reason line goes to the owner's universal Esc (it cancels the arm).
@@ -493,8 +510,11 @@ func _rebuild_groups(groups: Array[Controls.Group]) -> void:
 			_groups.add_child(outcome)
 
 
-## The jobs on the highlighted host, a flat button each (the server's selected job marked): a click
-## selects the job. Shown while the panel is on a fleet host.
+## The jobs on the highlighted host: a flat button each with the job's id, state and elapsed time
+## (the server's selected job marked) and, under it, the job's whole name wrapped with what the
+## fleet feed says it builds now or does. A click selects the job on the server and hands the job
+## to the owner (`job_picked`: it follows the build the job builds when the view knows it). The
+## server's selected job gets a card under the list. Shown while the panel is on a fleet host.
 func _show_jobs(controls: Controls, shown_kind: bool) -> void:
 	var jobs: Array[Dictionary] = []
 	var node: String = desk.highlight["id"] if shown_kind else ""
@@ -506,20 +526,36 @@ func _show_jobs(controls: Controls, shown_kind: bool) -> void:
 		var button := _button("", 9)
 		button.flat = true
 		var index := job_buttons.size()
-		button.pressed.connect(func() -> void: send(desk.select_job(button.get_meta("job", ""))))
+		button.pressed.connect(func() -> void:
+			send(desk.select_job(button.get_meta("job", "")))
+			job_picked.emit(button.get_meta("facts", {})))
 		job_buttons.append(button)
 		_jobs.add_child(button)
+		var name := _label("", 9, DIM)
+		name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		job_names.append(name)
+		_jobs.add_child(name)
 		if index >= JOB_ROWS:
 			break
+	var picked := {}
 	for index in job_buttons.size():
 		var shown := index < jobs.size()
 		job_buttons[index].visible = shown
+		job_names[index].visible = shown
 		if shown:
 			var job: Dictionary = jobs[index]
+			var facts := JobFacts.of(job, fleet_jobs.get(job["id"]))
 			var marker := "▸ " if job["id"] == controls.selected_job else "  "
-			job_buttons[index].text = "%s%s %s %s %s" % [marker, job["id"], job["state"], job["elapsed"], job["name"]]
+			job_buttons[index].text = "%s%s %s %s" % [marker, job["id"], job["state"], job["elapsed"]]
 			job_buttons[index].tooltip_text = "%s %s %s %s" % [job["id"], job["state"], job["elapsed"], job["name"]]
 			job_buttons[index].set_meta("job", job["id"])
+			job_buttons[index].set_meta("facts", facts)
+			job_names[index].text = JobFacts.row_text(facts)
+			if job["id"] == controls.selected_job:
+				picked = facts
+	job_card.visible = not picked.is_empty() and controls.known() and shown_kind
+	if job_card.visible:
+		job_card.show_card(JobFacts.card(picked, true))
 
 
 func _build_confirm_box() -> void:
