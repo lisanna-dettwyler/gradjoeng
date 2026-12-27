@@ -46,7 +46,7 @@ const CONFIRM_FILL := Color(0.16, 0.05, 0.05, 0.9)
 const TONES := {"armed": Color("ff5d5d"), "dim": Color(1, 1, 1, 0.45), "warn": Color("ffd27f"), "error": Color("ff5d5d")}
 ## The reason line's own prompt, when the control names none.
 const REASON_PLACEHOLDER := "reason (optional, goes in the drain)"
-const FOOTER := "c closes · a ARMED · key arms, again fires · esc · pgup/pgdn · [ ] output"
+const FOOTER := "c closes · a ARMED · key arms, again fires · esc · pgup/pgdn · [ ] output · a click or ↑↓⏎ picks a job"
 
 var desk := ControlDesk.new()
 ## Whether a control server was named on the command line; the panel opens either way and says so.
@@ -82,9 +82,13 @@ var outcome_labels := {}
 var _action_ids: Array[String] = []
 var _jobs_title := Label.new()
 var _jobs := VBoxContainer.new()
-var job_buttons: Array[Button] = []
-## Under each job's button, its whole name and what it builds, wrapped.
-var job_names: Array[Label] = []
+var job_tiles: Array[JobTile] = []
+## The keyboard's cursor among the tiles (-1: none).
+var job_cursor := -1
+## The node the tiles belong to (the cursor leaves with it).
+var _jobs_node := ""
+## The owner's lookup of the build a job builds: its facts -> the view's "<evaluation>/<build>", "" for none.
+var build_of := Callable()
 ## The server's selected job, when it is on the highlighted node.
 var job_card := FactCard.new()
 ## The fleet feed's jobs by id (what each builds now, its activity, its log size).
@@ -143,7 +147,7 @@ func _init() -> void:
 	_style(_jobs_title, 9, DIM)
 	_jobs_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_jobs_title)
-	_jobs.add_theme_constant_override("separation", 1)
+	_jobs.add_theme_constant_override("separation", 3)
 	column.add_child(_jobs)
 	column.add_child(job_card)
 	_build_confirm_box()
@@ -510,52 +514,84 @@ func _rebuild_groups(groups: Array[Controls.Group]) -> void:
 			_groups.add_child(outcome)
 
 
-## The jobs on the highlighted host: a flat button each with the job's id, state and elapsed time
-## (the server's selected job marked) and, under it, the job's whole name wrapped with what the
-## fleet feed says it builds now or does. A click selects the job on the server and hands the job
+## The jobs on the highlighted host: a drawn tile each (JobTile: the state's glyph in its colour,
+## the job's id, state and elapsed time, an elapsed bar against the longest job in sight, a build
+## pip when the view knows the build the job builds, the whole name wrapped with what the job
+## builds or does). A click, or Up/Down and Enter, selects the job on the server and hands the job
 ## to the owner (`job_picked`: it follows the build the job builds when the view knows it). The
-## server's selected job gets a card under the list. Shown while the panel is on a fleet host.
+## server's selected job is outlined and gets a card under the tiles. Shown while the panel is on a
+## fleet host.
 func _show_jobs(controls: Controls, shown_kind: bool) -> void:
 	var jobs: Array[Dictionary] = []
 	var node: String = desk.highlight["id"] if shown_kind else ""
 	if node:
 		jobs = controls.jobs_on(node)
+	if node != _jobs_node:
+		_jobs_node = node
+		job_cursor = -1
 	_jobs_title.text = "jobs on %s" % node
 	_jobs_title.visible = controls.known() and shown_kind and not card_shown()
-	while job_buttons.size() < mini(jobs.size(), JOB_ROWS):
-		var button := _button("", 9)
-		button.flat = true
-		var index := job_buttons.size()
-		button.pressed.connect(func() -> void:
-			send(desk.select_job(button.get_meta("job", "")))
-			job_picked.emit(button.get_meta("facts", {})))
-		job_buttons.append(button)
-		_jobs.add_child(button)
-		var name := _label("", 9, DIM)
-		name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		job_names.append(name)
-		_jobs.add_child(name)
-		if index >= JOB_ROWS:
-			break
+	while job_tiles.size() < mini(jobs.size(), JOB_ROWS):
+		var tile := JobTile.new()
+		tile.pressed.connect(_pick_job.bind(job_tiles.size()))
+		job_tiles.append(tile)
+		_jobs.add_child(tile)
+	var shown_jobs: Array[Dictionary] = []
+	for index in mini(jobs.size(), JOB_ROWS):
+		shown_jobs.append(JobFacts.of(jobs[index], fleet_jobs.get(jobs[index]["id"])))
+	var horizon := JobFacts.horizon(shown_jobs, fleet_jobs)
+	if job_cursor >= shown_jobs.size():
+		job_cursor = -1
 	var picked := {}
-	for index in job_buttons.size():
-		var shown := index < jobs.size()
-		job_buttons[index].visible = shown
-		job_names[index].visible = shown
+	for index in job_tiles.size():
+		var shown := index < shown_jobs.size()
+		job_tiles[index].visible = shown
 		if shown:
-			var job: Dictionary = jobs[index]
-			var facts := JobFacts.of(job, fleet_jobs.get(job["id"]))
-			var marker := "▸ " if job["id"] == controls.selected_job else "  "
-			job_buttons[index].text = "%s%s %s %s" % [marker, job["id"], job["state"], job["elapsed"]]
-			job_buttons[index].tooltip_text = "%s %s %s %s" % [job["id"], job["state"], job["elapsed"], job["name"]]
-			job_buttons[index].set_meta("job", job["id"])
-			job_buttons[index].set_meta("facts", facts)
-			job_names[index].text = JobFacts.row_text(facts)
-			if job["id"] == controls.selected_job:
+			var facts := shown_jobs[index]
+			var selected: bool = facts["id"] == controls.selected_job
+			var build := str(build_of.call(facts)) if build_of.is_valid() else ""
+			job_tiles[index].show_job(facts, selected, index == job_cursor, JobFacts.elapsed_of(facts) / horizon, build)
+			if selected:
 				picked = facts
 	job_card.visible = not picked.is_empty() and controls.known() and shown_kind
 	if job_card.visible:
 		job_card.show_card(JobFacts.card(picked, true))
+
+
+## A tile clicked (or entered from the keyboard): the server is asked to select the job and the
+## owner gets the job's facts.
+func _pick_job(index: int) -> void:
+	if index < 0 or index >= job_tiles.size() or not job_tiles[index].visible:
+		return
+	job_cursor = index
+	var facts: Dictionary = job_tiles[index].facts
+	send(desk.select_job(str(facts.get("id", ""))))
+	job_picked.emit(facts)
+
+
+## The keyboard among the job tiles while they show: Up/Down and Tab move the cursor (wrapping),
+## Enter picks the tile under it (the first when none is). True when the key was taken.
+func job_key(keycode: int) -> bool:
+	var count := 0
+	for tile in job_tiles:
+		if tile.visible:
+			count += 1
+	if count == 0:
+		return false
+	match keycode:
+		KEY_DOWN, KEY_TAB:
+			job_cursor = (job_cursor + 1) % count
+		KEY_UP:
+			job_cursor = (job_cursor - 1 + count) % count if job_cursor >= 0 else count - 1
+		KEY_ENTER, KEY_KP_ENTER:
+			_pick_job(maxi(job_cursor, 0))
+			return true
+		_:
+			return false
+	for index in job_tiles.size():
+		job_tiles[index].cursor = index == job_cursor
+		job_tiles[index].queue_redraw()
+	return true
 
 
 func _build_confirm_box() -> void:

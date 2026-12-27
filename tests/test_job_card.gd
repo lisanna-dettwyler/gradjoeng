@@ -60,7 +60,23 @@ func test_the_job_card_rows_and_the_build_it_leads_to() -> void:
 	equal(JobFacts.build_of(null, {}), "")
 
 
-func test_the_panel_wraps_job_names_and_shows_the_selected_jobs_card() -> void:
+func test_elapsed_seconds_the_horizon_and_the_glyphs() -> void:
+	equal([JobFacts.seconds_of("1:00"), JobFacts.seconds_of("1:02:03"), JobFacts.seconds_of("1-02:03:04"), JobFacts.seconds_of("n/a"), JobFacts.seconds_of("")], [60.0, 3723.0, 93784.0, 0.0, 0.0])
+	var facts := JobFacts.of(row(), fleet_job())
+	equal(JobFacts.elapsed_of(facts), 3723.0, "the server's text when the feed has no count")
+	var long := fleet_job()
+	long.elapsed_s = 7200.0
+	equal(JobFacts.elapsed_of(JobFacts.of(row(), long)), 7200.0, "the feed's count first")
+	equal(JobFacts.horizon([]), JobFacts.HOUR, "at least an hour")
+	equal(JobFacts.horizon([facts]), 3723.0, "the longest job shown")
+	equal(JobFacts.horizon([facts], {"9": long}), 7200.0, "the longest job in the feed")
+	equal([JobFacts.glyph("running"), JobFacts.glyph("pending"), JobFacts.glyph("failed"), JobFacts.glyph("odd")], ["▸", "…", "✗", "·"])
+	equal(JobFacts.doing_text(JobFacts.of(row())), "", "nothing known: no doing line")
+	check(JobFacts.tile_tip(facts, "e1/b1").ends_with("select the job and follow its build"))
+	check(JobFacts.tile_tip(facts).ends_with("select the job"))
+
+
+func test_the_panel_draws_job_tiles_and_a_click_or_enter_picks_one() -> void:
 	var panel_ := ControlsPanel.new()
 	var script: GDScript = load("res://tests/test_controls.gd")
 	var controls := Controls.parse(script.snapshot())
@@ -68,20 +84,35 @@ func test_the_panel_wraps_job_names_and_shows_the_selected_jobs_card() -> void:
 	panel_.desk.update(controls)
 	panel_.desk.set_highlight("moon", "n2", "n2")
 	panel_.set_fleet_jobs([fleet_job()])
+	panel_.build_of = func(job: Dictionary) -> String: return "e1/b1" if "zlib-1.3" in job.get("building", []) else ""
 	panel_.refresh(100.0)
-	equal(panel_.job_buttons[0].text, "▸ 7 running 1:00", "the button line: marker, id, state, elapsed")
-	equal(panel_.job_names[0].text, "job7\nbuilding zlib-1.3 · onnxruntime-1.24.4 +2", "the whole name wraps under it with what it builds")
-	equal(panel_.job_names[0].autowrap_mode, TextServer.AUTOWRAP_WORD_SMART)
-	check(panel_.job_names[0].visible and panel_.job_buttons[0].tooltip_text.contains("job7"))
-	check(panel_.job_card.visible, "the server holds job 7: its card shows under the list")
+	equal(panel_.job_tiles.size(), 1)
+	var tile := panel_.job_tiles[0]
+	equal([tile.facts["id"], tile.selected, tile.build], ["7", true, "e1/b1"], "the server holds job 7; the feed names a build the view knows")
+	check(tile.custom_minimum_size.y > JobTile.ROW * 3, "the tile is tall enough for its wrapped name and its doing line")
+	check(tile.tooltip_text.contains("job7") and tile.tooltip_text.contains("zlib-1.3"), "the whole name and what it builds in the tooltip")
+	near(tile.share, 60.0 / JobFacts.HOUR, 0.001, "a minute against the hour horizon")
+	equal(tile.mouse_default_cursor_shape, Control.CURSOR_POINTING_HAND)
+	check(panel_.job_card.visible, "the server holds job 7: its card shows under the tiles")
 	equal(panel_.job_card.card["caption"]["badge"], "SELECTED")
-	equal(panel_.job_card.card["caption"]["text"], "job 7 · running · 1:00")
 	var picked := []
 	panel_.job_picked.connect(func(job: Dictionary) -> void: picked.append(job["id"]))
-	panel_.job_buttons[0].pressed.emit()
+	var sent := []
+	panel_.requested.connect(func(path: String, body: Dictionary) -> void: sent.append([path, body]))
+	tile.pressed.emit()
 	equal(picked, ["7"], "a click hands the job to the owner")
+	equal(sent, [["/control/select", {"job": "7"}]], "and asks the server to select it")
+	check(not panel_.job_key(KEY_F), "other keys are not the tiles'")
+	check(panel_.job_key(KEY_DOWN) and panel_.job_cursor == 0 and tile.cursor, "Down puts the cursor on the first tile")
+	check(panel_.job_key(KEY_DOWN) and panel_.job_cursor == 0, "and wraps")
+	check(panel_.job_key(KEY_UP) and panel_.job_cursor == 0, "Up wraps too")
+	check(panel_.job_key(KEY_ENTER))
+	equal(picked, ["7", "7"], "Enter picks the tile under the cursor")
 	panel_.desk.answer("/control/select", true, {"node": "n2", "job": "", "kind": "node", "id": "n2", "name": "n2", "role": ""}, 100.0)
 	panel_.refresh(100.0)
-	check(not panel_.job_card.visible, "no job held: no card")
+	check(not panel_.job_card.visible and not tile.selected, "no job held: no card, no outline")
+	panel_.desk.set_highlight("sun", "server", "server")
+	panel_.refresh(100.0)
+	check(not tile.visible and not panel_.job_key(KEY_DOWN), "no tiles on a body without jobs: the keys are not taken")
 	panel_.tab.free()
 	panel_.free()

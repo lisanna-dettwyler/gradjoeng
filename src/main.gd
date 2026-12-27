@@ -105,6 +105,7 @@ func _ready() -> void:
 	controls_panel.toggled.connect(_on_controls_toggled)
 	controls_panel.escaped.connect(_escape)
 	controls_panel.job_picked.connect(_on_job_picked)
+	controls_panel.build_of = _job_build_of
 	hud.attach_controls(controls_panel)
 	log_tail.token = options.token
 	log_tail.updated.connect(_on_log)
@@ -530,12 +531,17 @@ func _log_caption() -> String:
 ## A job row clicked in the controls panel: when the fleet feed names a build the job builds now
 ## that the view knows, the camera follows that build (its card, controls and log then show).
 func _on_job_picked(job: Dictionary) -> void:
-	var key := JobFacts.build_of(world, job)
+	var key := _job_build_of(job)
 	if key == "":
 		return
 	if not focus.is_on("build", key):
 		focus.toggle("build", key)
 	hud.flash("job %s → %s" % [job.get("id", ""), world.names.get(key.get_slice("/", 1), "build")])
+
+
+## The view's build a job builds now, for the panel's tiles: "" when the feed names none it knows.
+func _job_build_of(job: Dictionary) -> String:
+	return JobFacts.build_of(world, job)
 
 
 func _on_log(state: Dictionary) -> void:
@@ -656,8 +662,8 @@ func _on_celestial_selected(kind: String, id: String, name: String) -> void:
 
 
 ## The controls panel's keys: `c` shows or hides it; while it shows, the desk's keys (`a`, the
-## controls' own), the page keys (PageUp/PageDown, Home/End scroll it) and the output pane's
-## (`[` and `]` page it) go to it. True when the key was taken.
+## controls' own), the page keys (PageUp/PageDown, Home/End scroll it), the output pane's
+## (`[` and `]` page it) and the job tiles' (Up/Down, Tab, Enter) go to it. True when the key was taken.
 func _control_key(keycode: int) -> bool:
 	var key := Controls.key_name(keycode)
 	if key == Controls.KEY_PANEL:
@@ -665,7 +671,7 @@ func _control_key(keycode: int) -> bool:
 		return true
 	if not controls_panel.visible:
 		return false
-	if controls_panel.scroll_key(keycode) or controls_panel.output_key(keycode):
+	if controls_panel.scroll_key(keycode) or controls_panel.output_key(keycode) or controls_panel.job_key(keycode):
 		return true
 	return controls_panel.key_press(key, ApiSource.now())
 

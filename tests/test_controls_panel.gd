@@ -26,7 +26,7 @@ func test_panel_shows_badges_selection_and_a_button_per_control() -> void:
 	equal(panel_.action_buttons["cancel"].tooltip_text, "select a job", "with the reason as its tooltip")
 	check(not panel_.action_buttons["drain"].disabled)
 	check(not panel_.confirm_box.visible, "no confirm box without an arm")
-	equal(panel_.job_buttons.size(), 0, "n1 runs no job")
+	equal(panel_.job_tiles.size(), 0, "n1 runs no job")
 	equal(panel_._column.get_child(1).text, ControlsPanel.FOOTER, "the key hints sit right under the title row")
 	check(panel_.find_children("*", "Label", true, false).filter(func(label: Label) -> bool: return label.text.begins_with("11:01PM")).is_empty(), "no results section: the outcomes sit under their controls")
 	check(not panel_.status_label.visible)
@@ -111,14 +111,11 @@ func test_panel_lists_the_jobs_on_the_highlighted_host_and_marks_the_servers_job
 	var panel_ := panel()
 	panel_.desk.set_highlight("moon", "n2", "n2")
 	panel_.refresh(100.0)
-	equal(panel_.job_buttons.size(), 1)
-	equal(panel_.job_buttons[0].text, "▸ 7 running 1:00", "the server holds job 7")
-	equal(panel_.job_names[0].text, "job7", "the whole name under the button")
-	equal(panel_.job_buttons[0].get_meta("job"), "7")
+	equal(panel_.job_tiles.size(), 1)
+	equal([panel_.job_tiles[0].facts["id"], panel_.job_tiles[0].selected], ["7", true], "the server holds job 7: its tile is outlined")
 	panel_.desk.answer("/control/select", true, {"node": "n2", "job": "", "kind": "node", "id": "n2", "name": "n2", "role": ""}, 100.0)
 	panel_.refresh(100.0)
-	equal(panel_.job_buttons[0].text, "  7 running 1:00", "the node replaced the job: no marker, the list stays")
-	check(panel_.job_buttons[0].visible)
+	check(panel_.job_tiles[0].visible and not panel_.job_tiles[0].selected, "the node replaced the job: no outline, the tile stays")
 	panel_.tab.free()
 	panel_.free()
 
@@ -216,7 +213,7 @@ func test_every_line_wraps_and_every_button_clips_so_nothing_runs_past_the_panel
 	for button in panel_.find_children("*", "Button", true, false):
 		if button != panel_.tab:
 			check(button.clip_text, "a button clips its caption: %s" % button.text)
-	check(panel_.job_buttons[0].tooltip_text.contains("a-job-whose-name-runs-on"), "the whole job line is in the tooltip")
+	check(panel_.job_tiles[0].tooltip_text.contains("a-job-whose-name-runs-on"), "the whole job name is in the tile's tooltip")
 	var outcome: Label = panel_.outcome_labels["inspect"]
 	equal([outcome.max_lines_visible, outcome.text_overrun_behavior, outcome.autowrap_mode], [ControlsPanel.OUTCOME_LINES, TextServer.OVERRUN_TRIM_ELLIPSIS, TextServer.AUTOWRAP_WORD_SMART], "an outcome wraps and stops at a few lines")
 	check(outcome.text.begins_with("↳ ✓ n1: Running"))
