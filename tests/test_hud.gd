@@ -88,3 +88,28 @@ func test_the_feed_sits_on_its_bottom_edge_however_the_panels_came_and_went() ->
 			first = {"top": feed.offset_top, "bottom": feed.offset_bottom, "left": feed.offset_left}
 	equal({"top": feed.offset_top, "bottom": feed.offset_bottom, "left": feed.offset_left}, first, "back to where it started once everything is closed again")
 	hud.free()
+
+
+func test_the_hidden_fleet_band_leaves_a_b_tab_at_the_bottom_centre() -> void:
+	var hud := Hud.new(false, "")
+	(Engine.get_main_loop() as SceneTree).root.add_child(hud)
+	equal(hud.fleet_tab_shown(), false, "no band, no tab")
+	hud._place_fleet_tab()
+	equal(hud._fleet_tab.visible, false)
+	var panel := FleetPanel.new(5.0)
+	panel.visible = false
+	hud.attach_fleet(panel)
+	equal(hud.fleet_tab_shown(), true, "the hidden band leaves its tab")
+	hud._place_fleet_tab()
+	equal([hud._fleet_tab.visible, hud._fleet_tab.text], [true, "▸ b fleet"], "the tab names the key")
+	var width := hud.get_viewport().get_visible_rect().size.x if hud.get_viewport() else 1152.0
+	near(hud._fleet_tab.offset_left, (width - Hud.FLEET_TAB_SIZE.x) / 2.0, 0.01, "centred")
+	near(hud._fleet_tab.offset_bottom, -Hud.FEED_MARGIN, 0.01, "on the bottom margin")
+	var asked := [0]
+	hud.fleet_requested.connect(func() -> void: asked[0] += 1)
+	hud._fleet_tab.pressed.emit()
+	equal(asked[0], 1, "a click asks for the band")
+	panel.visible = true
+	hud._place_fleet_tab()
+	equal([hud.fleet_tab_shown(), hud._fleet_tab.visible], [false, false], "the band back, the tab gone")
+	hud.free()

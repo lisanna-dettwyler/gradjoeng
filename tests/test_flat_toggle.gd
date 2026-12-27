@@ -45,3 +45,11 @@ func test_toggling_the_tree_view_keeps_the_camera_and_the_selection_and_is_remem
 	main.hud.free()
 	main.tree_overlay.free()
 	main.free()
+
+
+func test_the_selection_marker_always_shows_in_the_tree_view() -> void:
+	var main_script := load("res://src/main.gd")
+	equal(main_script.marker_shown(false, false, false), false, "the bare solar system stays clean")
+	equal(main_script.marker_shown(true, false, false), true, "the controls panel shows it")
+	equal(main_script.marker_shown(false, true, false), true, "the list shows it")
+	equal(main_script.marker_shown(false, false, true), true, "the tree view always marks the pick")

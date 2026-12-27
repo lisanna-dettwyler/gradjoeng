@@ -10,6 +10,8 @@ extends Control
 ## Hovering a puck or a tile names it; a click on a tile selects its host.
 
 signal host_selected(name: String)
+## The strip's toggle was clicked: the band moves on as `b` would (details, then hidden).
+signal cycle_requested
 
 const MARGIN := Vector2(14, 8)
 const HEADER := 20.0
@@ -108,8 +110,9 @@ static func meter_short(started: int, finished: int) -> String:
 	return "+%d −%d" % [started, finished]
 
 
+## The strip's toggle names the key and what it does next: the host tiles, then hiding the band.
 static func toggle_text(open: bool) -> String:
-	return "▾ details" if open else "▸ details"
+	return "▾ b hide" if open else "▸ b details"
 
 
 ## Whether the feed is answering on time with something to show (then the strip shows the dot alone).
@@ -455,14 +458,14 @@ func covers(point: Vector2) -> bool:
 	return visible and point.y >= get_viewport_rect().size.y - height()
 
 
-## A click on the strip's toggle opens or closes the details; a click on a host tile selects it:
-## the camera follows its moon and the controls take it.
+## A click on the strip's toggle does what `b` does next (the details, then hiding the band); a click
+## on a host tile selects it: the camera follows its moon and the controls take it.
 func _input(event: InputEvent) -> void:
 	if not visible or not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
 		return
 	if _toggle_rect.has_point(event.position):
 		get_viewport().set_input_as_handled()
-		details = not details
+		cycle_requested.emit()
 		queue_redraw()
 		return
 	var name := host_at(event.position)

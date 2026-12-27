@@ -20,7 +20,7 @@ func test_the_band_is_a_strip_until_its_details_open() -> void:
 	equal(badges.map(func(badge: Dictionary) -> Array: return [badge["state"], badge["count"]]), [["idle", 2], ["mixed", 1]], "a badge per state present, in the fleet's state order")
 	equal(badges[1]["color"], Palette.fleet("mixed"))
 	equal(FleetPanel.meter_short(2, 3), "+2 −3")
-	equal([FleetPanel.toggle_text(false), FleetPanel.toggle_text(true)], ["▸ details", "▾ details"])
+	equal([FleetPanel.toggle_text(false), FleetPanel.toggle_text(true)], ["▸ b details", "▾ b hide"], "the toggle names the key and what it does next")
 	var lines := panel.strip_tooltip(panel.fleet().received)
 	equal(lines[0]["text"], panel.fleet().summary(), "the strip's hover says the counts in words")
 	equal(lines.size(), 3)

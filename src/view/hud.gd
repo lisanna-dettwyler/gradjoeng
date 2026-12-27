@@ -74,6 +74,12 @@ var feeds_folded := false
 var feeds_tab := false
 var fold := 0.0
 var _feeds_tab: Button
+## While the fleet band is hidden a tab at the bottom centre says `b` brings it back (a click does the
+## same); the feeds and the panels sit above it as they do above the band.
+signal fleet_requested
+const FLEET_TAB_SIZE := Vector2(76.0, 20.0)
+const FLEET_TAB_TEXT := "▸ b fleet"
+var _fleet_tab: Button
 ## Share of the window the headline feed may use before its lines are cut.
 const FEED_SHARE := 0.55
 ## The columns a headline's marker glyph and its space take before the text.
@@ -85,6 +91,9 @@ func _init(banner: bool, dect: String) -> void:
 	if banner:
 		_banner = VBoxContainer.new()
 		_contact = contact_line(dect)
+	_feeds_tab = _tab("FeedsTab", FEEDS_TAB_SIZE, func() -> void: feeds_requested.emit())
+	_fleet_tab = _tab("FleetTab", FLEET_TAB_SIZE, func() -> void: fleet_requested.emit())
+	_fleet_tab.text = FLEET_TAB_TEXT
 
 
 static func contact_line(dect: String) -> String:
@@ -159,23 +168,6 @@ func _ready() -> void:
 		_messages.push_front(line)
 	sensor.add_child(traffic)
 
-	_feeds_tab = Button.new()
-	_feeds_tab.name = "FeedsTab"
-	_feeds_tab.focus_mode = Control.FOCUS_NONE
-	_feeds_tab.custom_minimum_size = FEEDS_TAB_SIZE
-	_feeds_tab.add_theme_font_override("font", monospace(true))
-	_feeds_tab.add_theme_font_size_override("font_size", 10)
-	_feeds_tab.add_theme_color_override("font_color", DetectionOverlay.ACCENT)
-	_feeds_tab.add_theme_color_override("font_hover_color", ControlsPanel.TEXT)
-	_feeds_tab.add_theme_color_override("font_pressed_color", ControlsPanel.TEXT)
-	_feeds_tab.add_theme_stylebox_override("normal", ControlsPanel._tab_box(Color(0.02, 0.02, 0.06, 0.82)))
-	_feeds_tab.add_theme_stylebox_override("hover", ControlsPanel._tab_box(Color(0.1, 0.1, 0.2, 0.92)))
-	_feeds_tab.add_theme_stylebox_override("pressed", ControlsPanel._tab_box(Color(0.14, 0.14, 0.26, 0.95)))
-	_feeds_tab.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	_feeds_tab.visible = false
-	_feeds_tab.pressed.connect(func() -> void: feeds_requested.emit())
-	add_child(_feeds_tab)
-
 	place_feeds()
 
 	if _banner:
@@ -186,7 +178,7 @@ func _ready() -> void:
 ## controls panel and its tab, the list, a flashed hint).
 func occupied() -> Array[Rect2]:
 	var rects: Array[Rect2] = []
-	var boxes: Array = [_header, _feed, _traffic, _fleet, _controls, _list, _flash, _feeds_tab]
+	var boxes: Array = [_header, _feed, _traffic, _fleet, _controls, _list, _flash, _feeds_tab, _fleet_tab]
 	if _controls:
 		boxes.append(_controls.tab)
 	for box in boxes:
@@ -203,6 +195,44 @@ func tree_room() -> Rect2:
 	var width := get_viewport().get_visible_rect().size.x if get_viewport() else 1152.0
 	var left := FEED_MARGIN + _left_inset
 	return Rect2(left, top, maxf(width - left - FEED_MARGIN - _right_inset, 1.0), maxf(_window_height() - _inset - FEED_MARGIN - top, 1.0))
+
+
+## A small bottom tab in the panels' style, hidden until it has a place; a click runs `on_pressed`.
+func _tab(p_name: String, p_size: Vector2, on_pressed: Callable) -> Button:
+	var tab := Button.new()
+	tab.name = p_name
+	tab.focus_mode = Control.FOCUS_NONE
+	tab.custom_minimum_size = p_size
+	tab.add_theme_font_override("font", monospace(true))
+	tab.add_theme_font_size_override("font_size", 10)
+	tab.add_theme_color_override("font_color", DetectionOverlay.ACCENT)
+	tab.add_theme_color_override("font_hover_color", ControlsPanel.TEXT)
+	tab.add_theme_color_override("font_pressed_color", ControlsPanel.TEXT)
+	tab.add_theme_stylebox_override("normal", ControlsPanel._tab_box(Color(0.02, 0.02, 0.06, 0.82)))
+	tab.add_theme_stylebox_override("hover", ControlsPanel._tab_box(Color(0.1, 0.1, 0.2, 0.92)))
+	tab.add_theme_stylebox_override("pressed", ControlsPanel._tab_box(Color(0.14, 0.14, 0.26, 0.95)))
+	tab.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	tab.visible = false
+	tab.pressed.connect(on_pressed)
+	add_child(tab)
+	return tab
+
+
+## Whether the fleet band is hidden and its tab stands in for it.
+func fleet_tab_shown() -> bool:
+	return _fleet != null and not _fleet.visible
+
+
+## The fleet tab at the bottom centre, in the room the hidden band would take.
+func _place_fleet_tab() -> void:
+	if _fleet_tab == null:
+		return
+	_fleet_tab.visible = fleet_tab_shown()
+	if not _fleet_tab.visible:
+		return
+	var width := get_viewport().get_visible_rect().size.x if get_viewport() else 1152.0
+	var left := (width - FLEET_TAB_SIZE.x) / 2.0
+	_fit(_fleet_tab, Control.PRESET_BOTTOM_LEFT, bottom_offsets(FLEET_TAB_SIZE, -FEED_MARGIN, left, false))
 
 
 ## Puts a screen-space overlay (the moons' hover and click) under the feeds.
@@ -380,8 +410,9 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 	var legend := Header.legend(world, flat)
 	if _legend.text != legend:
 		_legend.text = legend
-	var bottom := _fleet.height() if _fleet and _fleet.visible else 0.0
+	var bottom := _fleet.height() if _fleet and _fleet.visible else (FLEET_TAB_SIZE.y + FEED_MARGIN if fleet_tab_shown() else 0.0)
 	_inset = bottom
+	_place_fleet_tab()
 	_right_inset = _controls.size.x + ControlsPanel.MARGIN if _controls and _controls.visible else 0.0
 	_left_inset = _list.size.x + CelestialList.MARGIN if _list and _list.visible else 0.0
 	if _controls:

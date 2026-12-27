@@ -89,6 +89,7 @@ func _ready() -> void:
 	view = WorldView.new()
 	hud = Hud.new(options.banner, options.dect)
 	hud.feeds_requested.connect(_toggle_feeds)
+	hud.fleet_requested.connect(_on_fleet_requested)
 	for child in [rig, view, hud]:
 		add_child(child)
 	moon_overlay = MoonOverlay.new()
@@ -190,8 +191,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if flat:
 				_toggle_feeds()
 		KEY_B:
-			if fleet_panel:
-				_cycle_fleet_panel()
+			_on_fleet_requested()
 		KEY_M:
 			if fleet_moons:
 				moon_overlay.visible = not moon_overlay.visible
@@ -338,15 +338,23 @@ func _tree_step(delta: float) -> void:
 	tree_overlay.show_tree(_tree_placed, TreeLayout.eased())
 
 
-## `b` cycles the band: the strip, the strip with the host tiles, hidden.
+## `b`, the band's toggle or its tab cycles the band: the strip, the strip with the host tiles, hidden.
+func _on_fleet_requested() -> void:
+	if fleet_panel:
+		_cycle_fleet_panel()
+
+
 func _cycle_fleet_panel() -> void:
 	if not fleet_panel.visible:
 		fleet_panel.details = false
 		_show_fleet_panel(true)
+		hud.flash("b: fleet strip")
 	elif not fleet_panel.details:
 		fleet_panel.details = true
+		hud.flash("b: fleet details")
 	else:
 		_show_fleet_panel(false)
+		hud.flash("b: fleet hidden")
 
 
 func _show_fleet_panel(on: bool) -> void:
@@ -410,6 +418,7 @@ func _open_fleet(options: Cli) -> void:
 	fleet_panel = FleetPanel.new(options.fleet_poll)
 	hud.attach_fleet(fleet_panel)
 	fleet_panel.host_selected.connect(_on_host_selected)
+	fleet_panel.cycle_requested.connect(_cycle_fleet_panel)
 	moon_overlay.band = fleet_panel
 	fleet_moons = FleetMoons.new()
 	fleet_poll = FleetPoll.new(options.fleet_url, options.fleet_poll)
@@ -494,16 +503,23 @@ func _update_highlight() -> void:
 
 
 ## The highlighted body on screen for the selection marker ({center, radius}); {} when nothing is
-## picked, the body is off screen, or neither the controls panel nor the list is open (the marker
-## shows what those two are about; the bare view stays clean).
+## picked, the body is off screen, or the marker has no place: it shows what the controls panel and
+## the list are about, and in the tree view it always marks the picked row (the bare solar system
+## stays clean).
 func _selection_spot() -> Dictionary:
-	if not (controls_panel.visible or celestial_list.visible):
+	if not marker_shown(controls_panel.visible, celestial_list.visible, flat):
 		return {}
 	if not _highlight_picked or _highlight_key.is_empty():
 		return {}
 	var kind := _highlight_key.get_slice(":", 0)
 	var id := _highlight_key.substr(kind.length() + 1)
 	return _locate(kind, id)
+
+
+## Whether the selection marker may show: with the controls panel or the list open, or in the tree
+## view, where a click's pick is always marked.
+static func marker_shown(controls_open: bool, list_open: bool, tree: bool) -> bool:
+	return controls_open or list_open or tree
 
 
 ## Where every worker is now, for the moons that orbit one.
