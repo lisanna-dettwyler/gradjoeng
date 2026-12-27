@@ -17,10 +17,10 @@ signal toggled(open: bool)
 ## Esc pressed inside the reason line: the owner closes the topmost thing (the confirm box).
 signal escaped
 
-const WIDTH := 332.0
+const WIDTH := 296.0
 const MARGIN := 10.0
 ## The tab at the panel's edge: always drawn, it names the keys and opens or closes the panel.
-const TAB_SIZE := Vector2(172.0, 24.0)
+const TAB_SIZE := Vector2(150.0, 20.0)
 const TAB_CLOSED := "◂ c controls · l list"
 const TAB_OPEN := "▸ c close"
 const TITLE := "CONTROLS"
@@ -79,44 +79,44 @@ func _init() -> void:
 	add_child(scroll)
 	var column := VBoxContainer.new()
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	column.add_theme_constant_override("separation", 6)
+	column.add_theme_constant_override("separation", 4)
 	scroll.add_child(column)
-	_title_row.add_child(_label(TITLE, 12, DetectionOverlay.ACCENT, true))
+	_title_row.add_child(_label(TITLE, 11, DetectionOverlay.ACCENT, true))
 	for _i in 4:
-		var badge := _label("", 11, TEXT, true)
+		var badge := _label("", 10, TEXT, true)
 		badge.visible = false
 		_badges.append(badge)
 		_title_row.add_child(badge)
 	column.add_child(_title_row)
-	_style(_cluster, 10, DIM)
-	_style(_selection, 11, TEXT)
-	_style(highlight_label, 11, DetectionOverlay.ACCENT, true)
+	_style(_cluster, 9, DIM)
+	_style(_selection, 10, TEXT)
+	_style(highlight_label, 10, DetectionOverlay.ACCENT, true)
 	highlight_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style(facts_label, 10, DIM)
+	_style(facts_label, 9, DIM)
 	facts_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_cluster)
 	column.add_child(_selection)
 	column.add_child(highlight_label)
 	column.add_child(facts_label)
-	_groups.add_theme_constant_override("separation", 4)
+	_groups.add_theme_constant_override("separation", 3)
 	column.add_child(_groups)
-	_style(_jobs_title, 10, DIM)
+	_style(_jobs_title, 9, DIM)
 	column.add_child(_jobs_title)
-	_jobs.add_theme_constant_override("separation", 2)
+	_jobs.add_theme_constant_override("separation", 1)
 	column.add_child(_jobs)
 	_build_confirm_box()
 	column.add_child(confirm_box)
-	_style(notice_label, 11, TEXT)
+	_style(notice_label, 10, TEXT)
 	notice_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(notice_label)
-	column.add_child(_label("results", 10, DIM))
+	column.add_child(_label("results", 9, DIM))
 	for _i in Controls.RESULTS:
-		var line := _label("", 10, TEXT)
+		var line := _label("", 9, TEXT)
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		line.visible = false
 		_results.append(line)
 		column.add_child(line)
-	_style(status_label, 10, TONES["error"])
+	_style(status_label, 9, TONES["error"])
 	column.add_child(status_label)
 	var footer := _label(FOOTER, 9, DIM)
 	footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -173,7 +173,7 @@ func _build_tab() -> void:
 	tab.custom_minimum_size = TAB_SIZE
 	tab.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	tab.add_theme_font_override("font", Hud.monospace(true))
-	tab.add_theme_font_size_override("font_size", 11)
+	tab.add_theme_font_size_override("font_size", 10)
 	tab.add_theme_color_override("font_color", DetectionOverlay.ACCENT)
 	tab.add_theme_color_override("font_hover_color", TEXT)
 	tab.add_theme_color_override("font_pressed_color", TEXT)
@@ -202,10 +202,10 @@ static func _tab_box(fill: Color) -> StyleBoxFlat:
 	style.border_color = Color(DetectionOverlay.ACCENT, 0.7)
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(4)
-	style.content_margin_left = 8
-	style.content_margin_right = 8
-	style.content_margin_top = 3
-	style.content_margin_bottom = 3
+	style.content_margin_left = 6
+	style.content_margin_right = 6
+	style.content_margin_top = 2
+	style.content_margin_bottom = 2
 	return style
 
 
@@ -310,15 +310,15 @@ func _rebuild_groups(groups: Array[Controls.Group]) -> void:
 	action_buttons.clear()
 	_action_ids.clear()
 	for group in groups:
-		var title := _label(group.title, 10, DetectionOverlay.ACCENT, true)
+		var title := _label(group.title, 9, DetectionOverlay.ACCENT, true)
 		_group_titles.append(title)
 		_groups.add_child(title)
-		var lines := _label("", 10, DIM)
+		var lines := _label("", 9, DIM)
 		lines.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_group_lines.append(lines)
 		_groups.add_child(lines)
 		for action in group.actions:
-			var button := _button(action.caption(), 11)
+			var button := _button(action.caption(), 10)
 			button.pressed.connect(func() -> void: send(desk.activate(action.id, ApiSource.now())))
 			action_buttons[action.id] = button
 			_action_ids.append(action.id)
@@ -334,7 +334,7 @@ func _show_jobs(controls: Controls, shown_kind: bool) -> void:
 	_jobs_title.text = "jobs on %s" % controls.selected_node
 	_jobs_title.visible = controls.known() and shown_kind
 	while job_buttons.size() < mini(jobs.size(), JOB_ROWS):
-		var button := _button("", 10)
+		var button := _button("", 9)
 		button.flat = true
 		var index := job_buttons.size()
 		button.pressed.connect(func() -> void: send(desk.select_job(button.get_meta("job", ""))))
@@ -358,28 +358,28 @@ func _build_confirm_box() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 4)
 	confirm_box.add_child(column)
-	column.add_child(_label("CONFIRM", 11, TONES["armed"], true))
-	_style(confirm_label, 11, TEXT)
+	column.add_child(_label("CONFIRM", 10, TONES["armed"], true))
+	_style(confirm_label, 10, TEXT)
 	confirm_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(confirm_label)
-	_style(runs_label, 10, TONES["dry"])
+	_style(runs_label, 9, TONES["dry"])
 	runs_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(runs_label)
-	_style(countdown_label, 11, TEXT, true)
+	_style(countdown_label, 10, TEXT, true)
 	column.add_child(countdown_label)
 	reason_edit.placeholder_text = "reason (optional, goes in the drain)"
 	reason_edit.add_theme_font_override("font", Hud.monospace())
-	reason_edit.add_theme_font_size_override("font_size", 11)
+	reason_edit.add_theme_font_size_override("font_size", 10)
 	reason_edit.text_changed.connect(func(text: String) -> void: desk.reason = text)
 	reason_edit.text_submitted.connect(func(_text: String) -> void: send(desk.fire(ApiSource.now())))
 	reason_edit.gui_input.connect(_on_reason_input)
 	column.add_child(reason_edit)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
-	fire_button = _button("FIRE", 12)
+	fire_button = _button("FIRE", 11)
 	fire_button.add_theme_stylebox_override("normal", _box(Color(TONES["armed"], 0.5), TONES["armed"]))
 	fire_button.pressed.connect(func() -> void: send(desk.fire(ApiSource.now())))
-	cancel_button = _button("CANCEL (esc)", 12)
+	cancel_button = _button("CANCEL (esc)", 11)
 	cancel_button.pressed.connect(func() -> void: desk.cancel(ApiSource.now()))
 	row.add_child(fire_button)
 	row.add_child(cancel_button)
@@ -407,10 +407,10 @@ static func _box(fill: Color, edge: Color) -> StyleBoxFlat:
 	style.border_color = edge
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(3)
-	style.content_margin_left = 10
-	style.content_margin_right = 10
-	style.content_margin_top = 6
-	style.content_margin_bottom = 6
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
 	return style
 
 

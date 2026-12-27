@@ -15,11 +15,11 @@ signal closed
 ## Esc pressed inside the filter box: the owner closes the topmost panel (this one, usually).
 signal escaped
 
-const WIDTH := 660.0
+const WIDTH := 560.0
 const MARGIN := 10.0
 ## Below the header box.
-const TOP := 196.0
-const ROWS := 22
+const TOP := 180.0
+const ROWS := 26
 const COLUMNS := [11, 30, 13]
 const DETAIL_WIDTH := 40
 const TEXT := Color("e6e6f5")
@@ -46,24 +46,24 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_layout()
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 4)
+	column.add_theme_constant_override("separation", 2)
 	add_child(column)
 	var title_row := HBoxContainer.new()
-	title_row.add_theme_constant_override("separation", 10)
-	title_row.add_child(ControlsPanel._label("CELESTIALS", 12, DetectionOverlay.ACCENT, true))
-	count_label = ControlsPanel._label("", 10, DIM)
+	title_row.add_theme_constant_override("separation", 8)
+	title_row.add_child(ControlsPanel._label("CELESTIALS", 11, DetectionOverlay.ACCENT, true))
+	count_label = ControlsPanel._label("", 9, DIM)
 	title_row.add_child(count_label)
 	column.add_child(title_row)
 	search = LineEdit.new()
 	search.placeholder_text = PLACEHOLDER
 	search.add_theme_font_override("font", Hud.monospace())
-	search.add_theme_font_size_override("font_size", 11)
+	search.add_theme_font_size_override("font_size", 10)
 	search.text_changed.connect(set_query)
 	search.gui_input.connect(_on_search_input)
 	column.add_child(search)
-	column.add_child(ControlsPanel._label(_columns("kind", "name", "state", "detail"), 10, DIM))
+	column.add_child(ControlsPanel._label(_columns("kind", "name", "state", "detail"), 9, DIM))
 	for _i in ROWS:
-		var button := ControlsPanel._button("", 11)
+		var button := ControlsPanel._button("", 10)
 		button.visible = false
 		button.flat = true
 		button.clip_text = true
@@ -73,7 +73,7 @@ func _init() -> void:
 		button.pressed.connect(func() -> void: _pick(_first + index))
 		row_buttons.append(button)
 		column.add_child(button)
-	note_label = ControlsPanel._label("", 10, DIM)
+	note_label = ControlsPanel._label("", 9, DIM)
 	note_label.visible = false
 	column.add_child(note_label)
 	var hint := ControlsPanel._label(HINT, 9, DIM)

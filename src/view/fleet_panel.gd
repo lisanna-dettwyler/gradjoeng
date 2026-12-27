@@ -9,13 +9,13 @@ extends Control
 ## with the counts, a start/finish meter with a sparkline and a heartbeat dot for the feed.
 ## Hovering a puck or a tile names it.
 
-const MARGIN := Vector2(18, 10)
-const HEADER := 24.0
-const ROW_LABEL := 70.0
-const TILE := Vector2(76, 44)
-const TILE_MIN_WIDTH := 28.0
-const GAP := 6.0
-const NAME_SIZE := 10
+const MARGIN := Vector2(14, 8)
+const HEADER := 20.0
+const ROW_LABEL := 52.0
+const TILE := Vector2(64, 36)
+const TILE_MIN_WIDTH := 24.0
+const GAP := 5.0
+const NAME_SIZE := 9
 const ROW_HEIGHT := TILE.y + NAME_SIZE + 8.0
 const PUCK := 3.5
 const PUCK_GAP := 9.0
@@ -24,13 +24,14 @@ const PUCK_RATE := 3.0
 const BAR := 3.0
 const STALE_AFTER := 3.0
 const BLINK := 0.6
-const SPARK := Vector2(72, 12)
+const SPARK := Vector2(60, 10)
 const TITLE := "SLURM FLEET"
 const BACKDROP := Color(0, 0, 0, 0.55)
 const TEXT := Color("e6e6f5")
 const DIM := Color(1, 1, 1, 0.55)
 const STALE := Color("ff5d5d")
 const TOOLTIP := Color(0.05, 0.05, 0.1, 0.92)
+const TOOLTIP_SIZE := 10
 const QUIET_STATES := ["drain", "down", "other"]
 const QUIET := 0.45
 ## Rows a list in a tooltip shows before its "+N more" tail, the rows a whole tooltip may have, and
@@ -274,15 +275,15 @@ func _draw() -> void:
 
 
 func _draw_header(top: float, width: float, now: float) -> void:
-	var baseline := top + MARGIN.y + 13.0
+	var baseline := top + MARGIN.y + 11.0
 	var title := TITLE + (" // " + _fleet.label.to_upper() if _fleet.label else "")
-	draw_string(Hud.sans(true), Vector2(MARGIN.x, baseline), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(DetectionOverlay.ACCENT, 0.95))
-	var x := MARGIN.x + Hud.sans(true).get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 16.0
-	draw_string(Hud.monospace(), Vector2(x, baseline), _fleet.summary(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TEXT)
-	x += Hud.monospace().get_string_size(_fleet.summary(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 24.0
+	draw_string(Hud.sans(true), Vector2(MARGIN.x, baseline), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(DetectionOverlay.ACCENT, 0.95))
+	var x := MARGIN.x + Hud.sans(true).get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 12.0
+	draw_string(Hud.monospace(), Vector2(x, baseline), _fleet.summary(), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, TEXT)
+	x += Hud.monospace().get_string_size(_fleet.summary(), HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 18.0
 	var meter := meter_text(_activity.started_per_minute(now), _activity.finished_per_minute(now), _fleet.running_jobs().size())
-	draw_string(Hud.monospace(), Vector2(x, baseline), meter, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Palette.PROGRESS)
-	x += Hud.monospace().get_string_size(meter, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 12.0
+	draw_string(Hud.monospace(), Vector2(x, baseline), meter, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Palette.PROGRESS)
+	x += Hud.monospace().get_string_size(meter, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 10.0
 	var points := sparkline(_activity.trail, SPARK)
 	if points.size() >= 2:
 		var origin := Vector2(x, baseline - SPARK.y)
@@ -305,15 +306,15 @@ func _draw_header(top: float, width: float, now: float) -> void:
 	elif now - _fleet.received < BLINK:
 		dot = Color.WHITE.lerp(TelemetryPanel.NOMINAL, (now - _fleet.received) / BLINK)
 	var right := width - MARGIN.x
-	draw_string(Hud.monospace(), Vector2(right - 500.0, baseline), status, HORIZONTAL_ALIGNMENT_RIGHT, 500.0, 12, color)
-	var status_width := Hud.monospace().get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	draw_string(Hud.monospace(), Vector2(right - 500.0, baseline), status, HORIZONTAL_ALIGNMENT_RIGHT, 500.0, 10, color)
+	var status_width := Hud.monospace().get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 	draw_circle(Vector2(right - status_width - 10.0, baseline - 4.0), 3.0 + (1.5 if now - _fleet.received < BLINK and not stale() else 0.0), dot)
 
 
 func _draw_row(group: Dictionary, y: float, width: float, now: float) -> void:
 	var hosts: Array = group["hosts"]
 	var arch: String = group["arch"]
-	draw_string(Hud.monospace(), Vector2(MARGIN.x, y + TILE.y / 2.0 + 4.0), arch if arch else "?", HORIZONTAL_ALIGNMENT_LEFT, ROW_LABEL - 8.0, 12, DIM)
+	draw_string(Hud.monospace(), Vector2(MARGIN.x, y + TILE.y / 2.0 + 4.0), arch if arch else "?", HORIZONTAL_ALIGNMENT_LEFT, ROW_LABEL - 8.0, 10, DIM)
 	var left := MARGIN.x + ROW_LABEL
 	var tile_w := tile_width(width - left - MARGIN.x, hosts.size())
 	for index in hosts.size():
@@ -348,16 +349,16 @@ func _draw_tile(host: Fleet.Host, rect: Rect2, now: float) -> void:
 
 func _draw_tooltip() -> void:
 	var font := Hud.monospace()
-	var row := font.get_height(12) + 3.0
+	var row := font.get_height(TOOLTIP_SIZE) + 2.0
 	var width := 0.0
 	for line in _tooltip:
-		width = maxf(width, font.get_string_size(line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
+		width = maxf(width, font.get_string_size(line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, TOOLTIP_SIZE).x)
 	var text_size := Vector2(width, row * _tooltip.size())
-	var box := Rect2(_tooltip_at + Vector2(12.0, -text_size.y - 18.0), text_size + Vector2(16.0, 10.0))
+	var box := Rect2(_tooltip_at + Vector2(12.0, -text_size.y - 18.0), text_size + Vector2(14.0, 8.0))
 	box.position.x = minf(box.position.x, get_viewport_rect().size.x - box.size.x - 4.0)
 	box.position.y = maxf(box.position.y, 4.0)
 	draw_rect(box, TOOLTIP)
 	draw_rect(box, Color(DetectionOverlay.ACCENT, 0.6), false, 1.0)
 	for index in _tooltip.size():
 		var line: Dictionary = _tooltip[index]
-		draw_string(font, box.position + Vector2(8.0, row * (index + 1) - 1.0), line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, DIM if line["dim"] else TEXT)
+		draw_string(font, box.position + Vector2(7.0, row * (index + 1) - 1.0), line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, TOOLTIP_SIZE, DIM if line["dim"] else TEXT)

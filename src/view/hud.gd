@@ -11,9 +11,15 @@ const TITLE_COLOR := Color("c8beff")
 const SUBTITLE_COLOR := Color("8c96be")
 ## The header box: its corner, text sizes, backdrop and border.
 const HEADER_AT := Vector2(14, 14)
-const HEADER_TITLE_SIZE := 18
-const HEADER_ROW_SIZE := 12
-const HEADER_LEGEND_SIZE := 11
+const HEADER_TITLE_SIZE := 14
+const HEADER_ROW_SIZE := 11
+const HEADER_LEGEND_SIZE := 10
+## The feeds' text sizes, the line spacing inside a wrapped line and the feeds' distance from the edges.
+const HEADLINE_SIZE := 12
+const MESSAGE_SIZE := 10
+const FLASH_SIZE := 11
+const LINE_SPACING := 0
+const FEED_MARGIN := 14.0
 const HEADER_FILL := Color(0.02, 0.02, 0.06, 0.62)
 const HEADER_EDGE := Color(0.78, 0.74, 1.0, 0.35)
 const HEADER_COLUMN_GAP := 14
@@ -28,10 +34,6 @@ const MESSAGE_FADE := 6.0
 const FLASH_SECONDS := 2.5
 
 const BACKDROP := Color(0, 0, 0, 0.6)
-
-static var _font: SystemFont
-static var _sans: SystemFont
-static var _sans_bold: FontVariation
 
 var _headlines: Array[Label] = []
 var _messages: Array[Label] = []
@@ -69,27 +71,14 @@ static func contact_line(dect: String) -> String:
 	return "%s   Dect: %s" % [MATRIX, dect] if dect else MATRIX
 
 
+## The title face (bold, letterspaced) for the band and panel titles; the regular face otherwise.
+## One narrow family throughout: see Fonts.
 static func sans(bold: bool = false) -> Font:
-	if _sans == null:
-		_sans = SystemFont.new()
-		_sans.font_names = PackedStringArray(["Inter", "DejaVu Sans", "sans-serif"])
-		_sans_bold = FontVariation.new()
-		_sans_bold.base_font = _sans
-		_sans_bold.variation_embolden = 0.5
-		_sans_bold.spacing_glyph = 2
-	return _sans_bold if bold else _sans
+	return Fonts.title() if bold else Fonts.regular()
 
 
 static func monospace(bold: bool = false) -> Font:
-	if _font == null:
-		_font = SystemFont.new()
-		_font.font_names = PackedStringArray(["DejaVu Sans Mono", "monospace"])
-	if not bold:
-		return _font
-	var variation := FontVariation.new()
-	variation.base_font = _font
-	variation.variation_embolden = 0.8
-	return variation
+	return Fonts.bold() if bold else Fonts.regular()
 
 
 func _ready() -> void:
@@ -102,26 +91,26 @@ func _ready() -> void:
 	_header.add_theme_stylebox_override("panel", _header_box())
 	_header.mouse_filter = Control.MOUSE_FILTER_STOP
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 2)
+	column.add_theme_constant_override("separation", 1)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_title = _label(Header.TITLE, HEADER_TITLE_SIZE, TITLE_COLOR, true)
 	column.add_child(_title)
 	_grid = GridContainer.new()
 	_grid.columns = 2
 	_grid.add_theme_constant_override("h_separation", HEADER_COLUMN_GAP)
-	_grid.add_theme_constant_override("v_separation", 1)
+	_grid.add_theme_constant_override("v_separation", 0)
 	_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(_grid)
 	_legend = _label("", HEADER_LEGEND_SIZE, SUBTITLE_COLOR)
 	_legend.visible = false
 	_legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_legend.custom_minimum_size.x = 300.0
+	_legend.custom_minimum_size.x = 280.0
 	column.add_child(_legend)
 	_header.add_child(column)
 	_header.mouse_entered.connect(func() -> void: _legend.visible = true)
 	_header.mouse_exited.connect(func() -> void: _legend.visible = false)
 	add_child(_header)
-	_flash = _label("", 13, DetectionOverlay.ACCENT, true)
+	_flash = _label("", FLASH_SIZE, DetectionOverlay.ACCENT, true)
 	_flash.visible = false
 	add_child(_flash)
 
@@ -129,7 +118,8 @@ func _ready() -> void:
 	feed.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	feed.add_theme_constant_override("separation", 0)
 	for i in World.MAX_HEADLINES:
-		var line := _label("", 15, Color.WHITE)
+		var line := _label("", HEADLINE_SIZE, Color.WHITE)
+		line.add_theme_constant_override("line_spacing", LINE_SPACING)
 		feed.add_child(line)
 		_headlines.push_front(line)
 	sensor.add_child(feed)
@@ -139,7 +129,7 @@ func _ready() -> void:
 	traffic.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	traffic.add_theme_constant_override("separation", 0)
 	for i in World.MAX_MESSAGES:
-		var line := _label("", 12, Color.WHITE)
+		var line := _label("", MESSAGE_SIZE, Color.WHITE)
 		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		line.add_theme_color_override("font_shadow_color", LOG_GLOW)
 		line.add_theme_constant_override("shadow_outline_size", 7)
@@ -197,9 +187,9 @@ func attach_list(panel: CelestialList) -> void:
 
 func _place_bottom_feeds() -> void:
 	_feed.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	_feed.position += Vector2(18 + _left_inset, -18 - _inset)
+	_feed.position += Vector2(FEED_MARGIN + _left_inset, -FEED_MARGIN - _inset)
 	_traffic.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_traffic.position += Vector2(-18 - _right_inset, -18 - _inset)
+	_traffic.position += Vector2(-FEED_MARGIN - _right_inset, -FEED_MARGIN - _inset)
 
 
 func _build_banner() -> void:
@@ -211,7 +201,7 @@ func _build_banner() -> void:
 	panel.add_theme_stylebox_override("panel", _backdrop())
 	var lines := VBoxContainer.new()
 	lines.add_theme_constant_override("separation", 8)
-	for line in [_label(BANNER_HEADLINE, 48, BANNER_COLOR, true), _label(_contact, 24, SUBTITLE_COLOR)]:
+	for line in [_label(BANNER_HEADLINE, 40, BANNER_COLOR, true), _label(_contact, 20, SUBTITLE_COLOR)]:
 		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lines.add_child(line)
 	panel.add_child(lines)
@@ -303,7 +293,7 @@ func _fill_segments(box: HBoxContainer, segments: Array[Dictionary]) -> void:
 ## at its side.
 func feed_width() -> float:
 	var window := get_viewport().get_visible_rect().size.x if get_viewport() else 1152.0
-	return maxf(240.0, (window - _left_inset - _right_inset) * FEED_SHARE - 18.0)
+	return maxf(240.0, (window - _left_inset - _right_inset) * FEED_SHARE - FEED_MARGIN)
 
 
 func _fill(labels: Array[Label], lines: Array[Bodies.Headline], now: float, fade_time: float, color_of: Callable, describe: Callable, width: float = 0.0) -> void:
@@ -354,10 +344,10 @@ func _header_box() -> StyleBoxFlat:
 	style.border_color = HEADER_EDGE
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(3)
-	style.content_margin_left = 12
-	style.content_margin_right = 14
-	style.content_margin_top = 8
-	style.content_margin_bottom = 9
+	style.content_margin_left = 10
+	style.content_margin_right = 12
+	style.content_margin_top = 6
+	style.content_margin_bottom = 7
 	return style
 
 

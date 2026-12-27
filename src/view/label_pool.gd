@@ -7,7 +7,7 @@ extends Node3D
 ## Reuses billboard labels across frames; labels not shown in a frame are hidden.
 
 const FONT_SIZE := 48
-const PIXEL_SIZE := 0.013
+const PIXEL_SIZE := 0.011
 ## A label's size follows its distance from the eye, so text stays screen-sized through zooms:
 ## the factor is 1 at the rig's resting distance and stays inside this range.
 const SCALE_RANGE := Vector2(0.12, 8.0)

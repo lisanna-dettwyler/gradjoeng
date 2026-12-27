@@ -12,9 +12,9 @@ extends RefCounted
 const KEEP := 300
 ## The classes a line can have (the bridge's set); `info` is everything else.
 const CLASSES := ["drain", "resume", "scale-in", "scale-out", "retry", "reload", "fail", "ok", "info"]
-## The feed's timestamp and tag columns.
+## The feed's timestamp and tag columns (the tag bare, no brackets: the tight form).
 const TS_WIDTH := 13
-const TAG_WIDTH := 11
+const TAG_WIDTH := 8
 
 
 class Event:
@@ -31,10 +31,10 @@ class Event:
 	## The line as the headline feed shows it: the timestamp and tag in fixed columns, the text
 	## after them; `indent()` is the text's column, where wrapped lines hang.
 	func row() -> String:
-		return "%s %s %s" % [ts.rpad(TS_WIDTH), ("[%s]" % tag).rpad(TAG_WIDTH), text]
+		return "%s %s %s" % [ts.rpad(TS_WIDTH), tag.rpad(TAG_WIDTH), text]
 
 	func indent() -> int:
-		return TS_WIDTH + 1 + maxi(TAG_WIDTH, tag.length() + 2) + 1
+		return TS_WIDTH + 1 + maxi(TAG_WIDTH, tag.length()) + 1
 
 
 var events: Array[Event] = []

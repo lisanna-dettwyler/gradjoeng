@@ -120,16 +120,16 @@ func _draw() -> void:
 	if _tooltip.is_empty():
 		return
 	var font := Hud.monospace()
-	var row := font.get_height(12) + 3.0
+	var row := font.get_height(FleetPanel.TOOLTIP_SIZE) + 2.0
 	var width := 0.0
 	for line in _tooltip:
-		width = maxf(width, font.get_string_size(line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
+		width = maxf(width, font.get_string_size(line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, FleetPanel.TOOLTIP_SIZE).x)
 	var text_size := Vector2(width, row * _tooltip.size())
-	var box := Rect2(_tooltip_at + Vector2(14.0, 14.0), text_size + Vector2(16.0, 10.0))
+	var box := Rect2(_tooltip_at + Vector2(14.0, 14.0), text_size + Vector2(14.0, 8.0))
 	box.position.x = minf(box.position.x, get_viewport_rect().size.x - box.size.x - 4.0)
 	box.position.y = minf(box.position.y, get_viewport_rect().size.y - box.size.y - 4.0)
 	draw_rect(box, TOOLTIP)
 	draw_rect(box, Color(DetectionOverlay.ACCENT, 0.6), false, 1.0)
 	for index in _tooltip.size():
 		var line: Dictionary = _tooltip[index]
-		draw_string(font, box.position + Vector2(8.0, row * (index + 1) - 1.0), line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, DIM if line["dim"] else TEXT)
+		draw_string(font, box.position + Vector2(7.0, row * (index + 1) - 1.0), line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, FleetPanel.TOOLTIP_SIZE, DIM if line["dim"] else TEXT)
