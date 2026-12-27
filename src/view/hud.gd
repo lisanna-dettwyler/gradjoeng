@@ -11,8 +11,8 @@ const TITLE_COLOR := Color("c8beff")
 const SUBTITLE_COLOR := Color("8c96be")
 ## The header box: its corner, text sizes, backdrop and border.
 const HEADER_AT := Vector2(14, 14)
-const HEADER_TITLE_SIZE := 20
-const HEADER_ROW_SIZE := 13
+const HEADER_TITLE_SIZE := 18
+const HEADER_ROW_SIZE := 12
 const HEADER_LEGEND_SIZE := 11
 const HEADER_FILL := Color(0.02, 0.02, 0.06, 0.62)
 const HEADER_EDGE := Color(0.78, 0.74, 1.0, 0.35)

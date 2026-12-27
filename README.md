@@ -12,7 +12,7 @@
 
 https://github.com/user-attachments/assets/bd733d97-fd8b-4439-b880-04387ba1e073
 
-A Godot view of a [Gradient](https://github.com/wavelens/gradient) instance: the server as a sun, workers on a ring around the server, evaluations and builds orbiting as cel-shaded bodies, binary caches above and proto traffic as comets.
+A Godot view of a [Gradient](https://github.com/wavelens/gradient) instance: the server as a sun, workers on a ring around the server, evaluations and builds orbiting as cel-shaded bodies, binary caches above and proto traffic as comets. An evaluation that is building wears a breathing ring of circling sparks instead of a word; a build substituted from a cache of the instance streaks in from that cache, one substituted from outside streaks in from the `substituter` beacon at the rim in the beacon's own colour (the API reports the transition, not the substitution in flight).
 
 ## Usage
 

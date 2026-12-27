@@ -529,6 +529,9 @@ func test_substituted_build_arrives_on_comet_from_cache() -> void:
 	var comets := fx_of(world, Comet)
 	equal(comets.size(), 1)
 	equal(comets[0].source.call(), world.caches["c1"].position)
+	equal(comets[0].color, Palette.state("substituted"), "a cache of the instance streaks in the state's colour")
+	equal(world.substitutions, {"external": 0, "cache": 1})
+	equal(world.substituter_flash, 0.0, "the beacon stays dark")
 	check(not build.visible and fx_of(world, Spark).is_empty(), "hidden until landing")
 	world.update(comets[0].duration + 0.01)
 	check(build.visible and not fx_of(world, Spark).is_empty(), "lands with burst")
@@ -552,11 +555,19 @@ func test_substituted_build_comes_only_from_caches_the_evaluation_uploaded_to() 
 		check(fx_of(world, Comet)[0].source.call() != world.caches["c1"].position, "never from a cache without uploads")
 
 
-func test_substituted_build_without_cache_falls_from_above() -> void:
+func test_substituted_build_without_a_cache_streaks_in_from_the_substituter() -> void:
 	var world := World.new()
 	world.apply(queued("e1"))
 	world.apply(Effects.BuildChanged.new("b1", "e1", "substituted"))
-	check((fx_of(world, Comet)[0].source.call() as Vector3).y > 20.0, "from the sky")
+	var comet: Comet = fx_of(world, Comet)[0]
+	equal(comet.source.call(), World.substituter_position(), "from the substituter's beacon at the rim")
+	equal(comet.color, Palette.SUBSTITUTER, "in the substituter's colour")
+	check(comet.source.call().length() > World.WORKER_RING, "the beacon sits beyond the worker ring")
+	equal(world.substitutions, {"external": 1, "cache": 0})
+	equal(world.substituter_flash, 1.0, "the beacon pulses")
+	world.update(1.0)
+	check(world.substituter_flash < 0.2, "and fades")
+	check(world.substitution_external(world.evaluations["e1"]), "no cache to credit")
 
 
 func test_banner_fades_in_when_workers_idle_and_hides_when_busy() -> void:
@@ -1071,3 +1082,23 @@ func test_resolved_names_label_evaluations() -> void:
 	world.apply(Effects.Names.new({"e2-abcdef1234": "other"}))
 	world.apply(Effects.JobDispatched.new("w1", "e2-abcdef1234", ""))
 	equal(world.evaluations["e2-abcdef1234"].label, "other")
+
+
+func test_a_building_evaluation_shows_an_indicator_instead_of_the_word() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	var evaluation: Bodies.Evaluation = world.evaluations["e1"]
+	equal([evaluation.status_text(), evaluation.animated()], ["queued", false])
+	world.apply(Effects.EvaluationChanged.new("e1", "building"))
+	equal([evaluation.status_text(), evaluation.animated()], ["", true], "no word while building")
+	evaluation.dot_ratio = 100
+	for i in 3:
+		evaluation.build_states["b%d" % i] = "building"
+	equal(evaluation.status_text(), "3 builds", "only the shared-dot count remains")
+	check(not evaluation.status_text().contains("building"))
+	world.apply(Effects.EvaluationChanged.new("e1", "completed"))
+	equal([evaluation.status_text(), evaluation.animated()], ["completed · 3 builds", false])
+	var angles := WorldView.spark_angles(0.0, 3, 2.6)
+	equal(angles.size(), 3)
+	near(angles[1] - angles[0], TAU / 3.0, 1e-5, "spread evenly")
+	near(WorldView.spark_angles(1.0, 3, 2.6)[0], 2.6, 1e-5, "and spinning")

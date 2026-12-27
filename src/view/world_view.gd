@@ -35,7 +35,7 @@ const BUILD_RADIUS := 0.17
 const SHARD_RADIUS := 0.26
 const MOON_RADIUS := 0.5
 const MOTE_RADIUS := 0.09
-const FLEET_MOON_TEXT := 1.2
+const FLEET_MOON_TEXT := 0.85
 const CACHE_RADIUS := 2.0
 const SUNLIGHT := Color("ff6a3d")
 const AMBIENT := Color("8fa3c8")
@@ -52,9 +52,15 @@ const OFFLINE_GARBLE := 0.25
 const CACHE_DASH := 0.6
 const CACHE_GAP := 0.4
 const LABEL := Color("e6e6f5")
-const CACHE_TEXT := 1.6
-const EVALUATION_TEXT := 1.5
-const WORKER_TEXT := 1.6
+const CACHE_TEXT := 1.1
+const EVALUATION_TEXT := 1.0
+const WORKER_TEXT := 1.1
+## The building indicator: sparks circling the body, their spin and ring, and the substituter beacon.
+const BUILDING_SPARKS := 3
+const BUILDING_SPIN := 2.6
+const BUILDING_RING := 2.3
+const SUBSTITUTER_RADIUS := 0.45
+const SUBSTITUTER_TEXT := 1.0
 
 var glows := SpriteBatch.new(GLOW_SHADER)
 var bodies := SpriteBatch.new(BODY_SHADER)
@@ -106,6 +112,7 @@ func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	_echoes(world)
 	_server(world)
 	_caches(world)
+	_substituter(world)
 	_workers(world)
 	_evaluations(world)
 	_vms(world)
@@ -379,7 +386,7 @@ func _evaluations(world: World) -> void:
 		glows.add(at, 0.48 + evaluation.flash * 0.68, Palette.shade(color, alpha * (0.6 + evaluation.flash * 0.8)))
 		bodies.add(at, EVALUATION_RADIUS, Color(color, alpha), Color(0.28, 0, 0, 0))
 		var age: float = world.time - evaluation.born
-		_evaluation_text(evaluation, at, color, alpha, age)
+		_evaluation_text(evaluation, at, color, alpha, age, world.time)
 		for build in evaluation.visible_builds():
 			_build(build, alpha)
 		if not evaluation.shards.is_empty():
@@ -389,13 +396,44 @@ func _evaluations(world: World) -> void:
 			glows.add(shard.electron.position, 0.4 + evaluation.flash * 0.5, Palette.shade(color, alpha * 0.6))
 			bodies.add(shard.electron.position, SHARD_RADIUS, Color(color, alpha), Color(0.28, 0, 0, 0))
 			if not shard.merging:
-				_evaluation_text(evaluation, shard.electron.position, color, alpha, age)
+				_evaluation_text(evaluation, shard.electron.position, color, alpha, age, world.time)
 
 
-func _evaluation_text(evaluation: Bodies.Evaluation, at: Vector3, color: Color, alpha: float, age: float) -> void:
+func _evaluation_text(evaluation: Bodies.Evaluation, at: Vector3, color: Color, alpha: float, age: float, time: float) -> void:
 	labels.show_text(Detection.decoded(evaluation.label, age, hash(evaluation.label)), at + Vector3.UP * 1.05, Color(LABEL, alpha), EVALUATION_TEXT)
-	var status := evaluation.status_line()
-	labels.show_text(Detection.decoded(status, age - 0.15, hash(evaluation.phase)), at + Vector3.DOWN * 0.95, Color(color, alpha), EVALUATION_TEXT * 0.8)
+	var status := evaluation.status_text()
+	if status:
+		labels.show_text(Detection.decoded(status, age - 0.15, hash(evaluation.phase)), at + Vector3.DOWN * 0.95, Color(color, alpha), EVALUATION_TEXT * 0.8)
+	if evaluation.animated():
+		_building_indicator(at, color, alpha, time)
+
+
+## A building evaluation wears a breathing ring with sparks circling it instead of a word.
+func _building_indicator(at: Vector3, color: Color, alpha: float, time: float) -> void:
+	var ring := EVALUATION_RADIUS * (BUILDING_RING + 0.25 * sin(time * 4.0))
+	glows.add(at, ring, Color(color, alpha * 0.55), Color(RING, 0.22, 0, 0))
+	for angle in spark_angles(time, BUILDING_SPARKS, BUILDING_SPIN):
+		var spark := at + Vector3(cos(angle), 0.0, sin(angle)) * ring
+		glows.add(spark, 0.26, Palette.shade(color, alpha * 0.9))
+		glows.add(spark, 0.1, Palette.shade(Color.WHITE, alpha))
+
+
+## The angles of `count` sparks spread evenly and spinning at `spin` radians per second.
+static func spark_angles(time: float, count: int, spin: float) -> Array[float]:
+	var angles: Array[float] = []
+	for k in count:
+		angles.append(wrapf(time * spin + k * TAU / count, 0.0, TAU))
+	return angles
+
+
+## The external substituter's beacon at the rim: a small body in its own colour that pulses as a
+## streak leaves it, labelled beneath.
+func _substituter(world: World) -> void:
+	var at := World.substituter_position()
+	var flash: float = world.substituter_flash
+	glows.add(at, 1.2 + flash * 1.8, Palette.shade(Palette.SUBSTITUTER, 0.25 + flash * 0.7))
+	bodies.add(at, SUBSTITUTER_RADIUS, Color(Palette.SUBSTITUTER, 0.55 + flash * 0.45), Color(0.3, 0, 0, 0))
+	labels.show_text("substituter", at + Vector3.DOWN * 1.1, Color(Palette.SUBSTITUTER, 0.45 + flash * 0.55), SUBSTITUTER_TEXT)
 
 
 func _moon_color(moon: Bodies.Vm) -> Color:

@@ -194,6 +194,16 @@ class Evaluation:
 			return phase
 		return "%s · %d builds" % [phase, build_states.size()]
 
+	## The status under the body: the phase, except that a building evaluation shows an animated
+	## indicator instead of the word, so only its build count (when dots are shared) remains.
+	func status_text() -> String:
+		if not animated():
+			return status_line()
+		return "" if dot_ratio <= 1 else "%d builds" % build_states.size()
+
+	func animated() -> bool:
+		return phase == "building"
+
 	func visible_builds() -> Array:
 		var result := []
 		for build in builds.values():
