@@ -61,7 +61,8 @@ const CACHED_REMEMBERED := 5000
 
 var sampler := DotSampler.new()
 var time := 0.0
-## The derivation builds (or build ids) the fleet feed reported as stored in a cache, oldest first.
+## The derivation builds (or build ids) the fleet feed reported as stored in a cache, oldest first,
+## each with the name of the cache that holds it ("" when the feed did not say).
 var cached_ids := {}
 var shake := 0.0
 ## The sources substituted builds streak in from (a beacon each, made on first use), how many streaks
@@ -429,15 +430,39 @@ func _build_changed(change: Effects.BuildChanged) -> void:
 func observe_cached(rows: Array) -> void:
 	for row in rows:
 		if row is Fleet.Cached and not row.build.is_empty():
-			cached_ids[row.build] = true
+			cached_ids[row.build] = row.cache
 	while cached_ids.size() > CACHED_REMEMBERED:
 		cached_ids.erase(cached_ids.keys()[0])
 
 
-func _mark_stored(build: Bodies.Build) -> void:
-	if not build.stored:
-		build.stored = true
-		build.stored_at = time
+## A stored dot leaves: into the binary cache body that holds it when the view has one of that
+## name (it flies there and vanishes on arrival), else it fades where it is.
+func _mark_stored(build: Bodies.Build, cache_name: String = "") -> void:
+	if build.stored:
+		return
+	build.stored = true
+	build.stored_at = time
+	var cache := _cache_named(cache_name)
+	if cache:
+		build.bound = cache.id
+		build.electron.jump("cache:%s" % cache.id, func() -> Vector3: return cache.position, Orbit.new(0.0, 0.0, 0.0, 0.0))
+
+
+func _cache_named(name: String) -> Bodies.Cache:
+	if name.is_empty():
+		return null
+	for cache in caches.values():
+		if cache_label(cache).nocasecmp_to(name) == 0:
+			return cache
+	return null
+
+
+## A dot lands in its cache: the cache lights up and sparks mark the arrival.
+func _land(build: Bodies.Build) -> void:
+	var cache: Bodies.Cache = caches.get(build.bound)
+	if cache:
+		cache.flash = 1.0
+		spawn(Spark.burst(cache.position, Palette.STORE, 10, 3.0, 0.8))
 
 
 ## Whether this build gets a dot; a ratio step in auto mode first thins the dots the evaluation already has.
@@ -949,7 +974,13 @@ func _update_evaluations(dt: float) -> void:
 		SplitEvaluation.update(evaluation, dt)
 		for build in evaluation.builds.values().duplicate():
 			if build.absorbed and not build.stored and (build.state == "substituted" or cached_ids.has(build.derivation_build) or cached_ids.has(build.id)):
-				_mark_stored(build)
+				_mark_stored(build, "" if build.state == "substituted" else str(cached_ids.get(build.derivation_build, cached_ids.get(build.id, ""))))
+			if build.stored and build.bound:
+				build.electron.update(dt)
+				if build.electron.hop >= 1.0:
+					_land(build)
+					evaluation.builds.erase(build.id)  # its output is stored: the dot went into the cache, the counts stay exact
+				continue
 			if build.stored:
 				build.alpha = 1.0 - clampf((time - build.stored_at) / CACHED_FADE, 0.0, 1.0)
 				if build.alpha <= 0.0:

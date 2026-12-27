@@ -114,6 +114,8 @@ class Build:
 	var stored := false
 	var stored_at := 0.0
 	var alpha := 1.0
+	## The id of the binary cache the stored dot flies into ("" while it fades where it is).
+	var bound := ""
 
 	var position: Vector3:
 		get:

@@ -55,6 +55,34 @@ func test_a_dot_stays_active_or_finished_until_its_output_is_stored_then_vanishe
 	equal(world.evaluations["e1"].build_states["b1"], "completed")
 
 
+func test_a_stored_dot_flies_into_the_cache_that_holds_it_and_vanishes_there() -> void:
+	var world := world_with_evaluation()
+	world.apply(Effects.CachesListed.new({"c1": "main"}))
+	world.apply(Effects.BuildChanged.new("b1", "e1", "completed", "db1"))
+	step(world, 3.0, 0.1)
+	check(build(world) != null and build(world).absorbed and not build(world).stored, "fallen in, waiting for the feed")
+	world.observe_cached([cached("db1")])
+	step(world, 0.3, 0.1)
+	var dot := build(world)
+	check(dot != null and dot.stored and dot.bound == "c1" and dot.alpha == 1.0, "the dot is bound for the cache, whole on its way")
+	equal(dot.electron.host, "cache:c1")
+	step(world, 1.0, 0.1)
+	equal(build(world), null, "it vanished into the cache")
+	check(world.caches["c1"].flash > 0.3, "which lit up")
+	check(world.fx.any(func(effect: Variant) -> bool: return effect is Spark), "with sparks")
+	equal(world.evaluations["e1"].state_counts, {"completed": 1}, "the counts stay exact")
+	var elsewhere := world_with_evaluation()
+	elsewhere.apply(Effects.CachesListed.new({"c1": "main"}))
+	elsewhere.apply(Effects.BuildChanged.new("b2", "e1", "completed", "db2"))
+	step(elsewhere, 3.0, 0.1)
+	var row := cached("db2")
+	row.cache = "other"
+	elsewhere.observe_cached([row])
+	step(elsewhere, 0.3, 0.1)
+	var other: Bodies.Build = elsewhere.evaluations["e1"].builds.get("b2")
+	check(other != null and other.stored and other.bound == "" and other.alpha < 1.0, "a cache the view does not have: the dot fades where it is")
+
+
 func test_a_substituted_build_vanishes_on_its_own_and_a_retry_brings_the_dot_back() -> void:
 	var world := world_with_evaluation()
 	world.apply(Effects.BuildChanged.new("b1", "e1", "substituted", "db1"))
