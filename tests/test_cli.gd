@@ -112,6 +112,18 @@ func test_token_over_http_is_noticed_for_other_hosts() -> void:
 	check(not Cli.parse(["--url", "http://gradient.example"]).is_token_sent_unencrypted(), "no token")
 
 
+func test_url_alone_points_every_feed_at_the_one_port() -> void:
+	var options := Cli.parse(["--url", "http://127.0.0.1:3301/"])
+	equal(options.error, "")
+	equal([options.fleet_url, options.control_url, options.events_url], ["http://127.0.0.1:3301/fleet", "http://127.0.0.1:3301/control", "http://127.0.0.1:3301/events"])
+	var own := Cli.parse(["--url", "https://gradient.example", "--fleet-url", "http://feed.example/fleet", "--control-url", "http://127.0.0.1:3302", "--events-url", "http://127.0.0.1:3303/events"])
+	equal([own.fleet_url, own.control_url, own.events_url], ["http://feed.example/fleet", "http://127.0.0.1:3302", "http://127.0.0.1:3303/events"], "a flag given wins")
+	var replay := Cli.parse(["--file", "x"])
+	equal([replay.fleet_url, replay.control_url, replay.events_url], ["", "", ""], "a replay has no server to derive from")
+	check(Cli.parse(["--file", "x", "--events-url", "127.0.0.1:3303"]).error != "", "--events-url needs a scheme")
+	equal(Cli.parse(["--file", "x", "--events-url", "http://127.0.0.1:3303/events"]).events_url, "http://127.0.0.1:3303/events")
+
+
 func test_fleet_feed_is_optional_and_works_with_replay() -> void:
 	var options := Cli.parse(["--file", "x", "--fleet-url", "http://127.0.0.1:3301/fleet", "--fleet-poll", "2"])
 	equal([options.fleet_url, options.fleet_poll, options.error], ["http://127.0.0.1:3301/fleet", 2.0, ""])

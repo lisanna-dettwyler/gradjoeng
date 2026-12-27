@@ -23,8 +23,8 @@ nix run . -- --file events/1.log --speed 4
 # Live view of a Gradient instance
 nix run . -- --url https://gradient.example.com --token-file token.txt --poll 5
 
-# Live view with a Slurm fleet band from a local feed
-nix run . -- --url https://gradient.example.com --token-file token.txt --fleet-url http://127.0.0.1:3301/fleet
+# Live view through a local bridge that also serves the fleet band, the controls and the event feed on one port
+nix run . -- --url http://127.0.0.1:3301 --token-file token.txt
 
 # Godot editor binary instead of the release build
 nix run .#gradjoeng -- --file events/1.log
@@ -35,7 +35,7 @@ nix run .#gradjoeng -- --file events/1.log
 | Flag | Default | Description |
 |---|---|---|
 | `--file FILE` | | Event log to replay; exclusive with `--url` |
-| `--url URL` | | Gradient instance to stream events from |
+| `--url URL` | | Gradient instance to stream events from; through a bridge that serves the fleet feed, the control server and the event feed beside the Gradient API, this one URL is enough: they default to `<url>/fleet`, `<url>/control` and `<url>/events` |
 | `--token-file FILE` | | File containing the API token, exclusive with `--token`; see [API Key](#api-key) |
 | `--token TOKEN` | | API token, for `--url` only. Prefer `--token-file`, since other users on the computer can see it in the process list. |
 | `--hide-private-names` | off | Show only the names of public projects and caches when `--url` is present. |

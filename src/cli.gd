@@ -5,7 +5,11 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL) [--token-file FILE | --token TOKEN] [--hide-private-names] [--poll SECONDS] [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--dot-ratio N|auto]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL) [--token-file FILE | --token TOKEN] [--hide-private-names] [--poll SECONDS] [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--dot-ratio N|auto]"
+## The feeds a bridge serves beside the Gradient API, under the one `--url`, unless given on their own.
+const FLEET_PATH := "/fleet"
+const CONTROL_PATH := "/control"
+const EVENTS_PATH := "/events"
 const LOCAL_HOSTS := ["localhost", "127.0.0.1", "[::1]"]
 
 var file := ""
@@ -23,6 +27,7 @@ var fleet_url := ""
 var fleet_poll := 5.0
 var control_url := ""
 var control_poll := 5.0
+var events_url := ""
 var dot_ratio := DotSampler.AUTO
 var error := ""
 
@@ -44,9 +49,25 @@ static func parse(arguments: PackedStringArray) -> Cli:
 			index += 1
 	if not options.error:
 		options.error = options._validate()
+	if not options.error:
+		options._derive_feeds()
 	if not options.error and options.token_file:
 		options.error = options._read_token()
 	return options
+
+
+## One port serves everything: with `--url` alone, the fleet feed, the control server and the event
+## feed are that server's `/fleet`, `/control` and `/events` (a flag given on its own wins).
+func _derive_feeds() -> void:
+	if url.is_empty():
+		return
+	var base := url.rstrip("/")
+	if fleet_url.is_empty():
+		fleet_url = base + FLEET_PATH
+	if control_url.is_empty():
+		control_url = base + CONTROL_PATH
+	if events_url.is_empty():
+		events_url = base + EVENTS_PATH
 
 
 static func resolve_file_path(path: String) -> String:
@@ -85,6 +106,8 @@ func _assign(flag: String, value: String) -> void:
 			control_url = value
 		"--control-poll":
 			control_poll = _read_positive_number(flag, value)
+		"--events-url":
+			events_url = value
 		"--dot-ratio":
 			dot_ratio = DotSampler.parse(value)
 			if dot_ratio < 0:
@@ -117,6 +140,8 @@ func _validate() -> String:
 		return "--fleet-url needs http:// or https:// and a host, without user and fragment"
 	if control_url and not RegEx.create_from_string("^https?://[^/?#@]+(/[^?#@]*)?$").search(control_url):
 		return "--control-url needs http:// or https:// and a host, without user, query and fragment"
+	if events_url and not RegEx.create_from_string("^https?://[^/?#@]+(/[^?#@]*)?$").search(events_url):
+		return "--events-url needs http:// or https:// and a host, without user, query and fragment"
 	return ""
 
 
