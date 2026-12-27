@@ -139,7 +139,7 @@ func _ready() -> void:
 		_messages.push_front(line)
 	sensor.add_child(traffic)
 
-	_place_bottom_feeds()
+	place_feeds()
 
 	if _banner:
 		_build_banner()
@@ -185,11 +185,35 @@ func attach_list(panel: CelestialList) -> void:
 	add_child(panel)
 
 
-func _place_bottom_feeds() -> void:
-	_feed.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	_feed.position += Vector2(FEED_MARGIN + _left_inset, -FEED_MARGIN - _inset)
-	_traffic.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_traffic.position += Vector2(-FEED_MARGIN - _right_inset, -FEED_MARGIN - _inset)
+## The bottom feeds' rects, from the current state alone, every frame after the lines are filled:
+## a feed's bottom edge sits FEED_MARGIN above the band (or the window's bottom), its top edge its
+## own minimum height above that, the headline feed against the list's edge and the traffic feed
+## against the controls panel's. Nothing carries over: a height a feed grew to while its lines
+## wrapped beside an open panel is gone once they unwrap, so the lines stay on the bottom edge
+## however the panels came and went.
+func place_feeds() -> void:
+	var bottom := -FEED_MARGIN - _inset
+	_fit(_feed, Control.PRESET_BOTTOM_LEFT, bottom_offsets(_feed.get_combined_minimum_size(), bottom, FEED_MARGIN + _left_inset, false))
+	_fit(_traffic, Control.PRESET_BOTTOM_RIGHT, bottom_offsets(_traffic.get_combined_minimum_size(), bottom, -FEED_MARGIN - _right_inset, true))
+
+
+## A feed's four offsets about its bottom anchor, for its minimum size: `bottom` is its bottom edge
+## (above the anchor when negative), `side` its left edge, or its right edge when `from_right`.
+static func bottom_offsets(minimum: Vector2, bottom: float, side: float, from_right: bool) -> Dictionary:
+	return {"top": bottom - minimum.y, "bottom": bottom, "left": side - minimum.x if from_right else side, "right": side if from_right else side + minimum.x}
+
+
+static func _fit(control: Control, preset: Control.LayoutPreset, offsets: Dictionary) -> void:
+	if control.anchor_top != 1.0 or control.anchor_bottom != 1.0:
+		control.set_anchors_preset(preset)
+	if control.offset_top != offsets["top"]:
+		control.offset_top = offsets["top"]
+	if control.offset_bottom != offsets["bottom"]:
+		control.offset_bottom = offsets["bottom"]
+	if control.offset_left != offsets["left"]:
+		control.offset_left = offsets["left"]
+	if control.offset_right != offsets["right"]:
+		control.offset_right = offsets["right"]
 
 
 func _build_banner() -> void:
@@ -221,14 +245,9 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 	if _legend.text != legend:
 		_legend.text = legend
 	var bottom := _fleet.height() if _fleet and _fleet.visible else 0.0
-	var right_inset := _controls.size.x + ControlsPanel.MARGIN if _controls and _controls.visible else 0.0
-	var left_inset := _list.size.x + CelestialList.MARGIN if _list and _list.visible else 0.0
-	var inset := bottom
-	if inset != _inset or right_inset != _right_inset or left_inset != _left_inset:
-		_inset = inset
-		_right_inset = right_inset
-		_left_inset = left_inset
-		_place_bottom_feeds()
+	_inset = bottom
+	_right_inset = _controls.size.x + ControlsPanel.MARGIN if _controls and _controls.visible else 0.0
+	_left_inset = _list.size.x + CelestialList.MARGIN if _list and _list.visible else 0.0
 	if _controls:
 		_controls.set_inset(bottom)
 	if _list:
@@ -240,6 +259,7 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 	_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe, feed_width())
 	_show_quiet(world)
 	_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe)
+	place_feeds()
 	if _banner:
 		_banner.visible = world.banner > 0.0
 		_banner.modulate.a = world.banner
