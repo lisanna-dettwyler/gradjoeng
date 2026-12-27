@@ -6,7 +6,7 @@ extends Suite
 
 
 func test_every_class_has_an_effect_and_a_play_runs_its_course() -> void:
-	for cls in PebbleEvents.CLASSES:
+	for cls in OperatorEvents.CLASSES:
 		check(BodyEffects.TABLE.has(cls), "a row for %s" % cls)
 		var style: Dictionary = BodyEffects.TABLE[cls]
 		check(style["seconds"] > 0.0 and style["effect"] != "" and style["color"] is Color, cls)
@@ -34,16 +34,16 @@ func test_an_event_with_a_ref_plays_on_that_body() -> void:
 	var script: GDScript = load("res://tests/test_celestials.gd")
 	var world: World = script.world_with_bodies()
 	var moons: FleetMoons = script.moons_with_hosts()
-	var events := PebbleEvents.new()
+	var events := OperatorEvents.new()
 	var effects := BodyEffects.new()
-	var events_script: GDScript = load("res://tests/test_pebble_events.gd")
+	var events_script: GDScript = load("res://tests/test_operator_events.gd")
 	var fresh := events.ingest(events_script.answer([
 		events_script.row(1, "drained arm-0 for the night", "drain", [{"kind": "moon", "id": "arm-0"}]),
 		events_script.row(2, "evaluation e1 failed, build b1 retried", "fail", [{"kind": "evaluation", "id": "e1"}, {"kind": "build", "id": "b1"}, {"kind": "moon", "id": "arm-9"}]),
 	], 2))
 	for event in fresh:
 		for ref in event.refs:
-			var body := PebbleEvents.resolve(ref, world, moons)
+			var body := OperatorEvents.resolve(ref, world, moons)
 			if not body.is_empty():
 				effects.play(event.cls, body["kind"], body["id"], 100.0, event.seq)
 	equal(effects.on("moon", "arm-0").effect, "dim_shrink", "the drain dims the moon")

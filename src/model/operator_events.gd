@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-class_name PebbleEvents
+class_name OperatorEvents
 extends RefCounted
 ## The operator's event stream as the console keeps it: lines of a watch log served by the bridge
 ## (`GET /events`), each with its time, source tag, text, a class from a fixed set and the bodies

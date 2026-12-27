@@ -34,7 +34,7 @@ var control_state := {}
 var controls_panel: ControlsPanel
 var celestial_list: CelestialList
 var events_poll: EventsPoll
-var pebble_events := PebbleEvents.new()
+var operator_events := OperatorEvents.new()
 var effects := BodyEffects.new()
 var effects_overlay: EffectsOverlay
 ## The flat view: on by `--flat` or as remembered in the settings, toggled with `f`; its labels
@@ -232,7 +232,7 @@ func _open_events(options: Cli) -> void:
 ## backlog, only its newest few) and, after the first answer, each plays its class's effect on
 ## every body it names that the view has.
 func _on_events(answer: Dictionary) -> void:
-	var fresh := pebble_events.ingest(answer)
+	var fresh := operator_events.ingest(answer)
 	if not _events_primed:
 		_events_primed = true
 		for event in fresh.slice(maxi(fresh.size() - PRIME_LINES, 0)):
@@ -242,7 +242,7 @@ func _on_events(answer: Dictionary) -> void:
 	for event in fresh:
 		world.note(event.row(), event.cls, event.indent(), event.refs)
 		for ref in event.refs:
-			var body := PebbleEvents.resolve(ref, world, fleet_moons)
+			var body := OperatorEvents.resolve(ref, world, fleet_moons)
 			if not body.is_empty():
 				effects.play(event.cls, body["kind"], body["id"], now, event.seq)
 
