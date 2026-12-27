@@ -579,6 +579,8 @@ func _update_highlight() -> void:
 			controls_panel.show_card("evaluation", EvaluationFacts.of(world, id))
 		"build":
 			controls_panel.show_card("build", BuildFacts.of(world, id))
+		"beacon":
+			controls_panel.show_card("beacon", BeaconFacts.of(world, id))
 		_:
 			controls_panel.show_card("", {})
 	if moved:

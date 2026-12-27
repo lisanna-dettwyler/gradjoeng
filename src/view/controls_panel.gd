@@ -378,6 +378,8 @@ func _card_of(controls: Controls) -> Dictionary:
 			return EvaluationFacts.card(card_data, controls.selected_kind == "evaluation" and controls.selected_id == id)
 		"build":
 			return BuildFacts.card(card_data, controls.selected_kind == "build" and controls.selected_id == id)
+		"beacon":
+			return BeaconFacts.card(card_data)
 	return {}
 
 
