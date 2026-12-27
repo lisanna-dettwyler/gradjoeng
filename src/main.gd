@@ -410,6 +410,8 @@ func _open_url(options: Cli) -> void:
 func _open_fleet(options: Cli) -> void:
 	fleet_panel = FleetPanel.new(options.fleet_poll)
 	hud.attach_fleet(fleet_panel)
+	fleet_panel.host_selected.connect(_on_host_selected)
+	moon_overlay.band = fleet_panel
 	fleet_moons = FleetMoons.new()
 	fleet_poll = FleetPoll.new(options.fleet_url, options.fleet_poll)
 	fleet_poll.fleet_ready.connect(fleet_panel.show_fleet)
@@ -534,8 +536,8 @@ func _control_key(keycode: int) -> bool:
 	return controls_panel.key_press(key, ApiSource.now())
 
 
-## A click on a moon selects its host and follows it (and names it to the control server); a second
-## click on the same moon clears both.
+## A click on a moon (or on the host's tile in the fleet band) selects its host and follows it (and
+## names it to the control server); a second click on the same one clears both.
 func _on_host_selected(name: String) -> void:
 	var on := focus.toggle("moon", name)
 	selected_host = fleet_moons.select(name if on else "")

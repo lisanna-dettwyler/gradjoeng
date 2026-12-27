@@ -10,6 +10,9 @@ extends Control
 
 signal host_selected(name: String)
 
+## The fleet band (anything with `covers(point)`): a click on it is its own, never a moon's.
+var band: Control = null
+
 ## Controls whose rectangle shields the view (the controls panel): a click or hover there picks no moon.
 var shields: Array[Control] = []
 ## What the pointer is over since the last track: {kind: moon|beacon, id}, {} when nothing.
@@ -101,7 +104,7 @@ func tooltip_under(point: Vector2) -> Array[Dictionary]:
 func _input(event: InputEvent) -> void:
 	if not visible or not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
 		return
-	if shielded(event.position):
+	if shielded(event.position) or (band != null and band.covers(event.position)):
 		return
 	var spot := spot_under(event.position)
 	if not spot.is_empty() and spot["moon"] != null:

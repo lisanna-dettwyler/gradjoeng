@@ -7,7 +7,9 @@ extends Control
 ## Band along the bottom: one tile per fleet host, a row per architecture, colored by state,
 ## a pulsing puck per running job on its host, a glow on tiles whose load just changed, and a header
 ## with the counts, a start/finish meter with a sparkline and a heartbeat dot for the feed.
-## Hovering a puck or a tile names it.
+## Hovering a puck or a tile names it; a click on a tile selects its host.
+
+signal host_selected(name: String)
 
 const MARGIN := Vector2(14, 8)
 const HEADER := 20.0
@@ -315,11 +317,57 @@ func _draw_row(group: Dictionary, y: float, width: float, now: float) -> void:
 	var hosts: Array = group["hosts"]
 	var arch: String = group["arch"]
 	draw_string(Hud.monospace(), Vector2(MARGIN.x, y + TILE.y / 2.0 + 4.0), arch if arch else "?", HORIZONTAL_ALIGNMENT_LEFT, ROW_LABEL - 8.0, 10, DIM)
+	for tile in row_tiles(hosts, width, y):
+		_draw_tile(tile["host"], tile["rect"], now)
+
+
+## The host tiles of a fleet in a band `width` wide whose top edge is at `top`: {rect, host} in the
+## band's own (viewport) coordinates, the same rects `_draw` paints, row by row.
+static func tiles_of(fleet: Fleet, width: float, top: float) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var y := top + MARGIN.y + HEADER
+	for group in fleet.groups():
+		result.append_array(row_tiles(group["hosts"], width, y))
+		y += ROW_HEIGHT
+	return result
+
+
+## One row's tiles, a host each, left to right after the row label.
+static func row_tiles(hosts: Array, width: float, y: float) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
 	var left := MARGIN.x + ROW_LABEL
 	var tile_w := tile_width(width - left - MARGIN.x, hosts.size())
 	for index in hosts.size():
-		var host: Fleet.Host = hosts[index]
-		_draw_tile(host, Rect2(left + index * (tile_w + GAP), y, tile_w, TILE.y), now)
+		result.append({"rect": Rect2(left + index * (tile_w + GAP), y, tile_w, TILE.y), "host": hosts[index]})
+	return result
+
+
+## The host whose tile holds `point` ("" when none).
+static func host_in(tiles: Array[Dictionary], point: Vector2) -> String:
+	for tile in tiles:
+		if tile["rect"].has_point(point):
+			return tile["host"].name
+	return ""
+
+
+func host_at(point: Vector2) -> String:
+	var size := get_viewport_rect().size
+	return host_in(tiles_of(_fleet, size.x, size.y - height()), point)
+
+
+## Whether a point lies on the band.
+func covers(point: Vector2) -> bool:
+	return visible and point.y >= get_viewport_rect().size.y - height()
+
+
+## A click on a host tile selects it: the camera follows its moon and the controls take it.
+func _input(event: InputEvent) -> void:
+	if not visible or not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var name := host_at(event.position)
+	if name:
+		get_viewport().set_input_as_handled()
+		host_selected.emit(name)
 
 
 func _draw_tile(host: Fleet.Host, rect: Rect2, now: float) -> void:

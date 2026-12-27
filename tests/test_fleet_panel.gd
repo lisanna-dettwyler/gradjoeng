@@ -164,3 +164,22 @@ func test_lists_and_tooltips_are_bounded() -> void:
 	var tooltip := FleetPanel.job_tooltip(job)
 	equal(tooltip.size(), FleetPanel.LIST_ROWS + 3, "the job line, the heading, LIST_ROWS rows, the tail")
 	equal(tooltip.back()["text"], "+21 more")
+
+
+func test_the_band_lays_its_tiles_out_in_rows_and_names_the_host_under_a_point() -> void:
+	var fleet := Fleet.parse({"nodes": [{"name": "a1", "arch": "aarch64", "state": "idle"}, {"name": "x1", "arch": "x86_64", "state": "mixed"}, {"name": "x2", "arch": "x86_64", "state": "idle"}]})
+	var tiles := FleetPanel.tiles_of(fleet, 1280.0, 600.0)
+	var expected := PackedStringArray()
+	for group in fleet.groups():
+		for host in group["hosts"]:
+			expected.append(host.name)
+	equal(PackedStringArray(tiles.map(func(tile: Dictionary) -> String: return tile["host"].name)), expected, "row by row, the band's own order")
+	var first: Rect2 = tiles[0]["rect"]
+	equal(first.position, Vector2(FleetPanel.MARGIN.x + FleetPanel.ROW_LABEL, 600.0 + FleetPanel.MARGIN.y + FleetPanel.HEADER))
+	equal(first.size.y, FleetPanel.TILE.y)
+	equal(tiles[2]["rect"].position.y, tiles[1]["rect"].position.y, "the same row")
+	check(tiles[2]["rect"].position.x > tiles[1]["rect"].end.x, "tiles follow each other across the row with a gap")
+	equal(tiles[1]["rect"].position.y, first.position.y + FleetPanel.ROW_HEIGHT, "the next architecture on the next row")
+	equal(FleetPanel.host_in(tiles, first.get_center()), tiles[0]["host"].name)
+	equal(FleetPanel.host_in(tiles, tiles[2]["rect"].get_center()), tiles[2]["host"].name)
+	equal(FleetPanel.host_in(tiles, Vector2(2.0, 2.0)), "")
