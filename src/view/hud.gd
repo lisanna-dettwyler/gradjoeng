@@ -55,7 +55,8 @@ var _flash_until := 0.0
 var _inset := 0.0
 var _right_inset := 0.0
 var _left_inset := 0.0
-var _events: EventsPanel
+## Share of the window the headline feed may use before its lines wrap.
+const FEED_SHARE := 0.55
 
 
 func _init(banner: bool, dect: String) -> void:
@@ -194,13 +195,6 @@ func attach_list(panel: CelestialList) -> void:
 	add_child(panel)
 
 
-## Shows the events panel along the bottom (its ticker too); the feeds move up while it is open.
-func attach_events(panel: EventsPanel) -> void:
-	_events = panel
-	add_child(panel)
-	add_child(panel.ticker)
-
-
 func _place_bottom_feeds() -> void:
 	_feed.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	_feed.position += Vector2(18 + _left_inset, -18 - _inset)
@@ -239,9 +233,7 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 	var bottom := _fleet.height() if _fleet and _fleet.visible else 0.0
 	var right_inset := _controls.size.x + ControlsPanel.MARGIN if _controls and _controls.visible else 0.0
 	var left_inset := _list.size.x + CelestialList.MARGIN if _list and _list.visible else 0.0
-	if _events:
-		_events.set_insets(bottom, left_inset, right_inset)
-	var inset := bottom + (EventsPanel.HEIGHT + EventsPanel.MARGIN if _events and _events.visible else 0.0)
+	var inset := bottom
 	if inset != _inset or right_inset != _right_inset or left_inset != _left_inset:
 		_inset = inset
 		_right_inset = right_inset
@@ -255,7 +247,7 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 		var left := _flash_until - Time.get_unix_time_from_system()
 		_flash.modulate.a = clampf(left / FLASH_SECONDS * 2.0, 0.0, 1.0)
 		_flash.visible = left > 0.0
-	_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe)
+	_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe, feed_width())
 	_show_quiet(world)
 	_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe)
 	if _banner:
@@ -307,14 +299,27 @@ func _fill_segments(box: HBoxContainer, segments: Array[Dictionary]) -> void:
 			label.add_theme_color_override("font_color", tone)
 
 
-func _fill(labels: Array[Label], lines: Array[Bodies.Headline], now: float, fade_time: float, color_of: Callable, describe: Callable) -> void:
+## The width the headline feed has before a line wraps: its share of the window, less the panels
+## at its side.
+func feed_width() -> float:
+	var window := get_viewport().get_visible_rect().size.x if get_viewport() else 1152.0
+	return maxf(240.0, (window - _left_inset - _right_inset) * FEED_SHARE - 18.0)
+
+
+func _fill(labels: Array[Label], lines: Array[Bodies.Headline], now: float, fade_time: float, color_of: Callable, describe: Callable, width: float = 0.0) -> void:
+	var measure := Callable()
+	if width > 0.0 and not labels.is_empty():
+		var font := labels[0].get_theme_font("font")
+		var size := labels[0].get_theme_font_size("font_size")
+		measure = func(text: String) -> float: return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	for row in labels.size():
 		var label := labels[row]
 		if row >= lines.size():
 			label.text = ""
 			continue
 		var line := lines[row]
-		label.text = describe.call(line)
+		var text: String = describe.call(line)
+		label.text = TextWrap.join(TextWrap.wrap(text, width, line.indent, measure)) if width > 0.0 else text
 		var fade := maxf(1.0 - (now - line.born) / fade_time, 0.15) * (1.0 - row * 0.05)
 		label.modulate = Color(color_of.call(line.tone), fade)
 

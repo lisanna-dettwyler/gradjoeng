@@ -133,7 +133,7 @@ static func rows(clock: String, fleet: Fleet, world: World, transmission: Transm
 
 
 ## The keys the legend names.
-const KEYS_HINT := "keys: c controls · l list · e events · f fleet · m moons · space pause · esc closes · q quit"
+const KEYS_HINT := "keys: c controls · l list · f fleet · m moons · space pause · esc closes · q quit"
 
 
 ## The legend behind the box: what a dot and a moon mean, the substituters seen so far, the keys.

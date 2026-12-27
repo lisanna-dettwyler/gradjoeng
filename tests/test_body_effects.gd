@@ -52,3 +52,19 @@ func test_an_event_with_a_ref_plays_on_that_body() -> void:
 	equal(effects.on("moon", "arm-9"), null, "a host the fleet does not have plays nothing")
 	equal(effects.playing.size(), 3)
 	check(effects.line_playing(1) and effects.line_playing(2))
+
+
+func test_the_overlay_draws_only_what_it_can_place() -> void:
+	var overlay := EffectsOverlay.new()
+	var effects := BodyEffects.new()
+	effects.play("ok", "moon", "arm-0", 100.0)
+	effects.play("fail", "evaluation", "gone", 100.0)
+	var locate := func(kind: String, id: String) -> Dictionary:
+		return {"center": Vector2(10, 20), "radius": 3.0} if kind == "moon" and id == "arm-0" else {}
+	overlay.show_effects(effects, locate, 101.0)
+	equal(overlay.shapes.size(), 1, "a body that is not on screen draws nothing")
+	equal([overlay.shapes[0]["effect"], overlay.shapes[0]["center"], overlay.shapes[0]["radius"]], ["pulse", Vector2(10, 20), 6.0])
+	near(overlay.shapes[0]["progress"], 0.4)
+	equal(EventsPoll.url_for("http://127.0.0.1:3301/events", 12, 8.0), "http://127.0.0.1:3301/events?since=12&wait=8")
+	equal(EventsPoll.url_for("http://h/events?x=1", 0, 8.0), "http://h/events?x=1&since=0&wait=8")
+	overlay.free()

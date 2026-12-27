@@ -1164,3 +1164,23 @@ func test_a_building_evaluation_shows_an_indicator_instead_of_the_word() -> void
 	equal(angles.size(), 3)
 	near(angles[1] - angles[0], TAU / 3.0, 1e-5, "spread evenly")
 	near(WorldView.spark_angles(1.0, 3, 2.6)[0], 2.6, 1e-5, "and spinning")
+
+
+func test_operator_lines_join_the_headlines_newest_first_in_their_class_tone() -> void:
+	var world := World.new()
+	world.apply(Effects.Headline.new("build      %s {0}" % "completed".rpad(10), "good", "b1", "b1-short"))
+	world.update(0.5)
+	world.note("12-27 1:05AM  [watch]     node-1 drained", "drain", 26, [{"kind": "moon", "id": "node-1"}])
+	world.note("12-27 1:06AM  [watch]     build 7 failed", "fail", 26)
+	equal(world.headlines.size(), 3)
+	equal([world.headlines[0].text, world.headlines[0].tone, world.headlines[0].indent, world.headlines[0].refs], ["12-27 1:06AM  [watch]     build 7 failed", "fail", 26, []], "the newest comes first, like the server's own lines")
+	equal(world.headlines[1].refs, [{"kind": "moon", "id": "node-1"}], "the bodies the line names ride along")
+	equal(world.headlines[2].indent, 22, "a server headline hangs under its name column")
+	equal(world.describe(world.headlines[1]), "12-27 1:05AM  [watch]     node-1 drained", "an operator line is shown as it is")
+	equal(Palette.tone("fail"), BodyEffects.TABLE["fail"]["color"], "an event class has the effect table's colour")
+	equal(Palette.tone("good"), Palette.TONES["good"])
+	equal(Palette.tone("nonsense"), Palette.TONES["info"])
+	for index in World.MAX_HEADLINES + 2:
+		world.note("line %d" % index, "info")
+	equal(world.headlines.size(), World.MAX_HEADLINES, "the feed keeps its cap")
+	equal(world.headlines[0].text, "line %d" % (World.MAX_HEADLINES + 1))

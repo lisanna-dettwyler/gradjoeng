@@ -137,8 +137,9 @@ func apply(effect: Variant) -> void:
 	elif effect is Effects.CachesListed:
 		_list_caches(effect.caches)
 	elif effect is Effects.Headline:
-		headlines.push_front(Bodies.Headline.new(effect.text, effect.tone, time, effect.subject, effect.fallback))
-		headlines.resize(mini(headlines.size(), MAX_HEADLINES))
+		var line := Bodies.Headline.new(effect.text, effect.tone, time, effect.subject, effect.fallback)
+		line.indent = maxi(effect.text.find("{0}"), 0)
+		_headline(line)
 
 
 func update(dt: float) -> void:
@@ -162,6 +163,20 @@ func update(dt: float) -> void:
 		if effect.update(dt):
 			alive.append(effect)
 	fx = alive + fx
+
+
+## A line of the operator's event stream joins the headlines as it comes (newest first, like the
+## server's own), in its class's tone, with the bodies it names.
+func note(text: String, tone: String, indent: int = 0, refs: Array[Dictionary] = []) -> void:
+	var line := Bodies.Headline.new(text, tone, time)
+	line.indent = indent
+	line.refs = refs
+	_headline(line)
+
+
+func _headline(line: Bodies.Headline) -> void:
+	headlines.push_front(line)
+	headlines.resize(mini(headlines.size(), MAX_HEADLINES))
 
 
 func describe(line: Bodies.Headline) -> String:

@@ -35,9 +35,10 @@ var events_poll: EventsPoll
 var pebble_events := PebbleEvents.new()
 var effects := BodyEffects.new()
 var effects_overlay: EffectsOverlay
-var events_panel: EventsPanel
-## The first answer of the event stream fills the panel; only later lines play effects.
+## The first answer of the event stream (the backlog) only seeds the headlines with its newest
+## PRIME_LINES; the lines after it play their effects.
 var _events_primed := false
+const PRIME_LINES := 3
 var focus := Focus.new()
 ## The open panels in the order they opened: Esc closes the last.
 var panels := PanelStack.new()
@@ -91,11 +92,6 @@ func _ready() -> void:
 	moon_overlay.shields.append(celestial_list)
 	effects_overlay = EffectsOverlay.new()
 	hud.attach_overlay(effects_overlay)
-	events_panel = EventsPanel.new()
-	events_panel.visible = false
-	events_panel.toggled.connect(_on_events_toggled)
-	hud.attach_events(events_panel)
-	moon_overlay.shields.append(events_panel)
 	if options.events_url:
 		_open_events(options)
 	if options.fleet_url:
@@ -126,8 +122,6 @@ func _process(delta: float) -> void:
 	_update_highlight()
 	effects.tick(ApiSource.now())
 	effects_overlay.show_effects(effects, _locate, ApiSource.now())
-	if events_panel.visible or events_panel.ticker.visible or not pebble_events.events.is_empty():
-		events_panel.refresh(pebble_events, effects, events_poll.failing_for() if events_poll else 0.0, events_poll != null)
 	if controls_panel.visible:
 		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
 	if celestial_list.visible:
@@ -148,7 +142,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_escape()
 		get_viewport().set_input_as_handled()
 		return
-	if _list_key(event.keycode) or _events_key(event.keycode) or _control_key(event.keycode):
+	if _list_key(event.keycode) or _control_key(event.keycode):
 		get_viewport().set_input_as_handled()
 		return
 	match event.keycode:
@@ -185,8 +179,6 @@ func _escape() -> void:
 			celestial_list.close()
 		"controls":
 			controls_panel.toggle()
-		"events":
-			events_panel.toggle()
 		"fleet":
 			_show_fleet_panel(false)
 
@@ -197,30 +189,9 @@ func _panel_showing(name: String) -> bool:
 			return celestial_list.visible
 		"controls":
 			return controls_panel.visible
-		"events":
-			return events_panel.visible
 		"fleet":
 			return fleet_panel != null and fleet_panel.visible
 	return false
-
-
-func _on_events_toggled(open: bool) -> void:
-	if open:
-		panels.opened("events")
-	else:
-		panels.closed("events")
-	hud.flash("e: pebble events %s" % ("open (↑/↓ scroll, end: live, esc closes)" if open else "closed"))
-
-
-## The events panel's keys: `e` shows or hides it; while it shows (and the list does not), the
-## scroll keys go to it. True when the key was taken.
-func _events_key(keycode: int) -> bool:
-	if keycode == KEY_E:
-		events_panel.toggle()
-		return true
-	if not events_panel.visible or celestial_list.visible:
-		return false
-	return events_panel.key(keycode, pebble_events.events.size())
 
 
 func _open_events(options: Cli) -> void:
@@ -229,15 +200,19 @@ func _open_events(options: Cli) -> void:
 	add_child(events_poll)
 
 
-## An answer of the event stream: the new lines join the panel and, after the first answer (the
-## backlog), each plays its class's effect on every body it names that the view has.
+## An answer of the event stream: the new lines join the headline feed (the first answer, the
+## backlog, only its newest few) and, after the first answer, each plays its class's effect on
+## every body it names that the view has.
 func _on_events(answer: Dictionary) -> void:
 	var fresh := pebble_events.ingest(answer)
 	if not _events_primed:
 		_events_primed = true
+		for event in fresh.slice(maxi(fresh.size() - PRIME_LINES, 0)):
+			world.note(event.row(), event.cls, event.indent(), event.refs)
 		return
 	var now := ApiSource.now()
 	for event in fresh:
+		world.note(event.row(), event.cls, event.indent(), event.refs)
 		for ref in event.refs:
 			var body := PebbleEvents.resolve(ref, world, fleet_moons)
 			if not body.is_empty():

@@ -218,6 +218,11 @@ class Headline:
 	var born: float
 	var subject: String
 	var fallback: String
+	## The column the text starts at (the kind/state or timestamp/tag columns before it): the
+	## feed hangs wrapped lines under it.
+	var indent := 0
+	## The bodies the line names, {kind, id} each, for a line from the operator's event stream.
+	var refs: Array[Dictionary] = []
 
 	func _init(p_text: String, p_tone: String, p_born: float, p_subject: String = "", p_fallback: String = "") -> void:
 		text = p_text

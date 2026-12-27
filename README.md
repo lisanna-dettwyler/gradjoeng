@@ -47,7 +47,7 @@ nix run .#gradjoeng -- --file events/1.log
 | `--fleet-url URL` | off | JSON feed of a Slurm fleet, shown as a band under the Gradient view; see [Slurm fleet view](#slurm-fleet-view) |
 | `--fleet-poll SECONDS` | `5` | Interval for the fleet feed |
 | `--control-url URL` | off | A control server for the fleet, whose mode and ARMED state the header shows; see [Control server](#control-server) |
-| `--events-url URL` | off | The operator's event stream, shown as a panel along the bottom and played as effects on the bodies it names; see [Event stream](#event-stream) |
+| `--events-url URL` | off | The operator's event stream, merged into the headline feed and played as effects on the bodies it names; see [Event stream](#event-stream) |
 | `--control-poll SECONDS` | `5` | Interval for the control server's state |
 | `--dot-ratio N\|auto` | `auto` | Builds per dot in an evaluation, so huge evaluations don't flood the screen; `auto` shows every build up to 1,000 builds, 1 dot per 100 up to 50,000 and 1 per 1,000 beyond; see [Dots per build](#dots-per-build) |
 
@@ -135,7 +135,7 @@ When no headline has arrived yet, or the newest one is a minute old, the bottom 
 
 ## Event stream
 
-With `--events-url` (or `--url` through a bridge that serves it), Gradjöng follows the operator's event stream: a feed of `{seq, ts, tag, text, class, refs}` lines, polled with `?since=<last seq>&wait=<seconds>` (the server may hold the poll until a newer line exists). `class` is one of `drain`, `resume`, `scale-in`, `scale-out`, `retry`, `reload`, `fail`, `ok`, `info`; `refs` names the bodies the line is about (`{kind, id}`: a `moon` by name, an `evaluation`, `build`, `worker` or `cache` by id or the start of one, a `beacon` by its name, the `sun`, or `any` for an id of unknown kind). `e` opens the panel along the bottom: the newest line last, each in its class's colour; while the panel is closed a ticker at the bottom carries the latest line. Every line that names a body the view has plays that class's effect on the body (`BodyEffects.TABLE`, one row per class): a drain dims and shrinks it, a resume or scale-out blooms with a ring, a scale-in fades with ripples, a retry sends a flare around it, a failure flashes red and shakes, an ok pulses green, a reload is a comet pass, anything else a soft ping. The body keeps its hover and selection under the effect, and the panel lights the line while its effect plays. The first answer only fills the panel; lines after it play.
+With `--events-url` (or `--url` through a bridge that serves it), Gradjöng follows the operator's event stream: a feed of `{seq, ts, tag, text, class, refs}` lines, polled with `?since=<last seq>&wait=<seconds>` (the server may hold the poll until a newer line exists). `class` is one of `drain`, `resume`, `scale-in`, `scale-out`, `retry`, `reload`, `fail`, `ok`, `info`; `refs` names the bodies the line is about (`{kind, id}`: a `moon` by name, an `evaluation`, `build`, `worker` or `cache` by id or the start of one, a `beacon` by its name, the `sun`, or `any` for an id of unknown kind). Each line joins the headline feed at the bottom left as it comes, in its class's colour, with its timestamp and tag in fixed columns before the text, among the server's own headlines (newest at the bottom). Long lines wrap at word boundaries, never inside a word, and the wrapped part hangs under the text column so the columns stay aligned; the server's headlines wrap the same way under their name column. Every line that names a body the view has plays that class's effect on the body (`BodyEffects.TABLE`, one row per class): a drain dims and shrinks it, a resume or scale-out blooms with a ring, a scale-in fades with ripples, a retry sends a flare around it, a failure flashes red and shakes, an ok pulses green, a reload is a comet pass, anything else a soft ping. The body keeps its hover and selection under the effect. The first answer (the backlog) only seeds the feed with its newest lines; lines after it play.
 
 | Key | Action |
 |---|---|
@@ -145,7 +145,6 @@ With `--events-url` (or `--url` through a bridge that serves it), Gradjöng foll
 | `m` | Show or hide the fleet moons (with `--fleet-url`) |
 | `c` | Show or hide the controls panel (with `--control-url`) |
 | `l` | Show or hide the celestial list: every selectable body with a filter box; `↑`/`↓` (`j`/`k` outside the box) move, `Enter` locks the camera on the row, `Tab` leaves the box, `Esc` closes |
-| `e` | Show or hide the event stream panel (with `--events-url`): `↑`/`↓` and the page keys scroll back, `End` returns to the live tail, `Esc` closes |
 | `a` | Toggle ARMED (controls panel open) |
 | `d` `u` `i` `x` `k` `h` … | The controls' own keys (controls panel open): arm on the first press, fire on the second within the window |
 | `F11` | Fullscreen |

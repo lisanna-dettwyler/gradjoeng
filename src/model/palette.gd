@@ -67,8 +67,13 @@ static func message(kind: String) -> Color:
 	return Color("dcdcff")
 
 
+## A headline tone: the server's good/bad/info, or an event class's colour (the effects table's).
 static func tone(name: String) -> Color:
-	return TONES.get(name, TONES["info"])
+	if TONES.has(name):
+		return TONES[name]
+	if BodyEffects.TABLE.has(name):
+		return BodyEffects.TABLE[name]["color"]
+	return TONES["info"]
 
 
 static func fleet(state: String) -> Color:
