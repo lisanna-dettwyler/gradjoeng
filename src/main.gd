@@ -29,6 +29,7 @@ var selected_host := ""
 var control_poll: ControlPoll
 var controls := Controls.new()
 var control_state := {}
+var controls_panel: ControlsPanel
 var focus := Focus.new()
 var _press_at := Vector2.INF
 ## Pixels a press may travel and still count as a click rather than a drag.
@@ -79,6 +80,8 @@ func _process(delta: float) -> void:
 	_watch_link()
 	if control_poll:
 		control_state = controls.header(ApiSource.now())
+		if controls_panel.visible:
+			controls_panel.refresh(ApiSource.now(), control_poll.failing_for())
 	hud.draw(world, transmission, rig, fleet if fleet_poll else null, control_state)
 
 
@@ -90,6 +93,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_click(event.position)
 		return
 	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if controls_panel and _control_key(event.keycode):
+		get_viewport().set_input_as_handled()
 		return
 	match event.keycode:
 		KEY_SPACE:
@@ -174,11 +180,41 @@ func _on_fleet(snapshot: Fleet) -> void:
 func _open_control(options: Cli) -> void:
 	control_poll = ControlPoll.new(options.control_url, options.control_poll)
 	control_poll.state_ready.connect(_on_controls)
+	control_poll.answered.connect(_on_control_answer)
 	add_child(control_poll)
+	controls_panel = ControlsPanel.new()
+	controls_panel.visible = false
+	controls_panel.requested.connect(_on_control_request)
+	hud.attach_controls(controls_panel)
+	moon_overlay.shields.append(controls_panel)
 
 
 func _on_controls(snapshot: Controls) -> void:
 	controls = snapshot
+	controls_panel.desk.update(snapshot)
+
+
+func _on_control_request(path: String, body: Dictionary) -> void:
+	control_poll.post(path, body)
+
+
+func _on_control_answer(path: String, ok: bool, answer: Dictionary) -> void:
+	controls_panel.desk.answer(path, ok, answer, ApiSource.now())
+
+
+## The controls panel's keys: `c` shows or hides it; while it shows, Esc cancels a pending arm and
+## the desk's keys (`a`, the controls' own) go to it. True when the key was taken.
+func _control_key(keycode: int) -> bool:
+	var key := Controls.key_name(keycode)
+	if key == Controls.KEY_PANEL:
+		controls_panel.visible = not controls_panel.visible
+		return true
+	if not controls_panel.visible:
+		return false
+	if keycode == KEY_ESCAPE and controls_panel.desk.pending:
+		controls_panel.desk.cancel(ApiSource.now())
+		return true
+	return controls_panel.key_press(key, ApiSource.now())
 
 
 ## A click on a moon selects its host and follows it (and names it to the control server); a second
@@ -186,8 +222,8 @@ func _on_controls(snapshot: Controls) -> void:
 func _on_host_selected(name: String) -> void:
 	var on := focus.toggle("moon", name)
 	selected_host = fleet_moons.select(name if on else "")
-	if on and control_poll:
-		control_poll.post("/control/select", {"node": name})
+	if on and controls_panel:
+		controls_panel.send(controls_panel.desk.select_node(name))
 
 
 func _release_focus() -> void:

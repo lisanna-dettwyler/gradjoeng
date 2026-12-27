@@ -1,0 +1,329 @@
+# SPDX-FileCopyrightText: 2026 Wavelens GmbH <info@wavelens.io>
+#
+# SPDX-License-Identifier: MIT
+
+class_name ControlsPanel
+extends PanelContainer
+## The controls panel at the right edge: the mode and ARMED badges, the selection, each control
+## group's live lines and a plain button per control (its dashboard key first), the jobs on the
+## selected node, the confirm box while an arm is pending (the server's confirm text, the exact
+## command the fire runs, the countdown, a reason line when the control takes one, FIRE and CANCEL),
+## the notice and the newest results. Plain and operator-grade: no motion in the action path. The
+## desk decides; this only draws it and emits the requests.
+
+signal requested(path: String, body: Dictionary)
+
+const WIDTH := 332.0
+const MARGIN := 10.0
+const TITLE := "CONTROLS"
+const JOB_ROWS := 6
+const TEXT := Color("e6e6f5")
+const DIM := Color(1, 1, 1, 0.55)
+const FILL := Color(0.02, 0.02, 0.06, 0.78)
+const EDGE := Color(0.78, 0.74, 1.0, 0.35)
+const CONFIRM_FILL := Color(0.16, 0.05, 0.05, 0.9)
+const TONES := {"dry": Color("ffd27f"), "real": Color("ff5d5d"), "armed": Color("ff5d5d"), "dim": Color(1, 1, 1, 0.45), "warn": Color("ffd27f"), "error": Color("ff5d5d")}
+const FOOTER := "c closes · a toggles ARMED · a key arms its control, the same key again fires it · esc cancels"
+
+var desk := ControlDesk.new()
+var _title_row := HBoxContainer.new()
+var _badges: Array[Label] = []
+var _cluster := Label.new()
+var _selection := Label.new()
+var _groups := VBoxContainer.new()
+var _group_titles: Array[Label] = []
+var _group_lines: Array[Label] = []
+var action_buttons := {}
+var _action_ids: Array[String] = []
+var _jobs_title := Label.new()
+var _jobs := VBoxContainer.new()
+var job_buttons: Array[Button] = []
+var confirm_box := PanelContainer.new()
+var confirm_label := Label.new()
+var runs_label := Label.new()
+var countdown_label := Label.new()
+var reason_edit := LineEdit.new()
+var fire_button: Button
+var cancel_button: Button
+var notice_label := Label.new()
+var _results: Array[Label] = []
+var status_label := Label.new()
+
+
+func _init() -> void:
+	name = "ControlsPanel"
+	add_theme_stylebox_override("panel", _box(FILL, EDGE))
+	set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+	offset_left = -WIDTH - MARGIN
+	offset_right = -MARGIN
+	offset_top = MARGIN
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(scroll)
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation", 6)
+	scroll.add_child(column)
+	_title_row.add_child(_label(TITLE, 12, DetectionOverlay.ACCENT, true))
+	for _i in 4:
+		var badge := _label("", 11, TEXT, true)
+		badge.visible = false
+		_badges.append(badge)
+		_title_row.add_child(badge)
+	column.add_child(_title_row)
+	_style(_cluster, 10, DIM)
+	_style(_selection, 11, TEXT)
+	column.add_child(_cluster)
+	column.add_child(_selection)
+	_groups.add_theme_constant_override("separation", 4)
+	column.add_child(_groups)
+	_style(_jobs_title, 10, DIM)
+	column.add_child(_jobs_title)
+	_jobs.add_theme_constant_override("separation", 2)
+	column.add_child(_jobs)
+	_build_confirm_box()
+	column.add_child(confirm_box)
+	_style(notice_label, 11, TEXT)
+	notice_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(notice_label)
+	column.add_child(_label("results", 10, DIM))
+	for _i in Controls.RESULTS:
+		var line := _label("", 10, TEXT)
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		line.visible = false
+		_results.append(line)
+		column.add_child(line)
+	_style(status_label, 10, TONES["error"])
+	column.add_child(status_label)
+	var footer := _label(FOOTER, 9, DIM)
+	footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(footer)
+
+
+## The fleet band's height: the panel stops above it.
+func set_inset(bottom: float) -> void:
+	offset_bottom = -bottom - MARGIN
+
+
+## A key while the panel shows: consumed when the desk handles it (its request goes out).
+func key_press(key: String, now: float) -> bool:
+	if not desk.handles(key):
+		return false
+	send(desk.press(key, now))
+	return true
+
+
+func send(request: Dictionary) -> void:
+	if not request.is_empty():
+		requested.emit(request["path"], request["body"])
+
+
+## Once a frame while visible: everything on the panel follows the desk.
+func refresh(now: float, failing_for: float = 0.0) -> void:
+	desk.tick(now)
+	var controls := desk.controls
+	_show_badges(desk.badges(now))
+	_cluster.text = controls.cluster if controls.cluster else "waiting for the control server"
+	_selection.text = controls.selection_text()
+	_show_groups(controls, now)
+	_show_jobs(controls)
+	_show_confirm(now)
+	var notice := desk.notice_text(now)
+	notice_label.text = notice
+	notice_label.visible = notice != ""
+	notice_label.add_theme_color_override("font_color", TONES["error"] if desk.notice_error else TEXT)
+	for index in _results.size():
+		var shown := index < controls.results.size()
+		_results[index].visible = shown
+		if shown:
+			_results[index].text = "%s  %s" % [controls.results[index]["at"], controls.results[index]["text"]]
+	var status := desk.status_text(failing_for)
+	status_label.text = status
+	status_label.visible = status != ""
+
+
+func badge_texts() -> PackedStringArray:
+	var texts := PackedStringArray()
+	for badge in _badges:
+		if badge.visible:
+			texts.append(badge.text)
+	return texts
+
+
+func button_captions() -> PackedStringArray:
+	var captions := PackedStringArray()
+	for id in _action_ids:
+		captions.append(action_buttons[id].text)
+	return captions
+
+
+func _show_badges(badges: Array[Dictionary]) -> void:
+	for index in _badges.size():
+		var shown := index < badges.size()
+		_badges[index].visible = shown
+		if shown:
+			_badges[index].text = badges[index]["text"]
+			_badges[index].add_theme_color_override("font_color", TONES.get(badges[index]["tone"], TEXT))
+
+
+## The groups' titles, live lines and buttons: rebuilt when the set of controls changes, updated otherwise.
+func _show_groups(controls: Controls, now: float) -> void:
+	var ids: Array[String] = []
+	for action in controls.actions():
+		ids.append(action.id)
+	if ids != _action_ids or controls.groups.size() != _group_titles.size():
+		_rebuild_groups(controls)
+	for index in controls.groups.size():
+		var group := controls.groups[index]
+		_group_titles[index].text = group.title
+		_group_lines[index].text = "\n".join(group.lines)
+		_group_lines[index].visible = not group.lines.is_empty()
+	var open := desk.open_pending(now)
+	for action in controls.actions():
+		var button: Button = action_buttons[action.id]
+		var armed := open != null and open.id == action.id
+		button.text = "%s  FIRE %s (%.0f s)" % [action.key, action.label, ceilf(open.left(now))] if armed else action.caption()
+		button.disabled = not action.enabled and not armed
+		button.tooltip_text = action.hint if not action.enabled else ("runs on the second press" if action.two_press else "")
+		button.add_theme_stylebox_override("normal", _box(Color(TONES["armed"], 0.35) if armed else Color(1, 1, 1, 0.06), Color(TONES["armed"], 0.9) if armed else Color(1, 1, 1, 0.18)))
+
+
+func _rebuild_groups(controls: Controls) -> void:
+	for child in _groups.get_children():
+		_groups.remove_child(child)
+		child.free()
+	_group_titles.clear()
+	_group_lines.clear()
+	action_buttons.clear()
+	_action_ids.clear()
+	for group in controls.groups:
+		var title := _label(group.title, 10, DetectionOverlay.ACCENT, true)
+		_group_titles.append(title)
+		_groups.add_child(title)
+		var lines := _label("", 10, DIM)
+		lines.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_group_lines.append(lines)
+		_groups.add_child(lines)
+		for action in group.actions:
+			var button := _button(action.caption(), 11)
+			button.pressed.connect(func() -> void: send(desk.activate(action.id, ApiSource.now())))
+			action_buttons[action.id] = button
+			_action_ids.append(action.id)
+			_groups.add_child(button)
+
+
+## The jobs on the selected node, a flat button each: a click selects the job.
+func _show_jobs(controls: Controls) -> void:
+	var jobs: Array[Dictionary] = []
+	if controls.selected_node:
+		jobs = controls.jobs_on(controls.selected_node)
+	_jobs_title.text = "jobs on %s" % controls.selected_node if controls.selected_node else "jobs: select a node"
+	_jobs_title.visible = controls.known()
+	while job_buttons.size() < mini(jobs.size(), JOB_ROWS):
+		var button := _button("", 10)
+		button.flat = true
+		var index := job_buttons.size()
+		button.pressed.connect(func() -> void: send(desk.select_job(button.get_meta("job", ""))))
+		job_buttons.append(button)
+		_jobs.add_child(button)
+		if index >= JOB_ROWS:
+			break
+	for index in job_buttons.size():
+		var shown := index < jobs.size()
+		job_buttons[index].visible = shown
+		if shown:
+			var job: Dictionary = jobs[index]
+			var marker := "▸ " if job["id"] == controls.selected_job else "  "
+			job_buttons[index].text = "%s%s %s %s %s" % [marker, job["id"], job["state"], job["elapsed"], job["name"]]
+			job_buttons[index].set_meta("job", job["id"])
+
+
+func _build_confirm_box() -> void:
+	confirm_box.add_theme_stylebox_override("panel", _box(CONFIRM_FILL, TONES["armed"]))
+	confirm_box.visible = false
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 4)
+	confirm_box.add_child(column)
+	column.add_child(_label("CONFIRM", 11, TONES["armed"], true))
+	_style(confirm_label, 11, TEXT)
+	confirm_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(confirm_label)
+	_style(runs_label, 10, TONES["dry"])
+	runs_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(runs_label)
+	_style(countdown_label, 11, TEXT, true)
+	column.add_child(countdown_label)
+	reason_edit.placeholder_text = "reason (optional, goes in the drain)"
+	reason_edit.add_theme_font_override("font", Hud.monospace())
+	reason_edit.add_theme_font_size_override("font_size", 11)
+	reason_edit.text_changed.connect(func(text: String) -> void: desk.reason = text)
+	reason_edit.text_submitted.connect(func(_text: String) -> void: send(desk.fire(ApiSource.now())))
+	column.add_child(reason_edit)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	fire_button = _button("FIRE", 12)
+	fire_button.add_theme_stylebox_override("normal", _box(Color(TONES["armed"], 0.5), TONES["armed"]))
+	fire_button.pressed.connect(func() -> void: send(desk.fire(ApiSource.now())))
+	cancel_button = _button("CANCEL (esc)", 12)
+	cancel_button.pressed.connect(func() -> void: desk.cancel(ApiSource.now()))
+	row.add_child(fire_button)
+	row.add_child(cancel_button)
+	column.add_child(row)
+
+
+func _show_confirm(now: float) -> void:
+	var open := desk.open_pending(now)
+	confirm_box.visible = open != null
+	if open == null:
+		if reason_edit.text != "":
+			reason_edit.text = ""
+		return
+	confirm_label.text = open.confirm
+	runs_label.text = "runs: %s" % open.runs if open.runs else "runs: (the server named no command)"
+	countdown_label.text = ControlDesk.countdown_text(open, now)
+	reason_edit.visible = open.reason
+	fire_button.disabled = desk.awaiting != ""
+	fire_button.text = "FIRE (%s)" % open.mode.to_upper() if open.mode else "FIRE"
+
+
+static func _box(fill: Color, edge: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = edge
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(3)
+	style.content_margin_left = 10
+	style.content_margin_right = 10
+	style.content_margin_top = 6
+	style.content_margin_bottom = 6
+	return style
+
+
+static func _label(text: String, size: int, color: Color, bold: bool = false) -> Label:
+	var label := Label.new()
+	label.text = text
+	_style(label, size, color, bold)
+	return label
+
+
+static func _style(label: Label, size: int, color: Color, bold: bool = false) -> void:
+	label.add_theme_font_override("font", Hud.monospace(bold))
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", color)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+static func _button(text: String, size: int) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.add_theme_font_override("font", Hud.monospace())
+	button.add_theme_font_size_override("font_size", size)
+	button.add_theme_color_override("font_color", TEXT)
+	button.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.3))
+	button.add_theme_stylebox_override("normal", _box(Color(1, 1, 1, 0.06), Color(1, 1, 1, 0.18)))
+	button.add_theme_stylebox_override("hover", _box(Color(1, 1, 1, 0.14), Color(1, 1, 1, 0.4)))
+	button.add_theme_stylebox_override("pressed", _box(Color(1, 1, 1, 0.22), Color(1, 1, 1, 0.6)))
+	button.add_theme_stylebox_override("disabled", _box(Color(1, 1, 1, 0.02), Color(1, 1, 1, 0.08)))
+	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	return button

@@ -46,7 +46,9 @@ var _sensor := CanvasLayer.new()
 var _feed := VBoxContainer.new()
 var _traffic := VBoxContainer.new()
 var _fleet: FleetPanel
+var _controls: ControlsPanel
 var _inset := 0.0
+var _right_inset := 0.0
 
 
 func _init(banner: bool, dect: String) -> void:
@@ -155,11 +157,17 @@ func attach_fleet(panel: FleetPanel) -> void:
 	_sensor.move_child(panel, 1)
 
 
+## Shows the controls panel at the right edge, above everything; the traffic feed moves left of it.
+func attach_controls(panel: ControlsPanel) -> void:
+	_controls = panel
+	_sensor.add_child(panel)
+
+
 func _place_bottom_feeds() -> void:
 	_feed.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	_feed.position += Vector2(18, -18 - _inset)
 	_traffic.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_traffic.position += Vector2(-18, -18 - _inset)
+	_traffic.position += Vector2(-18 - _right_inset, -18 - _inset)
 
 
 func _build_banner() -> void:
@@ -191,9 +199,13 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 	if _legend.text != legend:
 		_legend.text = legend
 	var inset := _fleet.height() if _fleet and _fleet.visible else 0.0
-	if inset != _inset:
+	var right_inset := _controls.size.x + ControlsPanel.MARGIN if _controls and _controls.visible else 0.0
+	if inset != _inset or right_inset != _right_inset:
 		_inset = inset
+		_right_inset = right_inset
 		_place_bottom_feeds()
+	if _controls:
+		_controls.set_inset(inset)
 	_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe)
 	_show_quiet(world)
 	_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe)

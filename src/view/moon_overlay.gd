@@ -10,6 +10,9 @@ extends Control
 
 signal host_selected(name: String)
 
+## Controls whose rectangle shields the view (the controls panel): a click or hover there picks no moon.
+var shields: Array[Control] = []
+
 const HIT := 7.0
 const TOOLTIP := Color(0.05, 0.05, 0.1, 0.92)
 const TEXT := Color("e6e6f5")
@@ -78,7 +81,7 @@ static func nearest_spot(spots: Array[Dictionary], point: Vector2) -> Dictionary
 
 
 func tooltip_under(point: Vector2) -> Array[Dictionary]:
-	var spot := spot_under(point)
+	var spot := spot_under(point) if not shielded(point) else {}
 	if spot.is_empty():
 		return []
 	if spot["job"] != null:
@@ -92,10 +95,19 @@ func tooltip_under(point: Vector2) -> Array[Dictionary]:
 func _input(event: InputEvent) -> void:
 	if not visible or not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
 		return
+	if shielded(event.position):
+		return
 	var spot := spot_under(event.position)
 	if not spot.is_empty() and spot["moon"] != null:
 		get_viewport().set_input_as_handled()
 		host_selected.emit(spot["moon"].name)
+
+
+func shielded(point: Vector2) -> bool:
+	for shield in shields:
+		if shield.visible and shield.get_global_rect().has_point(point):
+			return true
+	return false
 
 
 func _draw() -> void:

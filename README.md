@@ -99,6 +99,8 @@ The feed is a plain `GET` that answers a JSON snapshot, without authentication, 
 
 With `--control-url`, Gradjöng polls a control server, a separate local service that holds the operator actions for the fleet (drain or resume a host, delete its pod, cancel a job, hold the cluster) behind an ARMED toggle and a dry-run mode. The header's `mode` row shows what it reports: `DRY-RUN` or `REAL`, `ARMED Ns` while the toggle is on, `HOLD` while the cluster is held. A click on a fleet moon names that host to the server as the selected node (`POST /control/select {"node": ...}`). The server is reached over plain HTTP without authentication, so keep it on localhost or behind a tunnel.
 
+`c` opens the controls panel at the right edge: the mode and ARMED badges (`SAFE` while the toggle is off), the selection, every control group's live lines and a plain button per control with its key first, the jobs on the selected node (a click selects the job), the newest results and the server's trouble. Nothing runs on one press. A control's key (or its button) arms it: the server answers with its own confirm text and the exact command the second press runs, and the panel shows both in a confirm box with a countdown. The same key again, the FIRE button, or Enter in the reason line fires it within the window; `Esc`, CANCEL or another control's key drops it. `a` toggles ARMED; a control that changes something stays disabled (with the reason as its tooltip) while ARMED is off or nothing fitting is selected. The server's refusals and the fire's acknowledgement appear as a notice line; results arrive with the next poll.
+
 `GET /control/state` answers JSON like:
 
 ```json
@@ -132,8 +134,11 @@ When no headline has arrived yet, or the newest one is a minute old, the bottom 
 | `+` / `-` | Replay speed |
 | `f` | Show or hide the Slurm fleet band (with `--fleet-url`) |
 | `m` | Show or hide the fleet moons (with `--fleet-url`) |
+| `c` | Show or hide the controls panel (with `--control-url`) |
+| `a` | Toggle ARMED (controls panel open) |
+| `d` `u` `i` `x` `k` `h` … | The controls' own keys (controls panel open): arm on the first press, fire on the second within the window |
 | `F11` | Fullscreen |
-| `Esc` | Release the followed body, or quit from the overview |
+| `Esc` | Cancel a pending arm (controls panel open); release the followed body; or quit from the overview |
 | Drag / wheel | Orbit the camera around the body it is locked on / zoom toward it; the camera is always centred on a body (the server when none is followed) and never pans into empty space |
 | Click | Follow the body under the pointer (the server, a worker, a cache, an evaluation, a build, a fleet moon); the same body again, or `Esc`, returns to the server. A followed body that leaves hands the camera to its parent (a build's evaluation) or the server, with a short glide |
 | `q` | Quit |
