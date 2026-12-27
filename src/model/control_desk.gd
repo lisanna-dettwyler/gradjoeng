@@ -56,8 +56,8 @@ func open_pending(now: float) -> Controls.Pending:
 	return pending if pending and pending.open(now) else null
 
 
-func set_highlight(kind: String, id: String, name: String = "", lines: PackedStringArray = PackedStringArray(), role: String = "") -> void:
-	highlight = {"kind": kind, "id": id, "name": name if name else id, "lines": lines, "role": role}
+func set_highlight(kind: String, id: String, name: String = "", lines: PackedStringArray = PackedStringArray(), role: String = "", label: String = "") -> void:
+	highlight = {"kind": kind, "id": id, "name": name if name else id, "lines": lines, "role": role, "label": label if label else Celestials.label_of(kind)}
 
 
 ## What the console highlights: the body under the pointer, else the list's cursor row while the
@@ -102,7 +102,7 @@ func groups() -> Array[Controls.Group]:
 ## The panel's header: what is highlighted, else what could be.
 func header_text() -> String:
 	if highlight["kind"]:
-		return "highlighted: %s" % Celestials.title(highlight["kind"], highlight["name"])
+		return "highlighted: %s" % Celestials.title_of(highlight["label"], highlight["name"])
 	return NOTHING_HIGHLIGHTED
 
 

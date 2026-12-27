@@ -13,7 +13,11 @@ extends RefCounted
 ## Kinds in the order the list shows them.
 const KINDS := ["sun", "worker", "moon", "evaluation", "cache", "beacon", "build"]
 ## What each kind is, in the operator's words.
-const LABELS := {"sun": "server", "worker": "worker", "moon": "slurm node", "evaluation": "evaluation", "cache": "cache", "beacon": "substituter", "build": "build"}
+const LABELS := {"sun": "server", "worker": "worker", "moon": "slurm node", "evaluation": "evaluation", "cache": "binary cache", "beacon": "substituter", "build": "build"}
+## What a cache is for, by where it stands: the instance's own (finished builds go there) or an
+## upstream the instance fetches from. A source of the instance's own kind seen through the feed is
+## labelled a binary cache too, never a substituter.
+const ROLES := {"cache": "the instance's binary cache: finished builds are pushed here", "upstream": "upstream substituter: paths fetched from here"}
 ## Builds listed at most, and only while a query narrows them.
 const BUILD_CAP := 200
 ## The states an evaluation's detail names first.
@@ -26,6 +30,10 @@ class Entry:
 	var name := ""
 	var state := ""
 	var detail := ""
+	## What the body is called (the kind's label, or a cache's role for a source of the instance's own).
+	var label := ""
+	## What a cache is for, in a sentence ("" for every other body).
+	var role := ""
 	## The body's colour in the view (its state's, its pool's, its kind's).
 	var color := Color.WHITE
 
@@ -33,7 +41,7 @@ class Entry:
 		return PackedStringArray([kind, name, state, detail])
 
 	func haystack() -> String:
-		return ("%s %s %s %s" % [kind, name, state, detail]).to_lower()
+		return ("%s %s %s %s %s" % [kind, label, name, state, detail]).to_lower()
 
 
 ## The listing: the rows that match the query in kind order, and how many builds the cap hid.
@@ -56,8 +64,13 @@ static func label_of(kind: String) -> String:
 ## body's name, the kind once: a name that already starts with it (an unnamed build is
 ## "build 01a2b5bb") stands alone; the server is just "server".
 static func title(kind: String, name: String) -> String:
-	var label := label_of(kind)
-	if kind == "sun":
+	return title_of(label_of(kind), name)
+
+
+## The same from the label a body carries (an entry's `label`): the one place the kind and the
+## name are joined.
+static func title_of(label: String, name: String) -> String:
+	if label == LABELS["sun"]:
 		return label
 	if name.is_empty():
 		return label
@@ -156,7 +169,9 @@ static func facts(world: World, entry: Entry, fleet: Fleet = null, moons: FleetM
 	var lines := PackedStringArray()
 	if entry == null:
 		return lines
-	lines.append(title(entry.kind, entry.name))
+	lines.append(title_of(entry.label, entry.name))
+	if entry.role:
+		lines.append(entry.role)
 	if entry.state:
 		lines.append("state: %s" % entry.state)
 	if entry.detail:
@@ -308,14 +323,22 @@ static func _evaluation(world: World, evaluation: Bodies.Evaluation) -> Entry:
 
 
 static func _cache(world: World, cache: Bodies.Cache) -> Entry:
-	return _entry("cache", cache.id, world.cache_label(cache), "cache", "binary cache of the instance", Palette.kind("cache"))
+	var entry := _entry("cache", cache.id, world.cache_label(cache), "cache", "", Palette.kind("cache"))
+	entry.role = ROLES["cache"]
+	return entry
 
 
+## A source of substitutions: an upstream is a substituter, a cache of the instance's own seen
+## through the feed is a binary cache (the same words as the satellite it stands for).
 static func _beacon(beacon: Substituters.Entry) -> Entry:
 	var detail := "×%d" % maxi(beacon.count, beacon.total)
 	if not beacon.recent.is_empty():
 		detail += " · last " + beacon.recent[0]
-	return _entry("beacon", beacon.id, beacon.display, Substituters.kind_text(beacon.kind), detail, beacon.color)
+	var entry := _entry("beacon", beacon.id, beacon.display, Substituters.kind_text(beacon.kind), detail, beacon.color)
+	if beacon.kind == "cache":
+		entry.label = LABELS["cache"]
+	entry.role = ROLES.get(beacon.kind, "")
+	return entry
 
 
 static func _build(world: World, evaluation: Bodies.Evaluation, build: Bodies.Build) -> Entry:
@@ -329,5 +352,6 @@ static func _entry(kind: String, id: String, name: String, state: String, detail
 	entry.name = name
 	entry.state = state
 	entry.detail = detail
+	entry.label = label_of(kind)
 	entry.color = color
 	return entry

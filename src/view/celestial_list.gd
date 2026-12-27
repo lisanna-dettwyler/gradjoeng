@@ -128,7 +128,7 @@ func refresh(world: World, moons: FleetMoons) -> void:
 	var shown: Array[Dictionary] = []
 	for at in range(_first, mini(_first + ROWS, count)):
 		var entry := listing.rows[at]
-		shown.append({"kind": entry.kind, "color": entry.color, "cells": [Celestials.label_of(entry.kind), Celestials.short_name(entry.kind, entry.name), entry.state, entry.detail]})
+		shown.append({"kind": entry.kind, "color": entry.color, "cells": [entry.label, Celestials.short_name(entry.kind, entry.name), entry.state, entry.detail]})
 	rows.set_rows(shown, model.cursor - _first)
 	var notes := PackedStringArray()
 	if listing.hidden_builds > 0:

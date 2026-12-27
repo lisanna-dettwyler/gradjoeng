@@ -38,7 +38,8 @@ func test_a_title_names_the_kind_once_for_every_body() -> void:
 	equal(Celestials.title("moon", "arm-3"), "slurm node arm-3")
 	equal(Celestials.title("evaluation", "evaluation 01a2b651"), "evaluation 01a2b651")
 	equal(Celestials.title("evaluation", "gobgp.nix"), "evaluation gobgp.nix")
-	equal(Celestials.title("cache", "psm"), "cache psm")
+	equal(Celestials.title("cache", "cache-a"), "binary cache cache-a")
+	equal(Celestials.title_of("binary cache", "cache-a"), "binary cache cache-a", "from a body's own label")
 	equal(Celestials.title("beacon", "cache.nixos.org"), "substituter cache.nixos.org")
 	equal(Celestials.title("sun", Header.TITLE), "server", "the server is the server")
 	equal(Celestials.short_name("build", "build 01a2b5bb"), "01a2b5bb")
@@ -82,7 +83,7 @@ func test_describe_finds_one_body_of_every_kind_and_facts_read_it() -> void:
 	equal([cache.kind, cache.id], ["cache", "c1"])
 	var beacon := Celestials.describe(world, moons, "beacon", "cache.nixos.org")
 	var beacon_facts := Celestials.facts(world, beacon)
-	equal(beacon_facts.slice(0, 3), PackedStringArray(["substituter cache.nixos.org", "state: upstream cache", "×1 · last hello-2.12"]))
+	equal(beacon_facts.slice(0, 4), PackedStringArray(["substituter cache.nixos.org", Celestials.ROLES["upstream"], "state: upstream cache", "×1 · last hello-2.12"]))
 	check(beacon_facts.size() > 3, "a substituter adds its stats")
 	var build := Celestials.describe(world, moons, "build", "e1/b1")
 	equal(Celestials.facts(world, build), PackedStringArray(["build b1", "state: building", "in gobgp.nix", "id: e1/b1"]))
@@ -171,3 +172,32 @@ func test_facts_with_the_fleet_name_the_dispatcher_and_its_gate_numbers() -> voi
 	check("exec host: host-x" in host and "gate: %s" % Topology.NO_STATE in host, "an exec host names its gate's gap: %s" % host)
 	var plain := Celestials.facts(world, Celestials.describe(world, moons, "worker", "w1"))
 	check(not "dispatches to" in "\n".join(plain), "without the fleet, no fleet lines")
+
+
+## A cache says what it is: the instance's own caches are binary caches (the satellite, and the
+## same cache seen as a source through the feed), the rest substituters, each with its role in a
+## sentence under its title, wherever the body is named.
+func test_caches_are_named_by_their_role_wherever_they_show() -> void:
+	var world := World.new()
+	world.names["c1"] = "cache-a"
+	world.caches["c1"] = Bodies.Cache.new("c1", 0.0)
+	world.substituters.streak("cache-a", "cache", "bash-5.3", 1.0)
+	world.substituters.streak("cache.nixos.org", "upstream", "zlib-1.3", 2.0)
+	var moons := FleetMoons.new()
+	var satellite := Celestials.describe(world, moons, "cache", "c1")
+	equal([satellite.label, Celestials.title_of(satellite.label, satellite.name)], ["binary cache", "binary cache cache-a"])
+	equal(Celestials.facts(world, satellite).slice(0, 3), PackedStringArray(["binary cache cache-a", Celestials.ROLES["cache"], "state: cache"]))
+	var own := Celestials.describe(world, moons, "beacon", "cache-a")
+	equal([own.kind, own.label, Celestials.title_of(own.label, own.name)], ["beacon", "binary cache", "binary cache cache-a"], "the same cache through the feed keeps the same words")
+	equal(Celestials.facts(world, own).slice(0, 3), PackedStringArray(["binary cache cache-a", Celestials.ROLES["cache"], "state: cache of the instance"]))
+	var upstream := Celestials.describe(world, moons, "beacon", "cache.nixos.org")
+	equal([upstream.label, Celestials.title_of(upstream.label, upstream.name)], ["substituter", "substituter cache.nixos.org"])
+	equal(Celestials.facts(world, upstream).slice(0, 3), PackedStringArray(["substituter cache.nixos.org", Celestials.ROLES["upstream"], "state: upstream cache"]))
+	var rows := Celestials.list(world, moons, "cache-a").rows
+	equal(rows.map(func(entry: Celestials.Entry) -> String: return entry.label), ["binary cache", "binary cache"], "the list's kind column says binary cache for both")
+	check(Celestials.list(world, moons, "binary").rows.size() == 2, "and the words find them")
+	var desk := ControlDesk.new()
+	desk.set_highlight("beacon", "cache-a", "cache-a", PackedStringArray(), "", own.label)
+	equal(desk.header_text(), "highlighted: binary cache cache-a")
+	desk.set_highlight("beacon", "cache.nixos.org", "cache.nixos.org")
+	equal(desk.header_text(), "highlighted: substituter cache.nixos.org", "the kind's label when the body gives none")
