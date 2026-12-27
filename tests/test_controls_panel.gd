@@ -243,3 +243,31 @@ func test_the_panel_is_as_tall_as_its_content_within_the_window_and_scrolls_with
 	check(panel_.FOOTER.contains("pgup/pgdn"), "the footer names the scroll keys")
 	panel_.tab.free()
 	panel_.free()
+
+
+func test_a_button_whose_selection_the_console_makes_is_not_greyed() -> void:
+	var panel_ := ControlsPanel.new()
+	var script: GDScript = load("res://tests/test_controls.gd")
+	var snapshot: Dictionary = script.snapshot()
+	snapshot["groups"].append({"id": "evaluation", "title": "EVALUATION", "kind": "evaluation", "lines": [], "controls": [
+		{"id": "eval_summary", "key": "I", "label": "summary", "needs": "evaluation", "two_press": false, "mutates": false, "enabled": false, "hint": "select an evaluation"},
+		{"id": "eval_abort", "key": "K", "label": "abort", "needs": "evaluation", "two_press": true, "mutates": true, "enabled": false, "hint": "select an evaluation"}]})
+	var controls := Controls.parse(snapshot)
+	controls.received = 100.0
+	panel_.desk.update(controls)
+	panel_.desk.set_highlight("evaluation", "e1", "gobgp.nix")
+	panel_.refresh(100.0)
+	check(not panel_.action_buttons["eval_summary"].disabled, "the console selects the evaluation on the press: not greyed")
+	check(not panel_.action_buttons["eval_abort"].disabled, "armed: the abort too")
+	equal(panel_.action_buttons["eval_abort"].tooltip_text, "selects gobgp.nix first, then arms")
+	panel_.desk.answer("/control/armed", true, {"armed": false, "armed_for": 0.0}, 100.0)
+	panel_.refresh(100.0)
+	check(panel_.action_buttons["eval_abort"].disabled, "ARMED off: a change is held back")
+	check(not panel_.action_buttons["eval_summary"].disabled, "a read still runs")
+	panel_.desk.answer("/control/armed", true, {"armed": true, "armed_for": 180.0}, 100.0)
+	panel_.refresh(100.0)
+	check(not panel_.action_buttons["eval_abort"].disabled, "armed again: free again")
+	var request := panel_.desk.activate("eval_abort", 100.0)
+	equal(request.get("path"), ControlDesk.PATH_SELECT, "the press selects the evaluation first")
+	panel_.tab.free()
+	panel_.free()

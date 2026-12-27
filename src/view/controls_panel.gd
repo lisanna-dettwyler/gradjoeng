@@ -381,8 +381,8 @@ func _show_groups(groups: Array[Controls.Group], now: float) -> void:
 		var button: Button = action_buttons[action.id]
 		var armed := open != null and open.id == action.id
 		button.text = "%s  FIRE %s (%.0f s)" % [action.key, action.label, ceilf(open.left(now))] if armed else action.caption()
-		button.disabled = not action.enabled and not armed
-		button.tooltip_text = action.hint if not action.enabled else ("runs on the second press" if action.two_press else "")
+		button.disabled = not desk.usable(action) and not armed
+		button.tooltip_text = desk.usable_hint(action)
 		button.add_theme_stylebox_override("normal", _box(Color(TONES["armed"], 0.35) if armed else Color(1, 1, 1, 0.06), Color(TONES["armed"], 0.9) if armed else Color(1, 1, 1, 0.18)))
 		var outcome: Label = outcome_labels[action.id]
 		var outcome_text := desk.outcome_text(action.id, now)

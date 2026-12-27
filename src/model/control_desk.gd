@@ -258,6 +258,26 @@ func activate(id: String, now: float) -> Dictionary:
 	return {"path": PATH_ARM, "body": {"control": action.id}}
 
 
+## Whether the action's button may be pressed: the server allows it, or the server only lacks the
+## selection the console makes for it on the press (the highlighted body fits what it needs) and
+## ARMED is on when the action changes something. The server's other guards stand.
+func usable(action: Controls.Action) -> bool:
+	if action.enabled:
+		return true
+	if _selection_for(action).is_empty():
+		return false
+	return controls.armed or not action.mutates
+
+
+## The button's tooltip: the server's reason while it is held back, what the press does otherwise.
+func usable_hint(action: Controls.Action) -> String:
+	if not usable(action):
+		return action.hint
+	if not action.enabled:
+		return "selects %s first" % highlight["name"] + (", then arms" if action.two_press else "")
+	return "runs on the second press" if action.two_press else ""
+
+
 ## The select the server needs before the action can target the highlighted body: a fleet host
 ## under the pointer that is not the server's node yet, a dispatching worker or exec host it does
 ## not hold selected yet, an evaluation, a build or a plain worker it does not hold yet ({} when
