@@ -21,6 +21,38 @@ func test_bottom_offsets_frame_the_minimum_size_at_the_bottom_edge() -> void:
 	equal(Hud.bottom_offsets(Vector2(120.0, 40.0), -50.0, -14.0, true), {"top": -90.0, "bottom": -50.0, "left": -134.0, "right": -14.0}, "a right feed hangs from its right edge")
 
 
+func test_fit_rows_keeps_the_newest_rows_that_fit_and_always_one() -> void:
+	equal(Hud.fit_rows(PackedFloat32Array([17.0, 17.0, 34.0, 17.0]), 60.0), 2, "17 + 17 fit, the 34 would not")
+	equal(Hud.fit_rows(PackedFloat32Array([17.0, 17.0, 34.0, 17.0]), 85.0), 4)
+	equal(Hud.fit_rows(PackedFloat32Array([17.0, 17.0, 17.0]), 38.0, 4.0), 2, "the separation counts between rows")
+	equal(Hud.fit_rows(PackedFloat32Array([50.0, 17.0]), 10.0), 1, "the newest row always shows")
+	equal(Hud.fit_rows(PackedFloat32Array(), 100.0), 0)
+
+
+## The suite runs no frame, so no label has a layout here: the room and the showing are pinned by
+## themselves (the windowed smoke measures the feed with real lines).
+func test_the_feed_room_ends_under_the_header_and_the_oldest_rows_hide_first() -> void:
+	var hud := Hud.new(false, "")
+	(Engine.get_main_loop() as SceneTree).root.add_child(hud)
+	var window: float = hud._window_height()
+	var header_bottom: float = hud._header.position.y + hud._header.size.y if hud._header else Hud.HEADER_AT.y
+	near(hud.feed_room(), window - Hud.FEED_MARGIN - header_bottom - Hud.FEED_TOP_GAP, 0.01, "no band: the window's bottom margin up to the gap under the header")
+	hud._inset = 89.0
+	near(hud.feed_room(), window - 89.0 - Hud.FEED_MARGIN - header_bottom - Hud.FEED_TOP_GAP, 0.01, "the band takes its height")
+	near(hud.traffic_room(), window - 89.0 - 2.0 * Hud.FEED_MARGIN, 0.01, "the traffic feed may reach the window's top margin")
+	var labels: Array[Label] = []
+	for index in 14:
+		labels.append(Label.new())
+	Hud._show_rows(labels, 3)
+	equal(labels.filter(func(label: Label) -> bool: return label.visible).size(), 3)
+	check(labels[0].visible and labels[2].visible and not labels[3].visible and not labels[13].visible, "the newest three show, the older ones hide")
+	Hud._show_rows(labels, labels.size())
+	equal(labels.filter(func(label: Label) -> bool: return label.visible).size(), labels.size(), "every line back")
+	for label in labels:
+		label.free()
+	hud.free()
+
+
 ## The feed's rect follows the panels and its own lines alone: a height it grew to while its lines
 ## wrapped beside an open panel is not kept when the panel closes, so the bottom line stays on the
 ## bottom edge through any sequence of opens and closes.

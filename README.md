@@ -148,7 +148,7 @@ With `--control-url`, Gradjöng polls a control server, a separate local service
 
 Every poll of the API and of the fleet feed is watched: a request that receives nothing for 12 seconds is dropped, a failed path waits 1 second before its next try and doubles the wait up to 30 seconds, a path that answered slowly is polled less often, and the first success resets all of it. While the polls fail, the telemetry readout in the top right reads `RECONNECTING Ns` with a red dot, and after 30 seconds of that the event stream is dropped and reconnected so it comes back as soon as the link does. The animation never waits on the network.
 
-When no headline has arrived yet, or the newest one is a minute old, the bottom line of the headline feed says `no headlines yet` or `quiet for 3m`, so a quiet instance never looks like a missing feed.
+When no headline has arrived yet, or the newest one is a minute old, the bottom line of the headline feed says `no headlines yet` or `quiet for 3m`, so a quiet instance never looks like a missing feed. The feed shows as many of its newest lines as fit between the header box and the fleet band (or the window's bottom): when the lines wrap beside an open list the oldest are hidden first, and the newest line always shows; the traffic feed at the right fits the window the same way.
 
 ## Controls
 

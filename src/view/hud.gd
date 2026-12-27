@@ -20,6 +20,8 @@ const MESSAGE_SIZE := 10
 const FLASH_SIZE := 11
 const LINE_SPACING := 0
 const FEED_MARGIN := 14.0
+## The room the headline feed leaves under the header box (the flashed hint sits there).
+const FEED_TOP_GAP := 28.0
 const HEADER_FILL := Color(0.02, 0.02, 0.06, 0.62)
 const HEADER_EDGE := Color(0.78, 0.74, 1.0, 0.35)
 const HEADER_COLUMN_GAP := 14
@@ -203,11 +205,15 @@ func attach_list(panel: CelestialList) -> void:
 ## The bottom feeds' rects, from the current state alone, every frame after the lines are filled:
 ## a feed's bottom edge sits FEED_MARGIN above the band (or the window's bottom), its top edge its
 ## own minimum height above that, the headline feed against the list's edge and the traffic feed
-## against the controls panel's. Nothing carries over: a height a feed grew to while its lines
-## wrapped beside an open panel is gone once they unwrap, so the lines stay on the bottom edge
-## however the panels came and went.
+## against the controls panel's. A feed shows as many of its newest lines as fit the room above
+## it (the headline feed stops FEED_TOP_GAP under the header box, the traffic feed FEED_MARGIN
+## under the window's top): the oldest lines are hidden first, the newest always shows. Nothing
+## carries over: a height a feed grew to while its lines wrapped beside an open panel is gone
+## once they unwrap, so the lines stay on the bottom edge however the panels came and went.
 func place_feeds() -> void:
 	var bottom := -FEED_MARGIN - _inset
+	_show_rows(_headlines, fit_rows(_heights(_headlines), feed_room()))
+	_show_rows(_messages, fit_rows(_heights(_messages), traffic_room()))
 	_fit(_feed, Control.PRESET_BOTTOM_LEFT, bottom_offsets(_feed.get_combined_minimum_size(), bottom, FEED_MARGIN + _left_inset, false))
 	_fit(_traffic, Control.PRESET_BOTTOM_RIGHT, bottom_offsets(_traffic.get_combined_minimum_size(), bottom, -FEED_MARGIN - _right_inset, true))
 
@@ -216,6 +222,49 @@ func place_feeds() -> void:
 ## (above the anchor when negative), `side` its left edge, or its right edge when `from_right`.
 static func bottom_offsets(minimum: Vector2, bottom: float, side: float, from_right: bool) -> Dictionary:
 	return {"top": bottom - minimum.y, "bottom": bottom, "left": side - minimum.x if from_right else side, "right": side if from_right else side + minimum.x}
+
+
+## The height the headline feed may take: from FEED_TOP_GAP under the header box to its bottom edge.
+func feed_room() -> float:
+	var header_bottom := _header.position.y + _header.size.y if _header else HEADER_AT.y
+	return _window_height() - _inset - FEED_MARGIN - header_bottom - FEED_TOP_GAP
+
+
+## The height the traffic feed may take: from FEED_MARGIN under the window's top to its bottom edge.
+func traffic_room() -> float:
+	return _window_height() - _inset - 2.0 * FEED_MARGIN
+
+
+func _window_height() -> float:
+	return get_viewport().get_visible_rect().size.y if get_viewport() else 648.0
+
+
+## How many of a feed's rows, newest first, fit in `room`: the newest always, then older ones while
+## they fit.
+static func fit_rows(heights: PackedFloat32Array, room: float, separation: float = 0.0) -> int:
+	var count := 0
+	var used := 0.0
+	for height in heights:
+		var next: float = used + height + (separation if count > 0 else 0.0)
+		if count > 0 and next > room:
+			break
+		used = next
+		count += 1
+	return count
+
+
+static func _heights(labels: Array[Label]) -> PackedFloat32Array:
+	var heights := PackedFloat32Array()
+	for label in labels:
+		heights.append(label.get_combined_minimum_size().y)
+	return heights
+
+
+static func _show_rows(labels: Array[Label], count: int) -> void:
+	for index in labels.size():
+		var shown := index < count
+		if labels[index].visible != shown:
+			labels[index].visible = shown
 
 
 static func _fit(control: Control, preset: Control.LayoutPreset, offsets: Dictionary) -> void:
