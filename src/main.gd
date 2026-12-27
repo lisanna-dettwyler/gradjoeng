@@ -501,6 +501,7 @@ func _update_highlight() -> void:
 	var entry := Celestials.describe(world, fleet_moons, kind, id) if kind else null
 	var role: String = fleet.topology.role_of(id, world)["role"] if kind == "worker" else ""
 	controls_panel.desk.set_highlight(kind, id, entry.name if entry else id, Celestials.facts(world, entry, fleet, fleet_moons), role, entry.label if entry else "")
+	controls_panel.show_host(HostFacts.of(world, fleet, fleet_moons, id) if kind == "moon" else {})
 
 
 ## The highlighted body on screen for the selection marker ({center, radius}); {} when nothing is

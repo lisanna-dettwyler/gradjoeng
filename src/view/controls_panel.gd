@@ -66,6 +66,9 @@ var _selection := Label.new()
 ## What is highlighted and its read-only facts; the groups below are that kind's.
 var highlight_label := Label.new()
 var facts_label := Label.new()
+## A slurm node's facts drawn (HostCard) in place of the fact lines, when main hands the panel its numbers.
+var host_card := HostCard.new()
+var host_data := {}
 var _groups := VBoxContainer.new()
 var _group_titles: Array[Label] = []
 var _group_lines: Array[Label] = []
@@ -124,6 +127,7 @@ func _init() -> void:
 	column.add_child(_selection)
 	column.add_child(highlight_label)
 	column.add_child(facts_label)
+	column.add_child(host_card)
 	_groups.add_theme_constant_override("separation", 3)
 	column.add_child(_groups)
 	_style(_jobs_title, 9, DIM)
@@ -138,6 +142,9 @@ func _init() -> void:
 	column.add_child(notice_label)
 	_style(status_label, 9, TONES["error"])
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status_label.max_lines_visible = 2
+	status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	status_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	column.add_child(status_label)
 
 
@@ -294,12 +301,17 @@ func refresh(now: float, failing_for: float = 0.0) -> void:
 	var controls := desk.controls
 	_show_badges(desk.badges(now))
 	_cluster.text = controls.cluster if controls.cluster else "waiting for the control server"
+	var card := card_shown()
 	_selection.text = desk.selection_text()
-	_selection.visible = _selection.text != ""
+	_selection.visible = _selection.text != "" and not card
 	highlight_label.text = desk.header_text()
+	highlight_label.visible = not card
 	var facts := desk.facts()
 	facts_label.text = "\n".join(facts)
-	facts_label.visible = not facts.is_empty()
+	facts_label.visible = not facts.is_empty() and not card
+	host_card.visible = card
+	if card:
+		host_card.show_host(host_data, controls.inspection_of(desk.highlight["id"]), controls.selected_node == desk.highlight["id"])
 	_show_groups(desk.groups(), now)
 	_show_jobs(controls, desk.shows_node_jobs())
 	_show_confirm(now)
@@ -309,9 +321,20 @@ func refresh(now: float, failing_for: float = 0.0) -> void:
 	notice_label.add_theme_color_override("font_color", TONES["error"] if desk.notice_error else TEXT)
 	var status := desk.status_text(failing_for, configured)
 	status_label.text = status
+	status_label.tooltip_text = status
 	status_label.visible = status != ""
 	_fit()
 	_reveal_new(now)
+
+
+## The slurm node's numbers for the card ({} for anything else): the card shows while the highlighted
+## body is that node.
+func show_host(p_data: Dictionary) -> void:
+	host_data = p_data
+
+
+func card_shown() -> bool:
+	return desk.highlight["kind"] == "moon" and not host_data.is_empty() and str(host_data.get("name", "")) == str(desk.highlight["id"])
 
 
 ## When an arm's confirm box or a fire's outcome appears, it scrolls into view (two frames on,
@@ -375,7 +398,7 @@ func _show_groups(groups: Array[Controls.Group], now: float) -> void:
 		var group := groups[index]
 		_group_titles[index].text = group.title
 		_group_lines[index].text = "\n".join(group.lines)
-		_group_lines[index].visible = not group.lines.is_empty()
+		_group_lines[index].visible = not group.lines.is_empty() and not (card_shown() and group.kind == "moon")
 	var open := desk.open_pending(now)
 	for action in actions:
 		var button: Button = action_buttons[action.id]
@@ -431,7 +454,7 @@ func _show_jobs(controls: Controls, shown_kind: bool) -> void:
 	if controls.selected_node and shown_kind:
 		jobs = controls.jobs_on(controls.selected_node)
 	_jobs_title.text = "jobs on %s" % controls.selected_node
-	_jobs_title.visible = controls.known() and shown_kind
+	_jobs_title.visible = controls.known() and shown_kind and not card_shown()
 	while job_buttons.size() < mini(jobs.size(), JOB_ROWS):
 		var button := _button("", 9)
 		button.flat = true

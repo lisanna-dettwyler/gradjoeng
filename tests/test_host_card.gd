@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: 2026 Wavelens GmbH <info@wavelens.io>
+#
+# SPDX-License-Identifier: MIT
+
+extends Suite
+
+
+func fleet() -> Fleet:
+	return Fleet.parse({"nodes": [
+		{"name": "x86-0", "arch": "x86_64", "partition": "x86", "state": "mixed", "cpus_alloc": 2, "cpus_total": 16, "jobs": ["15"], "disk_pct": 81},
+		{"name": "x86-1", "arch": "x86_64", "partition": "x86", "state": "idle", "cpus_alloc": 0, "cpus_total": 16},
+		{"name": "arm-0", "arch": "aarch64", "partition": "arm", "state": "drain"}],
+		"autoscale": {"slurm": {"known": true, "stale": false, "entries": {"x86": {"target": 4, "replicas": 3, "busy": 1, "usable": 3, "pending_jobs": 2, "pending_cpus": 8, "min": 1, "max": 6, "hold_until": 0, "paused": false}}}}})
+
+
+func test_host_facts_are_numbers_for_the_card() -> void:
+	var facts := HostFacts.of(World.new(), fleet(), null, "x86-0")
+	equal([facts["name"], facts["state"], facts["partition"], facts["cpus_alloc"], facts["cpus_total"], facts["jobs"], facts["disk_pct"]], ["x86-0", "mixed", "x86", 2, 16, 1, 81])
+	equal([facts["pool"], facts["own"]], [["mixed", "idle"], 0], "the partition's hosts by state, this one first")
+	equal(int(facts["gate"]["target"]), 4)
+	equal(int(facts["gate"]["pending_jobs"]), 2)
+	equal(HostFacts.of(World.new(), fleet(), null, "x86-1")["own"], 1)
+	equal(HostFacts.of(World.new(), fleet(), null, "nope"), {}, "an unknown host has no card")
+	equal(HostFacts.of(World.new(), null, null, "x86-0"), {}, "no fleet, no card")
+
+
+func test_the_card_counts_its_rows() -> void:
+	var facts := HostFacts.of(World.new(), fleet(), null, "x86-0")
+	equal(HostCard.rows_of(facts, {}), 4 + 1 + 2, "caption, cpu, jobs, pool, disk, slots, queue")
+	equal(HostCard.rows_of(facts, {"at": "3:01PM", "ok": true, "lines": ["pod ok"]}), 8, "the inspect adds a row")
+	var arm := HostFacts.of(World.new(), fleet(), null, "arm-0")
+	equal(HostCard.rows_of(arm, {}), 4, "no disk, no gate numbers: the four rows")
+	equal(HostCard.rows_of({}, {}), 0)
+	equal(HostCard.flags_of({"hold_until": 0, "paused": false}), [], "no badge without a hold or a pause")
+	equal(HostCard.flags_of({"paused": true}), ["PAUSED"])
+	check(HostCard.flags_of({"hold_until": 1800000000.0})[0].begins_with("HOLD until "), "a hold names its end")
+
+
+func test_the_panel_draws_the_card_in_place_of_the_fact_lines() -> void:
+	var panel_ := ControlsPanel.new()
+	var script: GDScript = load("res://tests/test_controls.gd")
+	var controls := Controls.parse(script.snapshot())
+	controls.received = 100.0
+	panel_.desk.update(controls)
+	panel_.desk.set_highlight("moon", "n1", "n1", PackedStringArray(["slurm node n1", "state: idle"]))
+	panel_.refresh(100.0)
+	check(not panel_.host_card.visible and panel_.facts_label.visible and panel_.highlight_label.visible, "no numbers: the lines")
+	panel_.show_host({"name": "n1", "state": "idle", "partition": "p", "cpus_alloc": 0, "cpus_total": 8, "jobs": 0, "disk_pct": -1, "pool": ["idle", "allocated"], "own": 0, "gate": {}, "gate_status": "", "activity": "", "building": []})
+	panel_.refresh(100.0)
+	check(panel_.host_card.visible, "the card")
+	check(not panel_.facts_label.visible and not panel_.highlight_label.visible and not panel_._selection.visible and not panel_._jobs_title.visible, "the lines give way")
+	check(not panel_._group_lines[0].visible, "the fleet group's lines too; its buttons stay")
+	equal(panel_.button_captions().size(), 6)
+	check(panel_.host_card.selected, "the server holds n1 selected: the caption says so")
+	near(panel_.host_card.custom_minimum_size.y, 4 * HostCard.ROW + 2.0, 0.01)
+	panel_.desk.set_highlight("moon", "n2", "n2")
+	panel_.refresh(100.0)
+	check(not panel_.host_card.visible and panel_.highlight_label.visible, "another node without numbers: the lines again")
+	panel_.desk.set_highlight("evaluation", "e1", "gobgp.nix", PackedStringArray(["evaluation: gobgp.nix"]))
+	panel_.refresh(100.0)
+	check(not panel_.host_card.visible and panel_.facts_label.visible, "an evaluation keeps its lines")
+	panel_.tab.free()
+	panel_.free()
