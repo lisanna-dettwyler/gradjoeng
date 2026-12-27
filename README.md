@@ -109,8 +109,8 @@ When no headline has arrived yet, or the newest one is a minute old, the bottom 
 | `m` | Show or hide the fleet moons (with `--fleet-url`) |
 | `F11` | Fullscreen |
 | `Esc` | Release the followed body, or quit from the overview |
-| Drag / wheel | Orbit the camera / zoom smoothly around the point under the cursor (around the followed body while one is followed) |
-| Click | Follow the body under the pointer (the server, a worker, a cache, an evaluation, a build, a fleet moon); the same body again, or `Esc`, returns to the overview |
+| Drag / wheel | Orbit the camera around the body it is locked on / zoom toward it; the camera is always centred on a body (the server when none is followed) and never pans into empty space |
+| Click | Follow the body under the pointer (the server, a worker, a cache, an evaluation, a build, a fleet moon); the same body again, or `Esc`, returns to the server. A followed body that leaves hands the camera to its parent (a build's evaluation) or the server, with a short glide |
 | `q` | Quit |
 
 ## Development

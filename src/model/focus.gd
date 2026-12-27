@@ -4,9 +4,12 @@
 
 class_name Focus
 extends RefCounted
-## What the camera follows: a body picked by a click (the server, an evaluation, a build, a worker,
-## a cache, a fleet moon), or nothing (the overview). The centre eases toward the body and keeps
-## following it while it orbits; a second click on the same body or a release eases back. Pure.
+## What the camera is locked on: a body picked by a click (the server, an evaluation, a build, a
+## worker, a cache, a fleet moon), or the central body (the overview) when nothing is picked. The
+## centre eases toward the body and keeps following it while it orbits; a second click on the same
+## body or a release eases back to the centre; a body that leaves hands the lock to its parent (a
+## build's evaluation) or the central body, easing from where it was. The camera is never on empty
+## space. Pure.
 
 ## Seconds for the centre to close most of the gap to the body.
 const SETTLE := 0.45
@@ -19,6 +22,7 @@ var anchor := Vector3.ZERO
 var centre := Vector3.ZERO
 
 
+## Whether a picked body is followed (false = the central body).
 func active() -> bool:
 	return kind != ""
 
@@ -42,7 +46,22 @@ func release() -> void:
 	id = ""
 
 
-## Eases the centre toward the body's position now (the overview's origin when nothing is focused).
+## Hands the lock to another body (the central one for kind ""); the centre keeps easing from where
+## it is, so the camera glides over instead of jumping.
+func fall_back(p_kind: String, p_id: String) -> void:
+	kind = p_kind
+	id = p_id
+
+
+## The body the lock falls back to when a followed body leaves the world: a build's evaluation,
+## else the central body ([kind, id], kind "" for the centre).
+static func parent_of(p_kind: String, p_id: String) -> PackedStringArray:
+	if p_kind == "build" and "/" in p_id:
+		return PackedStringArray(["evaluation", p_id.get_slice("/", 0)])
+	return PackedStringArray(["", ""])
+
+
+## Eases the centre toward the body's position now (the central body's origin when nothing is picked).
 func update(delta: float, body_at: Vector3) -> void:
 	if active():
 		anchor = body_at

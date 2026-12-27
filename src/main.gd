@@ -62,7 +62,6 @@ func _process(delta: float) -> void:
 		world.update(minf(delta, MAX_STEP))
 	transmission.update(delta)
 	focus.update(delta, _focused_position())
-	rig.anchored = focus.active()
 	rig.anchor = focus.centre
 	rig.follow(world.shake, delta)
 	if fleet_moons:
@@ -210,7 +209,8 @@ func _spot(spots: Array[Dictionary], kind: String, id: String, at: Vector3, radi
 	spots.append({"kind": kind, "id": id, "center": center, "radius": maxf(center.distance_to(edge), 3.0)})
 
 
-## Where the focused body is now; a body that left the world releases the focus.
+## Where the followed body is now; a body that left the world hands the lock to its parent or the
+## central body (never empty space), and this frame keeps the last place it was seen.
 func _focused_position() -> Vector3:
 	match focus.kind:
 		"":
@@ -233,8 +233,19 @@ func _focused_position() -> Vector3:
 		"moon":
 			if fleet_moons and fleet_moons.moons.has(focus.id):
 				return fleet_moons.moons[focus.id].position
-	_release_focus()
+	_fall_back()
 	return focus.anchor
+
+
+## The followed body is gone: follow its parent (a build's evaluation) when that is still here,
+## else the central body, easing over from where the body was.
+func _fall_back() -> void:
+	if focus.kind == "moon" and fleet_moons:
+		selected_host = fleet_moons.select("")
+	var parent := Focus.parent_of(focus.kind, focus.id)
+	if parent[0] == "evaluation" and not world.evaluations.has(parent[1]):
+		parent = Focus.parent_of("", "")
+	focus.fall_back(parent[0], parent[1])
 
 
 ## The telemetry readout shows how long the API polls have failed; a long outage drops the event

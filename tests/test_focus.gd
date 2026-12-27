@@ -49,17 +49,72 @@ func test_nearest_picks_the_body_under_the_pointer_and_prefers_the_smaller_one()
 	equal(Focus.nearest([], Vector2.ZERO), {})
 
 
-func test_wheel_notches_stay_in_range_and_zoom_about_the_cursor_point() -> void:
+func test_wheel_notches_stay_in_range() -> void:
 	near(CameraRig.notch(82.0, true), 82.0 / CameraRig.ZOOM, 1e-6)
 	near(CameraRig.notch(82.0, false), 82.0 * CameraRig.ZOOM, 1e-6)
 	equal(CameraRig.notch(CameraRig.DISTANCE_RANGE.x, true), CameraRig.DISTANCE_RANGE.x, "no closer than the floor")
 	equal(CameraRig.notch(CameraRig.DISTANCE_RANGE.y, false), CameraRig.DISTANCE_RANGE.y, "no farther than the ceiling")
-	var look := Vector3(0, 0, 0)
-	var under_cursor := Vector3(20, 0, 10)
-	var moved := CameraRig.zoom_about(look, under_cursor, 0.5)
-	equal(moved, Vector3(10, 0, 5), "halving the distance moves the look point halfway to the cursor point")
-	equal(CameraRig.zoom_about(moved, under_cursor, 2.0), look, "zooming back out undoes it")
-	equal(CameraRig.zoom_about(look, under_cursor, 1.0), look, "no zoom, no move")
+
+
+func test_the_camera_is_always_locked_on_a_body() -> void:
+	var rig := CameraRig.new()
+	equal(rig.look_point(), Vector3.ZERO, "nothing followed: the central body")
+	rig.anchor = Vector3(5, 0, -3)
+	equal(rig.look_point(), rig.anchor, "the followed body's eased centre")
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	wheel.position = Vector2(900, 50)
+	rig._unhandled_input(wheel)
+	equal(rig.look_point(), Vector3(5, 0, -3), "a wheel notch toward the screen's corner never moves the look point")
+	var pan := InputEventPanGesture.new()
+	pan.delta = Vector2(0, 60)
+	pan.position = Vector2(10, 700)
+	rig._unhandled_input(pan)
+	equal(rig.look_point(), Vector3(5, 0, -3), "nor does a trackpad scroll")
+	var drag := InputEventMouseMotion.new()
+	drag.button_mask = MOUSE_BUTTON_MASK_LEFT
+	drag.relative = Vector2(200, -80)
+	rig._unhandled_input(drag)
+	equal(rig.look_point(), Vector3(5, 0, -3), "a drag orbits the body, it never pans away from it")
+	check(rig.yaw != 0.0 and rig.pitch != CameraRig.PITCH, "the drag turned the camera")
+	rig.free()
+
+
+func test_a_zoom_slides_the_camera_along_its_line_of_sight() -> void:
+	var rig := CameraRig.new()
+	rig.anchor = Vector3(8, 0, 0)
+	var direction := rig.offset(0.0)
+	near(direction.length(), 1.0, 1e-6, "a unit direction")
+	rig.zoom_to(CameraRig.notch(rig.goal_distance, true))
+	equal(rig.offset(0.0), direction, "the direction to the body is the zoom's own line")
+	near(rig.goal_distance, CameraRig.DISTANCE / CameraRig.ZOOM, 1e-6)
+	equal(rig.look_point(), Vector3(8, 0, 0), "the body stays at the centre of the screen")
+	rig.free()
+
+
+func test_a_vanished_body_hands_the_lock_to_its_parent_or_the_centre() -> void:
+	equal(Focus.parent_of("build", "e1/b1"), PackedStringArray(["evaluation", "e1"]), "a build's evaluation")
+	equal(Focus.parent_of("evaluation", "e1"), PackedStringArray(["", ""]), "an evaluation's parent is the centre")
+	equal(Focus.parent_of("moon", "x86-1"), PackedStringArray(["", ""]))
+	equal(Focus.parent_of("worker", "w1"), PackedStringArray(["", ""]))
+	var focus := Focus.new()
+	focus.toggle("build", "e1/b1")
+	for i in 60:
+		focus.update(0.1, Vector3(10, 0, 0))
+	focus.fall_back("evaluation", "e1")
+	check(focus.is_on("evaluation", "e1") and focus.active(), "locked on the parent now")
+	var before := focus.centre
+	focus.update(0.016, Vector3(-10, 0, 0))
+	check(before.distance_to(focus.centre) < 1.0, "the centre glides over, it does not jump")
+	for i in 60:
+		focus.update(0.1, Vector3(-10, 0, 0))
+	near(focus.centre.x, -10.0, 0.01, "and settles on the parent")
+	focus.fall_back("", "")
+	check(not focus.active(), "the centre is the fallback of last resort")
+	for i in 60:
+		focus.update(0.1, Vector3(99, 99, 99))
+	near(focus.centre.length(), 0.0, 0.01, "on the central body, whatever is passed for a body")
 
 
 func test_labels_stay_screen_sized_through_a_zoom() -> void:
