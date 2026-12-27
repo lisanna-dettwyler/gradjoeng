@@ -67,6 +67,9 @@ const PARENTS_EVERY := 30
 var _hover := {}
 var _hover_tick := 0
 var _highlight_key := ""
+## Whether the highlight is a picked body (under the pointer, the list's row, followed) rather than
+## the server the camera rests on when nothing is picked: only a picked body wears the marker.
+var _highlight_picked := false
 var hide_private_names := false
 
 
@@ -146,6 +149,7 @@ func _process(delta: float) -> void:
 	_update_highlight()
 	effects.tick(ApiSource.now())
 	effects_overlay.show_effects(effects, _locate, ApiSource.now())
+	effects_overlay.show_selection(_selection_spot(), ApiSource.now())
 	if control_poll and controls_panel.desk.wants_poll(ApiSource.now()):
 		control_poll.poll()
 	if controls_panel.visible:
@@ -481,6 +485,7 @@ func _update_highlight() -> void:
 	var row := celestial_list.current() if celestial_list.visible else null
 	var list_row := {"kind": row.kind, "id": row.id} if row else {}
 	var highlighted := ControlDesk.highlighted(hover, list_row, focus.kind, focus.id, focus.active())
+	_highlight_picked = not hover.is_empty() or not list_row.is_empty() or focus.active()
 	var kind: String = highlighted["kind"]
 	var id: String = highlighted["id"]
 	var key := "%s:%s" % [kind, id]
@@ -490,6 +495,16 @@ func _update_highlight() -> void:
 	var entry := Celestials.describe(world, fleet_moons, kind, id) if kind else null
 	var role: String = fleet.topology.role_of(id, world)["role"] if kind == "worker" else ""
 	controls_panel.desk.set_highlight(kind, id, entry.name if entry else id, Celestials.facts(world, entry, fleet, fleet_moons), role, entry.label if entry else "")
+
+
+## The highlighted body on screen for the selection marker ({center, radius}); {} when nothing is
+## picked or the body is off screen.
+func _selection_spot() -> Dictionary:
+	if not _highlight_picked or _highlight_key.is_empty():
+		return {}
+	var kind := _highlight_key.get_slice(":", 0)
+	var id := _highlight_key.substr(kind.length() + 1)
+	return _locate(kind, id)
 
 
 ## Where every worker is now, for the moons that orbit one.

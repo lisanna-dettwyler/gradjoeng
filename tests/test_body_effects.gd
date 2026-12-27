@@ -5,6 +5,27 @@
 extends Suite
 
 
+func test_the_selection_marker_turns_and_breathes_around_the_picked_body() -> void:
+	var shapes := EffectsOverlay.selection_shapes(20.0, 0.0)
+	var kinds := shapes.map(func(shape: Dictionary) -> String: return shape["kind"])
+	equal(kinds, ["glow", "ring", "arc", "arc", "arc", "arc"], "a glow, a ring and four ticks")
+	equal(shapes[2]["radius"], 32.0, "the ticks ride a ring 1.6 radii out")
+	equal(EffectsOverlay.selection_shapes(2.0, 0.0)[2]["radius"], 10.0, "never smaller than 10 px")
+	var later := EffectsOverlay.selection_shapes(20.0, 1.0)
+	near(float(later[2]["from"]) - float(shapes[2]["from"]), EffectsOverlay.SELECTION_TURN, 1e-4, "the ticks turn with time")
+	near(float(shapes[3]["from"]) - float(shapes[2]["from"]), TAU / 4.0, 1e-4, "a quarter turn apart")
+	check(float(shapes[2]["to"]) - float(shapes[2]["from"]) < TAU / 4.0, "each tick leaves a gap")
+	var quiet := EffectsOverlay.selection_shapes(20.0, 0.0)
+	var full := EffectsOverlay.selection_shapes(20.0, PI / 2.0 / EffectsOverlay.SELECTION_BREATH)
+	check(float(full[0]["alpha"]) > float(quiet[0]["alpha"]) and float(full[1]["radius"]) > float(quiet[1]["radius"]), "the glow and the ring breathe")
+	var overlay := EffectsOverlay.new()
+	overlay.show_selection({"center": Vector2(10, 10), "radius": 3.0}, 5.0)
+	equal(overlay.selection, {"center": Vector2(10, 10), "radius": 6.0, "now": 5.0}, "a tiny body gets a 6 px radius")
+	overlay.show_selection({}, 6.0)
+	equal(overlay.selection, {}, "nothing picked, no marker")
+	overlay.free()
+
+
 func test_every_class_has_an_effect_and_a_play_runs_its_course() -> void:
 	for cls in OperatorEvents.CLASSES:
 		check(BodyEffects.TABLE.has(cls), "a row for %s" % cls)

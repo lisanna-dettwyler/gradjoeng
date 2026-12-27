@@ -11,6 +11,14 @@ extends Control
 
 ## {effect, color, progress, center, radius} per effect drawn this frame.
 var shapes: Array[Dictionary] = []
+## The selection marker: {center, radius, now} for the highlighted body, {} for none.
+var selection := {}
+
+const SELECTION := Color("7fe7ff")
+## The marker's ring turns this many radians a second; its glow breathes at this rate.
+const SELECTION_TURN := 0.9
+const SELECTION_BREATH := 2.4
+const SELECTION_TICKS := 4
 
 
 func _init() -> void:
@@ -32,7 +40,51 @@ func show_effects(effects: BodyEffects, locate: Callable, now: float) -> void:
 	queue_redraw()
 
 
+## The highlighted body (the one under the pointer, the list's row or the followed one), located on
+## screen as {center, radius}; {} when nothing is picked. Drawn every frame: a ring of four turning
+## ticks, a breathing inner ring and a soft glow, so the eye finds the selection.
+func show_selection(spot: Dictionary, now: float) -> void:
+	if spot.is_empty():
+		if not selection.is_empty():
+			selection = {}
+			queue_redraw()
+		return
+	selection = {"center": spot["center"], "radius": maxf(float(spot["radius"]), 6.0), "now": now}
+	queue_redraw()
+
+
+## The marker's shapes for a radius, at a time: [{kind: arc|ring|glow, from, to, radius, alpha}];
+## pure, so a test can pin the motion.
+static func selection_shapes(radius: float, now: float) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var ring := maxf(radius * 1.6, 10.0)
+	var breath := 0.5 + 0.5 * sin(now * SELECTION_BREATH)
+	result.append({"kind": "glow", "radius": ring * 1.15, "alpha": 0.05 + 0.05 * breath})
+	result.append({"kind": "ring", "radius": ring * (0.86 + 0.05 * breath), "alpha": 0.35 + 0.25 * breath})
+	var angle := fmod(now * SELECTION_TURN, TAU)
+	for tick in SELECTION_TICKS:
+		var from := angle + tick * TAU / SELECTION_TICKS
+		result.append({"kind": "arc", "from": from, "to": from + TAU / SELECTION_TICKS * 0.55, "radius": ring, "alpha": 0.95})
+	return result
+
+
+func _draw_selection() -> void:
+	if selection.is_empty():
+		return
+	var c: Vector2 = selection["center"]
+	for shape in selection_shapes(float(selection["radius"]), float(selection["now"])):
+		var color := Color(SELECTION, float(shape["alpha"]))
+		match shape["kind"]:
+			"glow":
+				draw_circle(c, float(shape["radius"]), color)
+			"ring":
+				draw_arc(c, float(shape["radius"]), 0.0, TAU, 64, color, 1.0)
+			"arc":
+				draw_arc(c, float(shape["radius"]), float(shape["from"]), float(shape["to"]), 16, color, 2.0)
+
+
 func _draw() -> void:
+	_draw_selection()
 	for shape in shapes:
 		var p: float = shape["progress"]
 		var c: Vector2 = shape["center"]
