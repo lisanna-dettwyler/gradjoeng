@@ -66,9 +66,11 @@ var _selection := Label.new()
 ## What is highlighted and its read-only facts; the groups below are that kind's.
 var highlight_label := Label.new()
 var facts_label := Label.new()
-## A slurm node's facts drawn (HostCard) in place of the fact lines, when main hands the panel its numbers.
-var host_card := HostCard.new()
-var host_data := {}
+## A body's facts drawn (FactCard) in place of the fact lines, when main hands the panel its numbers: a
+## slurm node's (HostFacts) or a Gradient worker's (WorkerFacts).
+var card := FactCard.new()
+var card_kind := ""
+var card_data := {}
 var _groups := VBoxContainer.new()
 var _group_titles: Array[Label] = []
 var _group_lines: Array[Label] = []
@@ -127,7 +129,7 @@ func _init() -> void:
 	column.add_child(_selection)
 	column.add_child(highlight_label)
 	column.add_child(facts_label)
-	column.add_child(host_card)
+	column.add_child(card)
 	_groups.add_theme_constant_override("separation", 3)
 	column.add_child(_groups)
 	_style(_jobs_title, 9, DIM)
@@ -301,17 +303,17 @@ func refresh(now: float, failing_for: float = 0.0) -> void:
 	var controls := desk.controls
 	_show_badges(desk.badges(now))
 	_cluster.text = controls.cluster if controls.cluster else "waiting for the control server"
-	var card := card_shown()
+	var card_ := card_shown()
 	_selection.text = desk.selection_text()
-	_selection.visible = _selection.text != "" and not card
+	_selection.visible = _selection.text != "" and not card_
 	highlight_label.text = desk.header_text()
-	highlight_label.visible = not card
+	highlight_label.visible = not card_
 	var facts := desk.facts()
 	facts_label.text = "\n".join(facts)
-	facts_label.visible = not facts.is_empty() and not card
-	host_card.visible = card
-	if card:
-		host_card.show_host(host_data, controls.inspection_of(desk.highlight["id"]), controls.selected_node == desk.highlight["id"])
+	facts_label.visible = not facts.is_empty() and not card_
+	card.visible = card_
+	if card_:
+		card.show_card(_card_of(controls))
 	_show_groups(desk.groups(), now)
 	_show_jobs(controls, desk.shows_node_jobs())
 	_show_confirm(now)
@@ -327,14 +329,28 @@ func refresh(now: float, failing_for: float = 0.0) -> void:
 	_reveal_new(now)
 
 
-## The slurm node's numbers for the card ({} for anything else): the card shows while the highlighted
-## body is that node.
-func show_host(p_data: Dictionary) -> void:
-	host_data = p_data
+## A body's numbers for its card ("", {} for a body without one): the card shows while the highlighted
+## body is that one.
+func show_card(kind: String, data: Dictionary) -> void:
+	card_kind = kind
+	card_data = data
 
 
 func card_shown() -> bool:
-	return desk.highlight["kind"] == "moon" and not host_data.is_empty() and str(host_data.get("name", "")) == str(desk.highlight["id"])
+	if card_kind == "" or card_data.is_empty() or desk.highlight["kind"] != card_kind:
+		return false
+	return str(card_data.get("id", card_data.get("name", ""))) == str(desk.highlight["id"])
+
+
+## The card for the highlighted body, SELECTED when the server holds that body.
+func _card_of(controls: Controls) -> Dictionary:
+	var id: String = desk.highlight["id"]
+	match card_kind:
+		"moon":
+			return HostFacts.card(card_data, controls.inspection_of(id), controls.selected_node == id)
+		"worker":
+			return WorkerFacts.card(card_data, controls.selected_kind == "worker" and controls.selected_id == id)
+	return {}
 
 
 ## When an arm's confirm box or a fire's outcome appears, it scrolls into view (two frames on,
@@ -398,7 +414,7 @@ func _show_groups(groups: Array[Controls.Group], now: float) -> void:
 		var group := groups[index]
 		_group_titles[index].text = group.title
 		_group_lines[index].text = "\n".join(group.lines)
-		_group_lines[index].visible = not group.lines.is_empty() and not (card_shown() and group.kind == "moon")
+		_group_lines[index].visible = not group.lines.is_empty() and not card_shown()
 	var open := desk.open_pending(now)
 	for action in actions:
 		var button: Button = action_buttons[action.id]
