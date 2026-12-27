@@ -67,3 +67,46 @@ func test_labels_stay_screen_sized_through_a_zoom() -> void:
 	near(LabelPool.scale_for(CameraRig.DISTANCE / 4.0, CameraRig.DISTANCE), 0.25, 1e-6, "four times closer, a quarter the world size")
 	equal(LabelPool.scale_for(0.0, CameraRig.DISTANCE), LabelPool.SCALE_RANGE.x, "never vanishes")
 	equal(LabelPool.scale_for(1e9, CameraRig.DISTANCE), LabelPool.SCALE_RANGE.y, "never explodes")
+
+
+func test_wheel_pan_and_pinch_all_change_the_camera_zoom() -> void:
+	var rig := CameraRig.new()
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	wheel.position = Vector2(300, 200)
+	rig._unhandled_input(wheel)
+	near(rig.goal_distance, CameraRig.DISTANCE / CameraRig.ZOOM, 1e-4, "a wheel notch up zooms in")
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.factor = 2.0
+	rig._unhandled_input(wheel)
+	near(rig.goal_distance, CameraRig.DISTANCE * CameraRig.ZOOM, 1e-4, "a precise wheel step of factor 2 is two notches out")
+	var before := rig.goal_distance
+	var pan := InputEventPanGesture.new()
+	pan.delta = Vector2(0, -60)
+	pan.position = Vector2(300, 200)
+	rig._unhandled_input(pan)
+	check(rig.goal_distance < before, "a two-finger scroll up zooms in")
+	before = rig.goal_distance
+	pan.delta = Vector2(0, 60)
+	rig._unhandled_input(pan)
+	check(rig.goal_distance > before, "and down zooms out")
+	before = rig.goal_distance
+	var pinch := InputEventMagnifyGesture.new()
+	pinch.factor = 1.5
+	pinch.position = Vector2(300, 200)
+	rig._unhandled_input(pinch)
+	near(rig.goal_distance, before / 1.5, 1e-4, "a pinch apart zooms in by its factor")
+	pinch.factor = 1.0 / 1.5
+	rig._unhandled_input(pinch)
+	near(rig.goal_distance, before, 1e-4, "a pinch together zooms back out")
+	pinch.factor = 0.5
+	for i in 200:
+		rig._unhandled_input(pinch)
+	equal(rig.goal_distance, CameraRig.DISTANCE_RANGE.y, "clamped at the ceiling")
+	var released := InputEventMouseButton.new()
+	released.button_index = MOUSE_BUTTON_WHEEL_UP
+	released.pressed = false
+	rig._unhandled_input(released)
+	equal(rig.goal_distance, CameraRig.DISTANCE_RANGE.y, "a wheel release is not a notch")
+	rig.free()

@@ -13,6 +13,8 @@ const SWAY := 0.22
 const SWAY_PERIOD := 150.0
 const DRAG := 0.005
 const ZOOM := 1.18
+## Zoom per pixel of a trackpad pan: 120 px of two-finger scroll is about one wheel notch.
+const PAN_ZOOM := 0.0014
 const ZOOM_SETTLE := 0.18
 const DISTANCE_RANGE := Vector2(6.0, 400.0)
 const PITCH_RANGE := Vector2(-0.2, 1.45)
@@ -38,6 +40,8 @@ func _init() -> void:
 
 
 func fit() -> float:
+	if not is_inside_tree():
+		return 1.0
 	var size := get_viewport().get_visible_rect().size
 	return maxf(1.0, FIT_WIDTH / (size.aspect() * DISTANCE))
 
@@ -59,9 +63,19 @@ func follow(shake: float, delta: float) -> void:
 	look_at(look + jitter, Vector3.UP)
 
 
-## The goal distance after one wheel notch, inside the range.
-static func notch(goal: float, closer: bool) -> float:
-	return clampf(goal / ZOOM if closer else goal * ZOOM, DISTANCE_RANGE.x, DISTANCE_RANGE.y)
+## The goal distance after `notches` wheel notches (negative = farther), inside the range.
+static func notch(goal: float, closer: bool, notches: float = 1.0) -> float:
+	return clampf(goal / pow(ZOOM, notches) if closer else goal * pow(ZOOM, notches), DISTANCE_RANGE.x, DISTANCE_RANGE.y)
+
+
+## The goal distance after a trackpad pan of `delta` pixels (two-finger scroll: up zooms in, like
+## the wheel) or a pinch by `factor` (greater than 1 = fingers apart = closer).
+static func pan_zoom(goal: float, delta: Vector2) -> float:
+	return clampf(goal * exp(delta.y * PAN_ZOOM), DISTANCE_RANGE.x, DISTANCE_RANGE.y)
+
+
+static func magnify_zoom(goal: float, factor: float) -> float:
+	return clampf(goal / maxf(factor, 1e-3), DISTANCE_RANGE.x, DISTANCE_RANGE.y)
 
 
 ## Where the look point moves so `point` stays under the cursor while the distance scales by `k`.
@@ -70,9 +84,11 @@ static func zoom_about(look: Vector3, point: Vector3, k: float) -> Vector3:
 
 
 ## The point under the cursor on the orbital plane through the look point; the look point itself
-## when the cursor looks away from the plane.
+## when the cursor looks away from the plane (or before the rig has a viewport).
 func plane_point(mouse: Vector2) -> Vector3:
 	var look := look_point()
+	if not is_inside_tree():
+		return look
 	var origin := project_ray_origin(mouse)
 	var normal := project_ray_normal(mouse)
 	if absf(normal.y) < 1e-4:
@@ -83,12 +99,14 @@ func plane_point(mouse: Vector2) -> Vector3:
 	return origin + normal * t
 
 
-func _zoom(closer: bool, mouse: Vector2) -> void:
+## Sets the goal distance, keeping the point under the cursor in place while free (the followed body
+## stays the centre while one is followed).
+func zoom_to(goal: float, mouse: Vector2) -> void:
 	var was := goal_distance
-	goal_distance = notch(goal_distance, closer)
-	if anchored or goal_distance == was:
+	goal_distance = goal
+	if anchored or goal == was:
 		return
-	var look := zoom_about(look_point(), plane_point(mouse), goal_distance / was)
+	var look := zoom_about(look_point(), plane_point(mouse), goal / was)
 	pan = (look - anchor).limit_length(PAN_RANGE)
 
 
@@ -98,6 +116,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		pitch = clampf(pitch + event.relative.y * DRAG, PITCH_RANGE.x, PITCH_RANGE.y)
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_zoom(true, event.position)
+			zoom_to(notch(goal_distance, true, maxf(event.factor, 0.05)), event.position)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_zoom(false, event.position)
+			zoom_to(notch(goal_distance, false, maxf(event.factor, 0.05)), event.position)
+	elif event is InputEventPanGesture:
+		zoom_to(pan_zoom(goal_distance, event.delta), event.position)
+	elif event is InputEventMagnifyGesture:
+		zoom_to(magnify_zoom(goal_distance, event.factor), event.position)
