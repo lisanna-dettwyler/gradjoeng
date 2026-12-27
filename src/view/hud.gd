@@ -74,6 +74,11 @@ var feeds_folded := false
 var feeds_tab := false
 var fold := 0.0
 var _feeds_tab: Button
+## Unfolded over the tree the feeds are a log to read: each on a dark box (LOG_PAD around it), every
+## line at full strength (no fading by age, no glow), the tree's rows reflowing above the boxes.
+const LOG_PAD := 6.0
+var _feed_back: Panel
+var _traffic_back: Panel
 ## While the fleet band is hidden a tab at the bottom centre says `b` brings it back (a click does the
 ## same); the feeds and the panels sit above it as they do above the band.
 signal fleet_requested
@@ -167,6 +172,8 @@ func _ready() -> void:
 		traffic.add_child(line)
 		_messages.push_front(line)
 	sensor.add_child(traffic)
+	_feed_back = _log_box(feed)
+	_traffic_back = _log_box(traffic)
 
 	place_feeds()
 
@@ -194,7 +201,40 @@ func tree_room() -> Rect2:
 	var top := header_bottom + FEED_TOP_GAP
 	var width := get_viewport().get_visible_rect().size.x if get_viewport() else 1152.0
 	var left := FEED_MARGIN + _left_inset
-	return Rect2(left, top, maxf(width - left - FEED_MARGIN - _right_inset, 1.0), maxf(_window_height() - _inset - FEED_MARGIN - top, 1.0))
+	var bottom := _window_height() - _inset - FEED_MARGIN
+	if log_over_tree():
+		for feed: Control in [_feed, _traffic]:
+			if feed.visible:
+				bottom = minf(bottom, feed.global_position.y - LOG_PAD - FEED_MARGIN)
+	return Rect2(left, top, maxf(width - left - FEED_MARGIN - _right_inset, 1.0), maxf(bottom - top, 1.0))
+
+
+## The dark box under a feed while the log shows over the tree, right under the feed in the layer.
+func _log_box(feed: Control) -> Panel:
+	var back := Panel.new()
+	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	back.add_theme_stylebox_override("panel", _header_box())
+	back.visible = false
+	_sensor.add_child(back)
+	_sensor.move_child(back, feed.get_index())
+	return back
+
+
+## The rect of a feed's rows that say something (its empty rows above them take no box); the feed's
+## own rect when none does.
+static func text_rect(feed: Control) -> Rect2:
+	var rect := Rect2()
+	var found := false
+	for child in feed.get_children():
+		if child is Label and child.visible and not child.text.is_empty():
+			rect = child.get_global_rect() if not found else rect.merge(child.get_global_rect())
+			found = true
+	return rect if found else feed.get_global_rect()
+
+
+## Whether the feeds are the log over the tree (unfolded while the tab shows).
+func log_over_tree() -> bool:
+	return feeds_tab and not feeds_folded
 
 
 ## A small bottom tab in the panels' style, hidden until it has a place; a click runs `on_pressed`.
@@ -303,6 +343,8 @@ static func bottom_offsets(minimum: Vector2, bottom: float, side: float, from_ri
 func set_feeds(folded: bool, tab: bool) -> void:
 	feeds_folded = folded
 	feeds_tab = tab
+	for line in _messages:
+		line.add_theme_constant_override("shadow_outline_size", 0 if log_over_tree() else 7)
 
 
 ## The feeds slide down past the window's edge and fade as `fold` rises toward where they are
@@ -324,6 +366,17 @@ func _fold_feeds(delta: float) -> void:
 	_feeds_tab.modulate.a = eased if not feeds_tab else 1.0
 	_feeds_tab.text = FEEDS_TAB_FOLDED if feeds_folded else FEEDS_TAB_OPEN
 	_fit(_feeds_tab, Control.PRESET_BOTTOM_LEFT, bottom_offsets(FEEDS_TAB_SIZE, -FEED_MARGIN - _inset, FEED_MARGIN + _left_inset, false))
+	for pair in [[_feed, _feed_back], [_traffic, _traffic_back]]:
+		var back: Panel = pair[1]
+		if back == null:
+			continue
+		var feed: Control = pair[0]
+		back.visible = feeds_tab and feed.visible
+		if back.visible:
+			var rect := text_rect(feed).grow(LOG_PAD)
+			back.position = rect.position
+			back.size = rect.size
+			back.modulate.a = feed.modulate.a
 
 
 ## The height the headline feed may take: from FEED_TOP_GAP under the header box to its bottom edge.
@@ -423,9 +476,9 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 		var left := _flash_until - Time.get_unix_time_from_system()
 		_flash.modulate.a = clampf(left / FLASH_SECONDS * 2.0, 0.0, 1.0)
 		_flash.visible = left > 0.0
-	_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe, feed_width(), true)
+	_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe, feed_width(), true, log_over_tree())
 	_show_quiet(world)
-	_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe)
+	_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe, 0.0, false, log_over_tree())
 	place_feeds()
 	_fold_feeds(get_process_delta_time())
 	if _banner:
@@ -487,7 +540,7 @@ func feed_width() -> float:
 ## The feed's labels, one per line, newest first. With a width each line is cut to one line of
 ## it with an ellipsis, except the line under the pointer, which shows its whole text wrapped under
 ## its text column. With `markers` each line is led by its tone's glyph (Palette.marker).
-func _fill(labels: Array[Label], lines: Array[Bodies.Headline], now: float, fade_time: float, color_of: Callable, describe: Callable, width: float = 0.0, markers: bool = false) -> void:
+func _fill(labels: Array[Label], lines: Array[Bodies.Headline], now: float, fade_time: float, color_of: Callable, describe: Callable, width: float = 0.0, markers: bool = false, plain: bool = false) -> void:
 	var measure := Callable()
 	if width > 0.0 and not labels.is_empty():
 		var font := labels[0].get_theme_font("font")
@@ -508,7 +561,7 @@ func _fill(labels: Array[Label], lines: Array[Bodies.Headline], now: float, fade
 		if width > 0.0:
 			text = TextWrap.join(TextWrap.wrap(text, width, indent, measure)) if row == hovered else fit_line(text, width, measure)
 		label.text = text
-		var fade := maxf(1.0 - (now - line.born) / fade_time, 0.15) * (1.0 - row * 0.05)
+		var fade := 1.0 if plain else maxf(1.0 - (now - line.born) / fade_time, 0.15) * (1.0 - row * 0.05)
 		label.modulate = Color(color_of.call(line.tone), fade)
 
 

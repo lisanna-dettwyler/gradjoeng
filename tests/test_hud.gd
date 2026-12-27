@@ -113,3 +113,49 @@ func test_the_hidden_fleet_band_leaves_a_b_tab_at_the_bottom_centre() -> void:
 	hud._place_fleet_tab()
 	equal([hud.fleet_tab_shown(), hud._fleet_tab.visible], [false, false], "the band back, the tab gone")
 	hud.free()
+
+
+func test_the_log_over_the_tree_reads_plain_and_the_tree_stops_above_it() -> void:
+	var hud := Hud.new(false, "")
+	(Engine.get_main_loop() as SceneTree).root.add_child(hud)
+	equal(hud.log_over_tree(), false, "the solar system's feeds are no log over the tree")
+	hud.set_feeds(true, true)
+	equal(hud.log_over_tree(), false, "folded away")
+	var whole := hud.tree_room()
+	hud.set_feeds(false, true)
+	equal(hud.log_over_tree(), true, "unfolded over the tree")
+	hud._feed.position = Vector2(14.0, 400.0)
+	hud._traffic.position = Vector2(600.0, 380.0)
+	var room := hud.tree_room()
+	near(room.end.y, 380.0 - Hud.LOG_PAD - Hud.FEED_MARGIN, 0.01, "the tree stops above the higher feed's box")
+	equal(room.end.y < whole.end.y, true, "less room than with the feeds folded")
+	var label := Label.new()
+	var labels: Array[Label] = [label]
+	var lines: Array[Bodies.Headline] = [Bodies.Headline.new("old news", "info", 0.0, "", "")]
+	var text := func(line: Bodies.Headline) -> String: return line.text
+	hud._fill(labels, lines, 100.0, Hud.HEADLINE_FADE, Palette.tone, text)
+	near(label.modulate.a, 0.15, 0.01, "an old line fades in the solar system")
+	hud._fill(labels, lines, 100.0, Hud.HEADLINE_FADE, Palette.tone, text, 0.0, false, true)
+	near(label.modulate.a, 1.0, 0.01, "over the tree it reads at full strength")
+	label.free()
+	var box := VBoxContainer.new()
+	box.position = Vector2(10.0, 100.0)
+	var rows: Array[Label] = []
+	for text_of in ["", "", "one", "two"]:
+		var row := Label.new()
+		row.text = text_of
+		rows.append(row)
+		box.add_child(row)
+	rows[0].position = Vector2(0.0, 0.0)
+	rows[0].size = Vector2(80.0, 12.0)
+	rows[1].position = Vector2(0.0, 12.0)
+	rows[1].size = Vector2(80.0, 12.0)
+	rows[2].position = Vector2(0.0, 24.0)
+	rows[2].size = Vector2(80.0, 12.0)
+	rows[3].position = Vector2(0.0, 36.0)
+	rows[3].size = Vector2(80.0, 12.0)
+	near(Hud.text_rect(box).position.y, rows[2].get_global_rect().position.y, 0.01, "the box starts at the first row that says something")
+	near(Hud.text_rect(box).end.y, rows[3].get_global_rect().end.y, 0.01, "and ends under the last")
+	check(Hud.text_rect(box).position.y > box.position.y, "the empty rows above take no box")
+	box.free()
+	hud.free()
