@@ -4,7 +4,7 @@
 
 class_name ControlsPanel
 extends PanelContainer
-## The controls panel at the right edge: the mode and ARMED badges, the selection, each control
+## The controls panel at the right edge: the ARMED badge, the selection, each control
 ## group's live lines and a plain button per control (its dashboard key first), the jobs on the
 ## selected node, the confirm box while an arm is pending (the server's confirm text, the exact
 ## command the fire runs, the countdown, a reason line when the control takes one, FIRE and CANCEL),
@@ -30,7 +30,7 @@ const DIM := Color(1, 1, 1, 0.55)
 const FILL := Color(0.02, 0.02, 0.06, 0.78)
 const EDGE := Color(0.78, 0.74, 1.0, 0.35)
 const CONFIRM_FILL := Color(0.16, 0.05, 0.05, 0.9)
-const TONES := {"dry": Color("ffd27f"), "real": Color("ff5d5d"), "armed": Color("ff5d5d"), "dim": Color(1, 1, 1, 0.45), "warn": Color("ffd27f"), "error": Color("ff5d5d")}
+const TONES := {"armed": Color("ff5d5d"), "dim": Color(1, 1, 1, 0.45), "warn": Color("ffd27f"), "error": Color("ff5d5d")}
 ## The reason line's own prompt, when the control names none.
 const REASON_PLACEHOLDER := "reason (optional, goes in the drain)"
 const FOOTER := "c closes · a toggles ARMED · a key arms its control, the same key again fires it · esc cancels"
@@ -291,7 +291,7 @@ func _show_groups(groups: Array[Controls.Group], now: float) -> void:
 		_rebuild_groups(groups)
 	for index in groups.size():
 		var group := groups[index]
-		_group_titles[index].text = desk.controls.group_title(group)
+		_group_titles[index].text = group.title
 		_group_lines[index].text = "\n".join(group.lines)
 		_group_lines[index].visible = not group.lines.is_empty()
 	var open := desk.open_pending(now)
@@ -365,7 +365,7 @@ func _build_confirm_box() -> void:
 	_style(confirm_label, 10, TEXT)
 	confirm_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(confirm_label)
-	_style(runs_label, 9, TONES["dry"])
+	_style(runs_label, 9, TONES["warn"])
 	runs_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(runs_label)
 	_style(countdown_label, 10, TEXT, true)
@@ -402,7 +402,7 @@ func _show_confirm(now: float) -> void:
 	reason_edit.visible = open.reason
 	reason_edit.placeholder_text = open.prompt if open.prompt else REASON_PLACEHOLDER
 	fire_button.disabled = desk.awaiting != ""
-	fire_button.text = "FIRE (%s)" % open.mode.to_upper() if open.mode else "FIRE"
+	fire_button.text = "FIRE"
 
 
 static func _box(fill: Color, edge: Color) -> StyleBoxFlat:

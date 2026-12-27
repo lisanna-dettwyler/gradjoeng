@@ -31,13 +31,13 @@ func test_title_is_the_instance_name_alone() -> void:
 	equal(Header.title_line(), [{"text": "Greydient", "tone": "title"}])
 
 
-func test_mode_row_carries_the_control_badges() -> void:
-	equal(Header.mode_segments({}), [], "no control server: no mode row")
-	var parts := Header.mode_segments({"mode": "dry-run", "armed_for": 42.7, "hold": true, "alerts": 2})
-	equal(Header.join(parts), "DRY-RUN · ARMED 42s · HOLD · ALERT ×2")
-	equal(parts.map(func(part: Dictionary) -> String: return part["tone"]), ["good", "bad", "bad", "bad"])
-	equal(Header.mode_segments({"mode": "real"})[0]["tone"], "warn", "the real mode is amber")
-	equal(Header.join(Header.mode_segments({"armed_for": 3.0})), "ARMED 3s", "no leading separator without a mode")
+func test_ops_row_carries_the_control_badges() -> void:
+	equal(Header.ops_segments({}), [], "no control server: no ops row")
+	var parts := Header.ops_segments({"armed_for": 42.7, "hold": true, "alerts": 2})
+	equal(Header.join(parts), "ARMED 42s · HOLD · ALERT ×2")
+	equal(parts.map(func(part: Dictionary) -> String: return part["tone"]), ["bad", "bad", "bad"])
+	equal(Header.ops_segments({"armed_for": 0.0, "hold": false}), [], "nothing on: no row")
+	equal(Header.join(Header.ops_segments({"hold": true})), "HOLD", "no leading separator on the first segment")
 
 
 func test_pool_counts_per_pool() -> void:
@@ -74,15 +74,15 @@ func test_evaluation_rows_count_the_newest_active_evaluation() -> void:
 func test_rows_make_a_compact_box_of_label_and_value() -> void:
 	var transmission := Transmission.new()
 	var rows := Header.rows("10:15:00 PM", fleet(), World.new(), transmission, {})
-	equal(labels(rows), ["arm", "x86", "evals", "link", "clock"], "no mode row without a control server")
+	equal(labels(rows), ["arm", "x86", "evals", "link", "clock"], "no ops row without a control server")
 	equal(value(rows, "arm"), "3 up · 1 busy · 1 idle · 1 drained")
 	equal(value(rows, "x86"), "1 up · 1 busy · 0 idle · 1 down")
 	equal(value(rows, "link"), "LINK OK")
 	equal(value(rows, "clock"), "10:15:00 PM")
 	equal(Header.status_line(rows), "arm 3 up · 1 busy · 1 idle · 1 drained   x86 1 up · 1 busy · 0 idle · 1 down   evals none in flight   link LINK OK   clock 10:15:00 PM")
-	var full := Header.rows("t", Fleet.new(), World.new(), transmission, {"mode": "dry-run", "mq_depth": 4, "main_tip": "abcdef0123", "disk_worst": "x86-3", "disk_pct": 81})
-	equal(labels(full), ["mode", "fleet", "evals", "mq", "disk", "link", "clock"])
-	equal(value(full, "mode"), "DRY-RUN")
+	var full := Header.rows("t", Fleet.new(), World.new(), transmission, {"armed_for": 12.0, "mq_depth": 4, "main_tip": "abcdef0123", "disk_worst": "x86-3", "disk_pct": 81})
+	equal(labels(full), ["ops", "fleet", "evals", "mq", "disk", "link", "clock"])
+	equal(value(full, "ops"), "ARMED 12s")
 	equal(value(full, "fleet"), "waiting for feed")
 	equal(value(full, "mq"), "4 deep · main abcdef0")
 	equal(value(full, "disk"), "worst x86-3 81%")

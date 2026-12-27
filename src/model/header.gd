@@ -27,13 +27,10 @@ static func title_line() -> Array[Dictionary]:
 	return [segment(TITLE, "title")]
 
 
-## The mode row's segments: what the control server reports (DRY-RUN or REAL, ARMED Ns, HOLD,
-## ALERT ×N); empty without a control server.
-static func mode_segments(control: Dictionary) -> Array[Dictionary]:
+## The ops row's segments: what the control server reports (ARMED Ns, HOLD, ALERT ×N); empty
+## while none of them is on.
+static func ops_segments(control: Dictionary) -> Array[Dictionary]:
 	var parts: Array[Dictionary] = []
-	var mode := str(control.get("mode", ""))
-	if mode:
-		parts.append(segment(mode.to_upper(), "good" if mode == "dry-run" else "warn"))
 	var armed := float(control.get("armed_for", 0.0))
 	if armed > 0.0:
 		parts.append(segment(" · ARMED %ds" % int(armed) if parts else "ARMED %ds" % int(armed), "bad"))
@@ -106,13 +103,13 @@ static func link_text(transmission: Transmission) -> Dictionary:
 	return segment("LINK OK", "good")
 
 
-## The box's rows under the title: the mode (while a control server reports one), the fleet per
+## The box's rows under the title: the ops row (while ARMED, a hold or an alert is on), the fleet per
 ## pool, the evaluations, what the control server adds (merge queue, worst disk), the link, the clock.
 static func rows(clock: String, fleet: Fleet, world: World, transmission: Transmission, control: Dictionary) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	var mode := mode_segments(control)
-	if not mode.is_empty():
-		result.append(row("mode", mode))
+	var ops := ops_segments(control)
+	if not ops.is_empty():
+		result.append(row("ops", ops))
 	var pools := pool_counts(fleet) if fleet else {}
 	if pools.is_empty():
 		result.append(row("fleet", [segment("waiting for feed", "dim")]))

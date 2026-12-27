@@ -4,8 +4,8 @@
 
 class_name Controls
 extends RefCounted
-## Snapshot of a control server, the operator side of the console: the mode (dry-run or real), the
-## ARMED toggle and how long it stays on, the selected node and job, the control groups with their
+## Snapshot of a control server, the operator side of the console: the ARMED toggle and how long it
+## stays on, the selected node and job, the control groups with their
 ## live lines and their actions (a key, a label, what each needs, whether it may run now and why
 ## not), the newest results. Parsed from the JSON the server answers on `GET /control/state`, see
 ## README. The arm window is the server's own two-press rule, mirrored here for the countdown. Pure.
@@ -17,7 +17,6 @@ const RESULTS := 8
 ## The toggle's key and the panel's own key; every action carries its key from the server.
 const KEY_ARMED := "A"
 const KEY_PANEL := "C"
-const MODES := {"dry-run": "DRY-RUN", "real": "REAL"}
 
 
 ## One control: the dashboard's own key and label, what it needs selected, whether the server arms it
@@ -51,8 +50,6 @@ class Group:
 	var title := ""
 	var kind := "moon"
 	var role := ""
-	## The mode the group's controls run in when it differs from the server's ("" when the same).
-	var mode := ""
 	var lines: PackedStringArray = []
 	var actions: Array[Action] = []
 
@@ -69,7 +66,6 @@ class Pending:
 	var since := 0.0
 	var reason := false
 	var prompt := ""
-	var mode := ""
 
 	func left(now: float) -> float:
 		return maxf(0.0, seconds - (now - since))
@@ -78,7 +74,8 @@ class Pending:
 		return left(now) > 0.0
 
 
-var mode := ""
+## Whether a server has answered at all (a snapshot was parsed).
+var answered := false
 var armed := false
 var armed_for := 0.0
 var cluster := ""
@@ -108,7 +105,7 @@ static func parse(snapshot: Variant) -> Controls:
 	var controls := Controls.new()
 	if not snapshot is Dictionary:
 		return controls
-	controls.mode = _text(snapshot.get("mode"))
+	controls.answered = true
 	controls.armed = _flag(snapshot.get("armed", false))
 	controls.armed_for = _number(snapshot.get("armed_for"))
 	controls.cluster = _text(snapshot.get("cluster"))
@@ -137,7 +134,6 @@ static func parse(snapshot: Variant) -> Controls:
 		var kind := _text(row.get("kind")).to_lower()
 		group.kind = kind if kind else "moon"
 		group.role = _text(row.get("role")).to_lower()
-		group.mode = _text(row.get("mode")).to_lower()
 		for line in row.get("lines") if row.get("lines") is Array else []:
 			if line is String and line:
 				group.lines.append(line)
@@ -168,19 +164,7 @@ static func parse(snapshot: Variant) -> Controls:
 
 ## Whether a server has answered at all.
 func known() -> bool:
-	return mode != ""
-
-
-func mode_text() -> String:
-	return MODES.get(mode, mode.to_upper())
-
-
-## A group's title with its own mode after it when that differs from the server's (`SCALING · DRY-RUN`
-## on a real server): the operator sees what a fire would do before arming.
-func group_title(group: Group) -> String:
-	if group.mode and group.mode != mode:
-		return "%s · %s" % [group.title, MODES.get(group.mode, group.mode.to_upper())]
-	return group.title
+	return answered
 
 
 ## Seconds the ARMED toggle still has at `now`, counted down from the snapshot; 0 when off.
@@ -188,9 +172,9 @@ func armed_left(now: float) -> float:
 	return maxf(0.0, armed_for - (now - received)) if armed else 0.0
 
 
-## The dictionary the header's mode row reads: the mode, the live ARMED countdown, the hold.
+## The dictionary the header's ops row reads: the live ARMED countdown, the hold.
 func header(now: float) -> Dictionary:
-	return {"mode": mode, "armed_for": armed_left(now), "hold": hold, "alerts": 0}
+	return {"armed_for": armed_left(now), "hold": hold, "alerts": 0}
 
 
 func actions() -> Array[Action]:
@@ -258,7 +242,6 @@ static func pending_from(answer: Dictionary, now: float, key: String = "") -> Pe
 	pending.target = _text(answer.get("target"))
 	pending.confirm = _text(answer.get("confirm"))
 	pending.runs = _text(answer.get("runs"))
-	pending.mode = _text(answer.get("mode"))
 	pending.reason = _flag(answer.get("reason", false))
 	var seconds := _number(answer.get("seconds"))
 	pending.seconds = seconds if seconds > 0.0 else ARM_SECONDS

@@ -4,7 +4,7 @@
 
 extends Suite
 
-const ARM := {"control": "drain", "target": "n1", "confirm": "lab: D drains n1 (dry-run)", "runs": "scontrol update nodename=n1 state=drain", "seconds": 10.0, "mode": "dry-run"}
+const ARM := {"control": "drain", "target": "n1", "confirm": "lab: D drains n1", "runs": "scontrol update nodename=n1 state=drain", "seconds": 10.0}
 
 
 func panel() -> ControlsPanel:
@@ -21,7 +21,7 @@ func panel() -> ControlsPanel:
 func test_panel_shows_badges_selection_and_a_button_per_control() -> void:
 	var panel_ := panel()
 	panel_.refresh(100.0)
-	equal(panel_.badge_texts(), PackedStringArray(["DRY-RUN", "ARMED 170s"]))
+	equal(panel_.badge_texts(), PackedStringArray(["ARMED 170s"]))
 	equal(panel_.button_captions(), PackedStringArray(["D  drain node", "U  resume node", "I  inspect pod", "X  delete pod", "K  cancel job", "H  cluster hold"]))
 	check(panel_.action_buttons["cancel"].disabled, "a control the server disables")
 	equal(panel_.action_buttons["cancel"].tooltip_text, "select a job", "with the reason as its tooltip")
@@ -50,7 +50,7 @@ func test_panel_shows_the_confirm_box_while_an_arm_is_pending() -> void:
 	equal(panel_.runs_label.text, "runs: " + ARM["runs"])
 	equal(panel_.countdown_label.text, "FIRE within 8 s: D again, or the button")
 	check(panel_.reason_edit.visible, "the drain takes a reason")
-	equal(panel_.fire_button.text, "FIRE (DRY-RUN)")
+	equal(panel_.fire_button.text, "FIRE")
 	equal(panel_.action_buttons["drain"].text, "D  FIRE drain node (8 s)")
 	panel_.desk.cancel(103.0)
 	panel_.refresh(103.0)
@@ -64,16 +64,16 @@ func test_disarming_dims_the_buttons_in_the_same_refresh() -> void:
 	var panel_ := panel()
 	panel_.refresh(100.0)
 	check(not panel_.action_buttons["drain"].disabled)
-	panel_.desk.answer("/control/armed", true, {"armed": false, "armed_for": 0.0, "mode": "dry-run"}, 100.0)
+	panel_.desk.answer("/control/armed", true, {"armed": false, "armed_for": 0.0}, 100.0)
 	panel_.refresh(100.0)
 	check(panel_.action_buttons["drain"].disabled and panel_.action_buttons["delete"].disabled, "held back at once")
 	equal(panel_.action_buttons["drain"].tooltip_text, "ARMED off")
 	check(not panel_.action_buttons["inspect"].disabled)
-	equal(panel_.badge_texts(), PackedStringArray(["DRY-RUN", "SAFE"]))
-	panel_.desk.answer("/control/armed", true, {"armed": true, "armed_for": 180.0, "mode": "dry-run"}, 100.0)
+	equal(panel_.badge_texts(), PackedStringArray(["SAFE"]))
+	panel_.desk.answer("/control/armed", true, {"armed": true, "armed_for": 180.0}, 100.0)
 	panel_.refresh(100.0)
 	check(not panel_.action_buttons["drain"].disabled)
-	equal(panel_.badge_texts(), PackedStringArray(["DRY-RUN", "ARMED 180s"]))
+	equal(panel_.badge_texts(), PackedStringArray(["ARMED 180s"]))
 	panel_.tab.free()
 	panel_.free()
 

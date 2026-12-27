@@ -7,7 +7,7 @@ extends Suite
 
 static func snapshot() -> Dictionary:
 	return {
-		"mode": "dry-run", "armed": true, "armed_for": 170.0, "armed_until": 1000.0, "cluster": "lab (dev)",
+		"armed": true, "armed_for": 170.0, "armed_until": 1000.0, "cluster": "lab (dev)",
 		"hold": false, "hold_mismatch": false, "busy": null, "action": "lab: n1 selected", "result": "",
 		"selected": {"node": "n1", "job": "7", "kind": "", "id": "", "name": "", "role": ""},
 		"nodes": [{"name": "n1", "state": "idle", "reason": "none", "partition": "p"}, {"name": "n2", "state": "allocated", "reason": "none", "partition": "p"}],
@@ -22,20 +22,20 @@ static func snapshot() -> Dictionary:
 				{"id": "cancel", "key": "K", "label": "cancel job", "needs": "job", "two_press": true, "mutates": true, "enabled": false, "hint": "select a job"},
 				{"id": "hold", "key": "H", "label": "cluster hold", "needs": "", "two_press": true, "mutates": true, "enabled": true, "hint": ""},
 				{"key": "Z", "label": "no id"}]},
-			{"id": "scale", "title": "SCALING", "kind": "worker", "role": "dispatcher", "mode": "dry-run", "lines": ["pool-a: target 3 · replicas 3"],
+			{"id": "scale", "title": "SCALING", "kind": "worker", "role": "dispatcher", "lines": ["pool-a: target 3 · replicas 3"],
 				"controls": [
 					{"id": "scale_up", "key": "U", "label": "target +1 (hold)", "needs": "partition", "two_press": false, "mutates": true, "reason": true, "prompt": "hold minutes (default 30)", "enabled": true, "hint": ""},
 					{"id": "set_min", "key": "N", "label": "set min", "needs": "partition", "two_press": false, "mutates": true, "reason": true, "prompt": "min nodes", "enabled": true, "hint": ""}]},
 			{"id": "exec", "title": "EXEC HOST", "kind": "worker", "role": "exec_host", "lines": [],
 				"controls": [{"id": "stop_host", "key": "T", "label": "stop host", "needs": "exec_host", "two_press": false, "mutates": true, "reason": false, "enabled": true, "hint": ""}]}],
-		"results": [{"seq": 1, "at": "11:00PM", "text": "ARMED on (dry-run) for 180 s"}, {"seq": 2, "at": "11:01PM", "text": "ARM delete n1: lab: X again (10s) deletes pod w-n1"}],
+		"results": [{"seq": 1, "at": "11:00PM", "text": "ARMED on for 180 s"}, {"seq": 2, "at": "11:01PM", "text": "ARM delete n1: lab: X again (10s) deletes pod w-n1"}],
 		"polled_at": 999.0, "poll_error": "", "log_seq": 2, "alerts": 0}
 
 
 func test_parse_reads_the_server_state() -> void:
 	var controls := Controls.parse(snapshot())
-	equal([controls.mode, controls.armed, controls.armed_for, controls.cluster], ["dry-run", true, 170.0, "lab (dev)"])
-	equal(controls.mode_text(), "DRY-RUN")
+	check(controls.known(), "a parsed snapshot is an answer")
+	equal([controls.armed, controls.armed_for, controls.cluster], [true, 170.0, "lab (dev)"])
 	equal([controls.selected_node, controls.selected_job], ["n1", "7"])
 	equal(controls.busy, "", "a null busy reads as none")
 	equal(controls.nodes.size(), 2)
@@ -45,10 +45,7 @@ func test_parse_reads_the_server_state() -> void:
 	equal(controls.groups[0].title, "FLEET")
 	equal([controls.groups[0].role, controls.groups[1].kind, controls.groups[1].role, controls.groups[2].role], ["", "worker", "dispatcher", "exec_host"], "a worker group may be for one role")
 	equal([controls.action_of("scale_up").prompt, controls.action_of("set_min").prompt, controls.action_of("drain").prompt], ["hold minutes (default 30)", "min nodes", ""], "a control's prompt for its text line")
-	equal([controls.groups[1].mode, controls.groups[0].mode], ["dry-run", ""], "a group may run in its own mode")
-	equal([controls.group_title(controls.groups[1]), controls.group_title(controls.groups[0])], ["SCALING", "FLEET"], "the same mode as the server: the plain title")
-	controls.mode = "real"
-	equal([controls.group_title(controls.groups[1]), controls.group_title(controls.groups[0])], ["SCALING · DRY-RUN", "FLEET"], "a group behind the server's mode says so")
+	equal([controls.groups[1].title, controls.groups[0].title], ["SCALING", "FLEET"])
 	equal([controls.by_key("U", "moon").id, controls.by_key("U", "worker").id, controls.by_key("T", "moon")], ["resume", "scale_up", null], "a key is scoped to its kind")
 	equal(controls.groups[0].lines, PackedStringArray(["2 nodes: 1 allocated, 1 idle", "1 running · 1 pending"]), "only text lines")
 	equal(controls.actions().size(), 9, "a control without an id is dropped")
@@ -68,10 +65,10 @@ func test_parse_reads_the_server_state() -> void:
 func test_parse_tolerates_nothing_and_junk() -> void:
 	var nothing := Controls.parse(null)
 	check(not nothing.known())
-	equal([nothing.mode, nothing.armed, nothing.groups.size(), nothing.results.size()], ["", false, 0, 0])
-	equal(nothing.header(0.0), {"mode": "", "armed_for": 0.0, "hold": false, "alerts": 0})
-	var junk := Controls.parse({"mode": 3, "armed": "yes", "armed_for": "x", "groups": "x", "nodes": [1, "a", {"name": 5}], "selected": "n1", "results": {"a": 1}})
-	equal(junk.mode, "3")
+	equal([nothing.armed, nothing.groups.size(), nothing.results.size()], [false, 0, 0])
+	equal(nothing.header(0.0), {"armed_for": 0.0, "hold": false, "alerts": 0})
+	var junk := Controls.parse({"armed": "yes", "armed_for": "x", "groups": "x", "nodes": [1, "a", {"name": 5}], "selected": "n1", "results": {"a": 1}})
+	check(junk.known(), "junk from a server is still an answer")
 	equal(junk.armed_for, 0.0)
 	equal(junk.nodes.size(), 1)
 	equal(junk.nodes[0]["name"], "5")
@@ -104,12 +101,12 @@ func test_header_counts_the_armed_window_down() -> void:
 	equal(controls.armed_left(100.0), 170.0)
 	equal(controls.armed_left(150.0), 120.0)
 	equal(controls.armed_left(400.0), 0.0, "never below zero")
-	equal(controls.header(150.0), {"mode": "dry-run", "armed_for": 120.0, "hold": false, "alerts": 0})
-	equal(Header.join(Header.mode_segments(controls.header(150.0))), "DRY-RUN · ARMED 120s", "what the header box shows")
+	equal(controls.header(150.0), {"armed_for": 120.0, "hold": false, "alerts": 0})
+	equal(Header.join(Header.ops_segments(controls.header(150.0))), "ARMED 120s", "what the header box shows")
 	controls.armed = false
 	equal(controls.armed_left(100.0), 0.0, "off: no countdown whatever the server's number")
 	controls.hold = true
-	equal(Header.join(Header.mode_segments(controls.header(100.0))), "DRY-RUN · HOLD")
+	equal(Header.join(Header.ops_segments(controls.header(100.0))), "HOLD")
 
 
 func test_keys_are_the_dashboards_own() -> void:
@@ -138,8 +135,8 @@ func test_jobs_on_a_node_and_the_selection_line() -> void:
 
 
 func test_a_pending_arm_counts_its_window_down() -> void:
-	var pending := Controls.pending_from({"control": "delete", "target": "n1", "confirm": "lab: X again (10s) deletes pod w-n1", "runs": "kubectl delete pod w-n1", "seconds": 9.6, "mode": "dry-run"}, 100.0, "x")
-	equal([pending.id, pending.key, pending.target, pending.mode], ["delete", "X", "n1", "dry-run"])
+	var pending := Controls.pending_from({"control": "delete", "target": "n1", "confirm": "lab: X again (10s) deletes pod w-n1", "runs": "kubectl delete pod w-n1", "seconds": 9.6}, 100.0, "x")
+	equal([pending.id, pending.key, pending.target], ["delete", "X", "n1"])
 	equal(pending.confirm, "lab: X again (10s) deletes pod w-n1")
 	equal(pending.runs, "kubectl delete pod w-n1")
 	near(pending.left(105.0), 4.6)

@@ -422,7 +422,7 @@ func _on_fleet(snapshot: Fleet) -> void:
 	world.observe_substitutions(snapshot.substitutions, snapshot.substitution_sources)
 
 
-## The control server: its state feeds the header's mode row and the controls panel (which exists
+## The control server: its state feeds the header's ops row and the controls panel (which exists
 ## without it, and says so), a selected moon becomes its node.
 func _open_control(options: Cli) -> void:
 	control_poll = ControlPoll.new(options.control_url, options.control_poll)

@@ -260,13 +260,13 @@ func answer(path: String, ok: bool, answer_: Dictionary, now: float) -> Dictiona
 			var fired := pending
 			pending = null
 			var what := "%s %s" % [str(answer_.get("control", fired.id if fired else "")), str(answer_.get("target", ""))]
-			_notify("FIRE %s sent (%s)" % [what.strip_edges(), str(answer_.get("mode", controls.mode))], false, now)
+			_notify("FIRE %s sent" % what.strip_edges(), false, now)
 		PATH_ARMED:
 			controls.armed = Controls._flag(answer_.get("armed", false))
 			controls.armed_for = Controls._number(answer_.get("armed_for"))
 			controls.received = now
 			_gate_armed()
-			_notify("ARMED on for %d s (%s)" % [int(controls.armed_for), controls.mode_text()] if controls.armed else "ARMED off", false, now)
+			_notify("ARMED on for %d s" % int(controls.armed_for) if controls.armed else "ARMED off", false, now)
 		PATH_SELECT:
 			client_selected = true
 			controls.selected_node = str(answer_.get("node", controls.selected_node))
@@ -320,13 +320,12 @@ func notice_text(now: float) -> String:
 	return notice if notice and now - notice_at < NOTICE_SECONDS else ""
 
 
-## The badges above the controls: the mode, ARMED with its countdown (SAFE when off), HOLD, busy;
+## The badges above the controls: ARMED with its countdown (SAFE when off), HOLD, busy;
 ## `control: unreachable` until a server has answered.
 func badges(now: float) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	if not controls.known():
 		return [{"text": "control: unreachable", "tone": "error"}]
-	result.append({"text": controls.mode_text(), "tone": "real" if controls.mode == "real" else "dry"})
 	var left := controls.armed_left(now)
 	result.append({"text": "ARMED %ds" % ceili(left), "tone": "armed"} if left > 0.0 else {"text": "SAFE", "tone": "dim"})
 	if controls.hold:
