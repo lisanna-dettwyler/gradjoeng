@@ -1,0 +1,115 @@
+# SPDX-FileCopyrightText: 2026 Wavelens GmbH <info@wavelens.io>
+#
+# SPDX-License-Identifier: MIT
+
+extends Suite
+
+
+func _reset() -> void:
+	TreeLayout.clear()
+	TreeLayout.blend = 0.0
+	TreeLayout.unit = 0.08
+
+
+func test_a_body_glides_between_its_orbit_and_its_row_and_one_without_a_row_fades() -> void:
+	_reset()
+	var orbit := Vector3(40.0, 0.0, 0.0)
+	equal(TreeLayout.at("worker", "w1", orbit), orbit, "no tree: the orbit")
+	TreeLayout.targets["worker:w1"] = Vector3(10.0, 2.0, 0.0)
+	TreeLayout.blend = 1.0
+	equal(TreeLayout.at("worker", "w1", orbit), Vector3(10.0, 2.0, 0.0), "the tree: the row's place")
+	equal(TreeLayout.at("worker", "w2", orbit), orbit, "a body without a row keeps its orbit")
+	equal(TreeLayout.alpha("worker", "w1"), 1.0)
+	equal(TreeLayout.alpha("build", "e1/b1"), 0.0, "and fades out with the tree")
+	equal(TreeLayout.dressing(), 0.0, "the rings and links are gone")
+	TreeLayout.blend = 0.5
+	equal(TreeLayout.at("worker", "w1", orbit), Vector3(25.0, 1.0, 0.0), "halfway: halfway (smoothstep is 0.5 at 0.5)")
+	near(TreeLayout.alpha("build", "e1/b1"), 0.5)
+	near(TreeLayout.radius("worker", 1.2), lerpf(1.2, 6.0 * 0.08, 0.5), 1e-6, "the radius glides from its own to its row's pixels")
+	TreeLayout.blend = 0.25
+	near(TreeLayout.eased(), 0.15625, 1e-6, "eased in")
+	_reset()
+	equal(TreeLayout.radius("evaluation", 0.36), 0.36, "no tree: its own radius")
+
+
+func test_rows_glide_to_their_new_places_when_the_tree_reflows() -> void:
+	_reset()
+	TreeLayout.aim({"sun:": Vector2(40.0, 100.0), "worker:w1": Vector2(60.0, 115.0)})
+	equal(TreeLayout.slots["sun:"], Vector2(40.0, 100.0), "a new row starts in its place")
+	TreeLayout.aim({"sun:": Vector2(40.0, 100.0), "worker:w1": Vector2(60.0, 145.0)})
+	equal(TreeLayout.slots["worker:w1"], Vector2(60.0, 115.0), "a known row is still where it was")
+	TreeLayout.settle(TreeLayout.REFLOW * 10.0)
+	near(TreeLayout.slots["worker:w1"].y, 145.0, 0.01, "and glides over")
+	TreeLayout.aim({"sun:": Vector2(40.0, 100.0)})
+	check(not TreeLayout.slots.has("worker:w1"), "a row that left is forgotten")
+	_reset()
+
+
+func test_the_rows_sit_at_a_fixed_pitch_indented_by_depth_with_an_edge_per_parent_and_child() -> void:
+	var rows: Array[Dictionary] = [
+		{"key": "sun:", "kind": "sun", "id": "", "depth": 0, "parent": "", "name": "s", "color": Color.WHITE, "facts": ""},
+		{"key": "worker:w1", "kind": "worker", "id": "w1", "depth": 1, "parent": "sun:", "name": "w", "color": Color.WHITE, "facts": ""},
+		{"key": "moon:m1", "kind": "moon", "id": "m1", "depth": 2, "parent": "worker:w1", "name": "m", "color": Color.WHITE, "facts": "", "size": FleetMoons.SIZE_MAX},
+	]
+	var placed := TreeLayout.place(rows, Rect2(0.0, 100.0, 600.0, 300.0))
+	equal([placed["pitch"], placed["columns"], placed["dropped"]], [TreeLayout.PITCH_MAX, 1, 0])
+	var left := 0.0
+	equal(placed["slots"]["sun:"], Vector2(left + TreeLayout.LEFT + 7.0, 107.5), "the root's body at the top")
+	equal(placed["slots"]["worker:w1"], Vector2(left + TreeLayout.LEFT + TreeLayout.INDENT + 6.0, 122.5), "indented once")
+	equal(placed["slots"]["moon:m1"], Vector2(left + TreeLayout.LEFT + 2.0 * TreeLayout.INDENT + 5.5, 137.5), "twice, a big moon's radius")
+	equal(placed["edges"], [{"parent": "sun:", "child": "worker:w1"}, {"parent": "worker:w1", "child": "moon:m1"}])
+	equal(placed["rows"][1]["room"], left + TreeLayout.COLUMN_MAX - placed["slots"]["worker:w1"].x - 6.0 - TreeLayout.LABEL_GAP, "the label gets the rest of the column")
+
+
+func test_too_many_rows_tighten_the_pitch_then_open_columns_then_drop_the_tail() -> void:
+	var rows: Array[Dictionary] = []
+	for index in 30:
+		rows.append({"key": "build:%d" % index, "kind": "build", "id": str(index), "depth": 1, "parent": "", "name": "b", "color": Color.WHITE, "facts": ""})
+	var placed := TreeLayout.place(rows, Rect2(0.0, 0.0, 900.0, 360.0))
+	equal([placed["pitch"], placed["columns"], placed["dropped"]], [12.0, 1, 0], "30 rows in 360 px: the pitch tightens to 12")
+	for index in 70:
+		rows.append({"key": "build:%d" % (30 + index), "kind": "build", "id": str(30 + index), "depth": 1, "parent": "", "name": "b", "color": Color.WHITE, "facts": ""})
+	placed = TreeLayout.place(rows, Rect2(0.0, 0.0, 900.0, 300.0))
+	equal([placed["pitch"], placed["columns"], placed["dropped"]], [TreeLayout.PITCH_MIN, 3, 19], "100 rows in 300 px: three columns of 27 at the tightest pitch, 19 dropped")
+	equal(placed["slots"]["build:27"].x, placed["slots"]["build:0"].x + 300.0, "the second column starts a column's width over")
+	equal(placed["slots"]["build:27"].y, placed["slots"]["build:0"].y, "at the top")
+	equal(TreeLayout.capacity(Rect2(0.0, 0.0, 900.0, 300.0)), 81)
+
+
+func test_the_rows_of_a_world_in_tree_order_with_the_builds_while_they_fit() -> void:
+	_reset()
+	var world := World.new()
+	world.apply(Effects.WorkerMessage.new("w1", true, "assign_job", 320))
+	world.apply(Effects.EvaluationChanged.new("e1", "queued"))
+	world.update(0.1)
+	world.apply(Effects.EvaluationChanged.new("e2", "building"))
+	for build in ["b1", "b2", "b3"]:
+		world.apply(Effects.BuildChanged.new(build, "e2", "building"))
+	world.update(0.1)
+	var keys := func(rows: Array[Dictionary]) -> Array: return rows.map(func(row: Dictionary) -> String: return row["key"])
+	var rows := TreeLayout.rows(world, Fleet.new(), null, 100)
+	equal(keys.call(rows), ["sun:", "worker:w1", "evaluation:e2", "build:e2/b1", "build:e2/b2", "build:e2/b3", "evaluation:e1"], "the server, the worker, the evaluations newest first with their builds")
+	equal(rows.map(func(row: Dictionary) -> int: return row["depth"]), [0, 1, 1, 2, 2, 2, 1])
+	equal([rows[1]["parent"], rows[3]["parent"], rows[6]["parent"]], ["sun:", "evaluation:e2", "sun:"])
+	equal(rows[0]["name"], Header.TITLE)
+	equal(rows[2]["facts"], "building · 3 builds · 3 building")
+	equal(rows[3]["facts"], "building")
+	rows = TreeLayout.rows(world, Fleet.new(), null, 6)
+	equal(keys.call(rows), ["sun:", "worker:w1", "evaluation:e2", "evaluation:e1"], "with room for six rows the builds go without")
+
+
+func test_a_workers_facts_name_its_role_state_cpu_and_jobs() -> void:
+	var worker := Bodies.Worker.new("w1", 0.0, 0.0)
+	worker.cpu = 37.4
+	equal(TreeLayout.worker_facts(worker, {"role": Topology.ROLE_DISPATCHER, "which": "x86"}, 3), "dispatches to x86 · cpu 37% · 3 jobs")
+	equal(TreeLayout.worker_facts(worker, {"role": Topology.ROLE_EXEC_HOST, "which": ""}, 1), "exec host · cpu 37% · 1 job")
+	worker.connected = false
+	equal(TreeLayout.worker_facts(worker, {"role": "", "which": ""}, 0), "offline")
+
+
+func test_a_label_cuts_its_facts_first_then_its_name() -> void:
+	equal(TreeOverlay.fit("name", "facts here", 20), {"name": "name", "facts": "facts here"})
+	equal(TreeOverlay.fit("name", "facts here and more", 14), {"name": "name", "facts": "facts h…"})
+	equal(TreeOverlay.fit("name", "facts", 8), {"name": "name", "facts": ""}, "fewer than four glyphs left: no facts")
+	equal(TreeOverlay.fit("longername", "facts", 6), {"name": "longe…", "facts": ""})
+	equal(TreeOverlay.fit("name", "facts", 0), {"name": "", "facts": ""})

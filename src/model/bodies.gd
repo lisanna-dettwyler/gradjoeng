@@ -40,7 +40,13 @@ class Worker:
 	var target: float
 	var angle: float
 	var heat := 1.0
-	var position := Vector3.ZERO
+	var _orbit := Vector3.ZERO
+	## Where the worker is: on its ring, or gliding to its row of the tree view.
+	var position: Vector3:
+		get:
+			return TreeLayout.at("worker", id, _orbit)
+		set(value):
+			_orbit = value
 	var cpu: Variant = null
 	var smoothed_cpu := 0.0
 	var network: Variant = null
@@ -69,7 +75,12 @@ class Worker:
 
 class Cache:
 	var id: String
-	var position := Vector3.ZERO
+	var _orbit := Vector3.ZERO
+	var position: Vector3:
+		get:
+			return TreeLayout.at("cache", id, _orbit)
+		set(value):
+			_orbit = value
 	var flash := 1.0
 	var born: float
 
@@ -86,6 +97,8 @@ class Offer:
 
 class Build:
 	var id: String
+	## The evaluation the build belongs to (its tree row's key is "<evaluation>/<build>").
+	var evaluation_id := ""
 	var derivation_build: String
 	var state := "created"
 	var index: int
@@ -104,7 +117,7 @@ class Build:
 
 	var position: Vector3:
 		get:
-			return electron.position
+			return TreeLayout.at("build", "%s/%s" % [evaluation_id, id], electron.position)
 
 	var visible: bool:
 		get:
@@ -136,7 +149,7 @@ class Vm:
 
 	var position: Vector3:
 		get:
-			return electron.position
+			return TreeLayout.at("vm", id, electron.position)
 
 	func _init(p_id: String, p_worker_id: String, p_electron: Electron) -> void:
 		id = p_id
@@ -176,7 +189,7 @@ class Evaluation:
 
 	var position: Vector3:
 		get:
-			return electron.position
+			return TreeLayout.at("evaluation", id, electron.position)
 
 	var finished: bool:
 		get:

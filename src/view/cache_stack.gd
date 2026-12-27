@@ -48,8 +48,8 @@ static func lit(disc: int, flash: float) -> float:
 	return GLOW_REST + GLOW_LIT * flash * share * share
 
 
-func place(at: Vector3, time: float, flash: float, tint: Color) -> void:
-	transform = Transform3D(Basis(Vector3.UP, time * SPIN).scaled(Vector3.ONE * SIZE), at)
+func place(at: Vector3, time: float, flash: float, tint: Color, size: float = SIZE) -> void:
+	transform = Transform3D(Basis(Vector3.UP, time * SPIN).scaled(Vector3.ONE * size), at)
 	for index in _discs.size():
 		var material := _discs[index]
 		material.albedo_color = Color(tint, 1.0)

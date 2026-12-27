@@ -79,9 +79,10 @@ var lens := ColorRect.new()
 var satellites := {}
 var stacks := {}
 var eye := Vector3.ZERO
-## The flat view: the same layout and bodies without the flash (no glow, comets, trails, sparks,
+## The tree view: the same bodies without the flash (no glow, comets, trails, sparks,
 ## prominences, sky or lens), two-tone discs in muted colours, no labels of its own (the
-## FlatOverlay carries them).
+## TreeOverlay carries them); the bodies' positions, radii and the dressing (orbit rings, links,
+## shards) follow TreeLayout.blend, so they glide between the two views.
 var flat := false
 var _built := false
 var _environment_node: WorldEnvironment
@@ -264,19 +265,22 @@ func _material(shader: Shader) -> ShaderMaterial:
 
 
 func _links(world: World) -> void:
+	var dressing := TreeLayout.dressing()
+	if dressing <= 0.0:
+		return
 	links.material_override.set_shader_parameter("offset", fmod(world.time * LINK_DOT_SPEED, LINK_DOT_SPACING))
 	for worker in world.workers.values():
 		if not worker.connected:
 			if worker.link > 0.0:
-				_broken_link(World.server_position(), worker.position, worker.link)
+				_broken_link(World.server_position(), worker.position, worker.link * dressing)
 			continue
 		var lit := flicker(worker.link)
 		if lit > 0.0:
-			_link(World.server_position(), worker.position, (0.5 + worker.heat) * lit)
+			_link(World.server_position(), worker.position, (0.5 + worker.heat) * lit * dressing)
 	for moon in world.vms.values():
 		var worker: Bodies.Worker = world.workers.get(moon.worker_id)
 		if worker:
-			_link(worker.position, moon.position, (0.3 + moon.link) * moon.alpha)
+			_link(worker.position, moon.position, (0.3 + moon.link) * moon.alpha * dressing)
 
 
 static func flicker(progress: float) -> float:
@@ -315,15 +319,19 @@ func _link(start: Vector3, end: Vector3, energy: float) -> void:
 
 
 func _orbits(world: World) -> void:
+	var dressing := TreeLayout.dressing()
+	if dressing <= 0.0:
+		return
 	for evaluation in world.evaluations.values():
 		var color := Palette.shade(Palette.state(evaluation.phase), 0.035 + evaluation.flash * 0.12)
-		_orbit_ring(evaluation.electron, Color(color, evaluation.alpha))
+		var alpha: float = evaluation.alpha * dressing
+		_orbit_ring(evaluation.electron, Color(color, alpha))
 		for build in evaluation.visible_builds():
 			if not build.electron.host.begins_with("evaluation:"):
-				_orbit_ring(build.electron, Color(Palette.shade(Palette.state(build.state), 0.06), evaluation.alpha * build.alpha))
+				_orbit_ring(build.electron, Color(Palette.shade(Palette.state(build.state), 0.06), alpha * build.alpha))
 		for shard in evaluation.shards.values():
 			if not shard.merging:
-				_orbit_ring(shard.electron, Color(color, evaluation.alpha))
+				_orbit_ring(shard.electron, Color(color, alpha))
 
 
 func _orbit_ring(electron: Electron, color: Color) -> void:
@@ -372,7 +380,12 @@ func _echoes(world: World) -> void:
 				glows.add(at, 0.09 + ring * 0.15 + swell * 0.2, Color(echo.color, fade), Color(RING, 0.15, 0, 0))
 
 
+## The sun sits where the server is (the origin, or its row of the tree, shrunk to the row).
 func _server(world: World) -> void:
+	var centre := World.server_position()
+	sun.position = centre
+	sun.scale = Vector3.ONE * (TreeLayout.radius("sun", World.SUN_RADIUS) / World.SUN_RADIUS)
+	chromosphere.position = centre
 	chromosphere.material_override.set_shader_parameter("energy", 1.0 + world.core_flash * 0.3)
 	for flare in world.fx:
 		if flare is Flare:
@@ -380,14 +393,14 @@ func _server(world: World) -> void:
 			var width := clampf(flare.height * 0.12, 0.06, 0.35)
 			for strand in STRANDS.size():
 				var seed := float(flare.get_instance_id() % 97 + strand * 31) / 128.0
-				prominences.add_frame(frame, Vector3.ZERO, Color(0, 0, seed, flare.fade), Color(flare.spread, flare.lifted(STRANDS[strand]), width, flare.reach))
+				prominences.add_frame(frame, centre, Color(0, 0, seed, flare.fade), Color(flare.spread, flare.lifted(STRANDS[strand]), width, flare.reach))
 
 
 func _caches(world: World) -> void:
 	for cache in world.caches.values():
 		var link := Palette.shade(Palette.CACHE, 0.25 + cache.flash * 0.5)
 		ribbons.dashed(World.server_position(), cache.position, link, 0.025, CACHE_DASH, CACHE_GAP)
-		_satellite(cache.id).place(cache.position, world.time, 0.0 if flat else cache.flash)
+		_satellite(cache.id).place(cache.position, world.time, 0.0 if flat else cache.flash, Satellite.SIZE * TreeLayout.radius("cache", CACHE_RADIUS) / CACHE_RADIUS)
 		var age: float = world.time - cache.born
 		labels.show_text(Detection.decoded(world.cache_label(cache), age, hash(cache.id)), cache.position + Vector3.DOWN * 2.0, Palette.CACHE.lightened(0.3), CACHE_TEXT)
 
@@ -415,17 +428,18 @@ func _workers(world: World) -> void:
 				at += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * OFFLINE_JITTER * offline
 			heat *= worker.link
 		var pulse := 0.5 + 0.5 * sin(world.time * 3.0 + at.x)
-		var behind := at + (at - eye).normalized() * WORKER_RADIUS
+		var radius := TreeLayout.radius("worker", WORKER_RADIUS)
+		var behind := at + (at - eye).normalized() * radius
 		glows.add(behind, 1.9 + heat * 0.85 + pulse * 0.14, Palette.shade(color.lerp(Palette.ATMOSPHERE, 0.5), (0.7 + heat * 0.6) * 0.3))
 		if flat:
-			bodies.add(at, WORKER_RADIUS, tint(color), Color(0.3, 0, 0, 0))
+			bodies.add(at, radius, tint(color), Color(0.3, 0, 0, 0))
 		else:
-			planets.add(at, WORKER_RADIUS, color, Color(planet_seed(worker.id), heat, offline, -1.0 if worker.cpu == null else worker.smoothed_cpu))
+			planets.add(at, radius, color, Color(planet_seed(worker.id), heat, offline, -1.0 if worker.cpu == null else worker.smoothed_cpu))
 		var label := world.worker_label(worker)
 		if worker.cpu != null and worker.connected:
 			label += "  %d%%" % roundi(worker.cpu)
 		label = Detection.decoded(label, world.time - worker.born, hash(worker.id))
-		labels.show_text(garbled(label, OFFLINE_GARBLE * offline), at + Vector3.UP * (WORKER_RADIUS + 0.9), color, WORKER_TEXT)
+		labels.show_text(garbled(label, OFFLINE_GARBLE * offline), at + Vector3.UP * (radius + 0.9), color, WORKER_TEXT)
 
 
 static func garbled(text: String, odds: float) -> String:
@@ -440,23 +454,26 @@ static func garbled(text: String, odds: float) -> String:
 func _evaluations(world: World) -> void:
 	for evaluation in world.evaluations.values():
 		var color := Palette.state(evaluation.phase)
-		var alpha: float = evaluation.alpha
+		var alpha: float = evaluation.alpha * TreeLayout.alpha("evaluation", evaluation.id)
 		var at: Vector3 = evaluation.position
 		ribbons.trail(evaluation.electron.trail, Color(color, alpha), 0.15)
 		glows.add(at, 0.48 + evaluation.flash * 0.68, Palette.shade(color, alpha * (0.6 + evaluation.flash * 0.8)))
-		bodies.add(at, EVALUATION_RADIUS, Color(tint(color), alpha), Color(0.28, 0, 0, 0))
+		bodies.add(at, TreeLayout.radius("evaluation", EVALUATION_RADIUS), Color(tint(color), alpha), Color(0.28, 0, 0, 0))
 		var age: float = world.time - evaluation.born
 		_evaluation_text(evaluation, at, color, alpha, age, world.time)
 		for build in evaluation.visible_builds():
 			_build(build, alpha * build.alpha)
+		var dressing := TreeLayout.dressing()
+		if dressing <= 0.0:
+			continue
 		if not evaluation.shards.is_empty():
-			glows.add(at, EVALUATION_RADIUS * 2.4, Color(Palette.SHARD, alpha * 0.7), Color(RING, 0.2, 0, 0))
+			glows.add(at, EVALUATION_RADIUS * 2.4, Color(Palette.SHARD, alpha * dressing * 0.7), Color(RING, 0.2, 0, 0))
 		for shard in evaluation.shards.values():
-			ribbons.trail(shard.electron.trail, Color(color, alpha * 0.8), 0.1)
-			glows.add(shard.electron.position, 0.4 + evaluation.flash * 0.5, Palette.shade(color, alpha * 0.6))
-			bodies.add(shard.electron.position, SHARD_RADIUS, Color(tint(color), alpha), Color(0.28, 0, 0, 0))
+			ribbons.trail(shard.electron.trail, Color(color, alpha * dressing * 0.8), 0.1)
+			glows.add(shard.electron.position, 0.4 + evaluation.flash * 0.5, Palette.shade(color, alpha * dressing * 0.6))
+			bodies.add(shard.electron.position, SHARD_RADIUS, Color(tint(color), alpha * dressing), Color(0.28, 0, 0, 0))
 			if not shard.merging:
-				_evaluation_text(evaluation, shard.electron.position, color, alpha, age, world.time)
+				_evaluation_text(evaluation, shard.electron.position, color, alpha * dressing, age, world.time)
 
 
 func _evaluation_text(evaluation: Bodies.Evaluation, at: Vector3, color: Color, alpha: float, age: float, time: float) -> void:
@@ -498,7 +515,7 @@ func _substituters(world: World) -> void:
 		var flash: float = entry.flash
 		var color: Color = entry.color
 		glows.add(at, 1.2 + flash * 1.8, Palette.shade(color, 0.25 + flash * 0.7))
-		_stack(entry.id).place(at, world.time, 0.0 if flat else flash, tint(color))
+		_stack(entry.id).place(at, world.time, 0.0 if flat else flash, tint(color), CacheStack.SIZE * TreeLayout.radius("beacon", SUBSTITUTER_RADIUS) / SUBSTITUTER_RADIUS)
 		labels.show_text(entry.glyph, at + Vector3.UP * 1.7, Color(color, 0.6 + flash * 0.4), SUBSTITUTER_TEXT * 0.9)
 		labels.show_text(entry.display, at + Vector3.DOWN * 1.7, Color(color, 0.45 + flash * 0.55), SUBSTITUTER_TEXT)
 		shown[entry.id] = true
@@ -520,47 +537,54 @@ func _moon_color(moon: Bodies.Vm) -> Color:
 func _vms(world: World) -> void:
 	for moon in world.vms.values():
 		var color := _moon_color(moon)
+		var alpha: float = moon.alpha * TreeLayout.alpha("vm", moon.id)
 		if moon.lit:
-			glows.add(moon.position, 0.45 + moon.flash * 0.6, Palette.shade(color, moon.alpha * (0.6 + moon.flash * 0.8)))
-		bodies.add(moon.position, MOON_RADIUS, Color(tint(color), moon.alpha), Color(0.3, 0, 0, 0))
+			glows.add(moon.position, 0.45 + moon.flash * 0.6, Palette.shade(color, alpha * (0.6 + moon.flash * 0.8)))
+		bodies.add(moon.position, TreeLayout.radius("vm", MOON_RADIUS), Color(tint(color), alpha), Color(0.3, 0, 0, 0))
 		if moon.lit and world.names.has(moon.job_id):
-			labels.show_text(world.names[moon.job_id], moon.position + Vector3.UP * 0.8, Color(LABEL, moon.alpha), EVALUATION_TEXT * 0.8)
+			labels.show_text(world.names[moon.job_id], moon.position + Vector3.UP * 0.8, Color(LABEL, alpha), EVALUATION_TEXT * 0.8)
 
 
 ## The fleet's hosts as moons: a faint ring per pool at the centre and one around each worker
 ## that has moons, the moon lit by its pool colour while it builds, a selection halo, a mote per
 ## running job, the host's name beneath.
 func _fleet_moons(moons: FleetMoons) -> void:
+	var dressing := TreeLayout.dressing()
 	for ring in moons.rings():
-		if ring["alpha"] <= 0.0:
+		if ring["alpha"] <= 0.0 or dressing <= 0.0:
 			continue
 		var frame := Basis.from_scale(Vector3(ring["radius"], 1.0, ring["radius"])).rotated(Vector3.RIGHT, -ring["tilt"])
-		orbits.add_frame(frame, ring["centre"], Palette.shade(ring["color"], 0.05 * ring["alpha"]), Color(ORBIT_WIDTH * 1.4, 0, 0, 0))
+		orbits.add_frame(frame, ring["centre"], Palette.shade(ring["color"], 0.05 * ring["alpha"] * dressing), Color(ORBIT_WIDTH * 1.4, 0, 0, 0))
 	for moon in moons.moons.values():
 		if moon.alpha <= 0.0:
 			continue
 		var color: Color = moons.color_of(moon)
-		var glow := Palette.shade(color, moon.alpha * (0.15 + 0.55 * moon.lit + 0.6 * moon.flash))
-		glows.add(moon.position, moon.size * (1.6 + 0.8 * moon.flash), glow)
+		var alpha: float = moon.alpha * TreeLayout.alpha("moon", moon.name)
+		var size := TreeLayout.radius("moon", moon.size, TreeLayout.moon_pixels(moon.size))
+		var glow := Palette.shade(color, alpha * (0.15 + 0.55 * moon.lit + 0.6 * moon.flash))
+		glows.add(moon.position, size * (1.6 + 0.8 * moon.flash), glow)
 		if moon.name == moons.selected:
-			glows.add(moon.position, moon.size * (2.3 + 0.15 * sin(moons.time * 4.0)), Color(Color.WHITE, 0.8 * moon.alpha), Color(RING, 0.18, 0, 0))
+			glows.add(moon.position, size * (2.3 + 0.15 * sin(moons.time * 4.0)), Color(Color.WHITE, 0.8 * alpha), Color(RING, 0.18, 0, 0))
 		var shade := Palette.shade(color, 0.35 + 0.65 * moon.lit)
 		if flat:
-			bodies.add(moon.position, moon.size, Color(tint(color), moon.alpha), Color(0.3, 0, 0, 0))
+			bodies.add(moon.position, size, Color(tint(color), alpha), Color(0.3, 0, 0, 0))
 		else:
-			fleet_moons.add(moon.position, moon.size, Color(shade, moon.alpha), Color(moon.phase, 1.0 if moon.cracked else 0.0, 1.0 if moon.dark else 0.0, planet_seed(moon.name)))
+			fleet_moons.add(moon.position, size, Color(shade, alpha), Color(moon.phase, 1.0 if moon.cracked else 0.0, 1.0 if moon.dark else 0.0, planet_seed(moon.name)))
 		for mote in FleetMoons.motes(moon, moons.time):
-			glows.add(mote, MOTE_RADIUS * 3.0, Palette.shade(Palette.PROGRESS, moon.alpha * 0.9))
-			glows.add(mote, MOTE_RADIUS, Palette.shade(Color.WHITE, moon.alpha))
-		var label := Color(color if moon.lit > 0.6 else LABEL, moon.alpha * (0.45 + 0.55 * moon.lit))
-		labels.show_text(moon.name, moon.position + Vector3.DOWN * (moon.size + 0.7), label, FLEET_MOON_TEXT)
+			glows.add(mote, MOTE_RADIUS * 3.0, Palette.shade(Palette.PROGRESS, alpha * 0.9))
+			glows.add(mote, MOTE_RADIUS, Palette.shade(Color.WHITE, alpha))
+		var label := Color(color if moon.lit > 0.6 else LABEL, alpha * (0.45 + 0.55 * moon.lit))
+		labels.show_text(moon.name, moon.position + Vector3.DOWN * (size + 0.7), label, FLEET_MOON_TEXT)
 
 
 func _build(build: Bodies.Build, alpha: float) -> void:
 	var color := Palette.state(build.state)
+	alpha *= TreeLayout.alpha("build", "%s/%s" % [build.evaluation_id, build.id])
+	if alpha <= 0.0:
+		return
 	ribbons.trail(build.electron.trail, Color(color, alpha * 0.8), 0.06, maxi(build.electron.trail.size() - 10, 0))
 	glows.add(build.position, 0.34 + build.flash * 0.42, Palette.shade(color, alpha * (1.1 + build.flash) * 0.5))
-	bodies.add(build.position, BUILD_RADIUS, Color(tint(color), alpha), Color(0.35, 0, 0, 0))
+	bodies.add(build.position, TreeLayout.radius("build", BUILD_RADIUS), Color(tint(color), alpha), Color(0.35, 0, 0, 0))
 
 
 func _sparks(world: World) -> void:

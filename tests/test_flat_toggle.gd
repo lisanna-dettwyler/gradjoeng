@@ -7,7 +7,7 @@ extends Suite
 const PATH := "user://test-flat-toggle.cfg"
 
 
-func test_toggling_the_flat_view_keeps_the_camera_and_the_selection_and_is_remembered() -> void:
+func test_toggling_the_tree_view_keeps_the_camera_and_the_selection_and_is_remembered() -> void:
 	Settings.forget(PATH)
 	var main: Node3D = load("res://src/main.gd").new()
 	main.settings_path = PATH
@@ -20,12 +20,12 @@ func test_toggling_the_flat_view_keeps_the_camera_and_the_selection_and_is_remem
 	main._set_flat(true)
 	equal(main.flat, true)
 	equal(main.view.flat, true, "the view went flat")
-	equal(main.flat_overlay.visible, true, "the labels overlay shows")
+	equal(TreeLayout.blend, 0.0, "the bodies glide over the next frames, not at the toggle")
 	equal([main.focus.kind, main.focus.id], ["worker", "w1"], "the selection is untouched")
 	equal([main.rig.distance, main.rig.goal_distance], [33.0, 31.0], "the camera is untouched")
 	equal(Settings.load_flat(false, PATH), true, "remembered")
 	main._set_flat(false)
-	equal([main.flat, main.view.flat, main.flat_overlay.visible], [false, false, false])
+	equal([main.flat, main.view.flat], [false, false])
 	equal([main.focus.kind, main.focus.id], ["worker", "w1"], "the selection is still untouched")
 	equal(Settings.load_flat(true, PATH), false, "remembered off")
 	main._set_flat(true, false)
@@ -33,5 +33,5 @@ func test_toggling_the_flat_view_keeps_the_camera_and_the_selection_and_is_remem
 	Settings.forget(PATH)
 	main.view.free()
 	main.rig.free()
-	main.flat_overlay.free()
+	main.tree_overlay.free()
 	main.free()

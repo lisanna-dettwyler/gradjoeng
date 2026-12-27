@@ -679,7 +679,6 @@ func test_a_source_named_like_a_binary_cache_is_that_cache_and_not_a_second_body
 	check(facts.any(func(line: String) -> bool: return line.contains("×7 substituted from here")), "and the feed's count")
 	check(Header.legend(world).contains("Main Cache ×7 (binary cache)"), "the legend still counts it and says what it is")
 	equal(world.substituters.folded_count("c1"), 7)
-	equal(FlatLabels.text("cache", {"name": "Main Cache", "fetched": 7}), "binary cache Main Cache\nfinished builds pushed here · 7 fetched")
 
 
 func test_banner_fades_in_when_workers_idle_and_hides_when_busy() -> void:

@@ -59,7 +59,7 @@ var _flash_until := 0.0
 var _inset := 0.0
 var _right_inset := 0.0
 var _left_inset := 0.0
-## Whether the flat view is on (the legend says so).
+## Whether the tree view is on (the legend says so).
 var flat := false
 ## Share of the window the headline feed may use before its lines are cut.
 const FEED_SHARE := 0.55
@@ -153,7 +153,7 @@ func _ready() -> void:
 
 
 ## The screen rectangles the HUD's boxes cover (the header, the feeds, the fleet band, the
-## controls panel and its tab, the list, a flashed hint): the flat view's labels keep clear of them.
+## controls panel and its tab, the list, a flashed hint).
 func occupied() -> Array[Rect2]:
 	var rects: Array[Rect2] = []
 	var boxes: Array = [_header, _feed, _traffic, _fleet, _controls, _list, _flash]
@@ -163,6 +163,16 @@ func occupied() -> Array[Rect2]:
 		if box and box.visible and box.is_inside_tree():
 			rects.append(box.get_global_rect())
 	return rects
+
+
+## The room the tree view lays its rows in: from FEED_TOP_GAP under the header box to FEED_MARGIN
+## above the fleet band (or the window's bottom), between the list and the controls panel.
+func tree_room() -> Rect2:
+	var header_bottom := _header.position.y + _header.size.y if _header else HEADER_AT.y
+	var top := header_bottom + FEED_TOP_GAP
+	var width := get_viewport().get_visible_rect().size.x if get_viewport() else 1152.0
+	var left := FEED_MARGIN + _left_inset
+	return Rect2(left, top, maxf(width - left - FEED_MARGIN - _right_inset, 1.0), maxf(_window_height() - _inset - FEED_MARGIN - top, 1.0))
 
 
 ## Puts a screen-space overlay (the moons' hover and click) under the feeds.

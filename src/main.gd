@@ -37,16 +37,16 @@ var events_poll: EventsPoll
 var operator_events := OperatorEvents.new()
 var effects := BodyEffects.new()
 var effects_overlay: EffectsOverlay
-## The flat view: on by `--flat` or as remembered in the settings, toggled with `f`; its labels
-## are laid out in columns every FLAT_EVERY frames (the columns keep their places in
-## flat_memory), the builds among them only while few enough to read.
+## The tree view: on by `--flat` (or `--tree`) or as remembered in the settings, toggled with
+## `f`; the bodies glide into their rows over TREE_EASE seconds (TreeLayout.blend), the rows are
+## laid out again every TREE_EVERY frames and the overlay draws the lines and labels.
 var flat := false
-var flat_overlay := FlatOverlay.new()
-var flat_memory := {}
+var tree_overlay := TreeOverlay.new()
 var settings_path := Settings.PATH
-var _flat_tick := 0
-const FLAT_EVERY := 2
-const FLAT_BUILD_LIMIT := 150
+var _tree_tick := 0
+var _tree_placed := {}
+const TREE_EVERY := 2
+const TREE_EASE := 0.9
 ## The first answer of the event stream (the backlog) only seeds the headlines with its newest
 ## PRIME_LINES; the lines after it play their effects.
 var _events_primed := false
@@ -109,8 +109,8 @@ func _ready() -> void:
 	moon_overlay.shields.append(celestial_list)
 	effects_overlay = EffectsOverlay.new()
 	hud.attach_overlay(effects_overlay)
-	flat_overlay.visible = false
-	hud.attach_overlay(flat_overlay)
+	tree_overlay.visible = false
+	hud.attach_overlay(tree_overlay)
 	_set_flat(options.flat or Settings.load_flat(false, settings_path), false)
 	if options.events_url:
 		_open_events(options)
@@ -128,19 +128,16 @@ func _process(delta: float) -> void:
 	if not paused:
 		world.update(minf(delta, MAX_STEP))
 	transmission.update(delta)
-	focus.update(delta, _focused_position())
+	focus.update(delta, Vector3.ZERO if flat else _focused_position())
 	rig.anchor = focus.centre
 	rig.follow(world.shake, delta)
+	_tree_step(delta)
 	if fleet_moons:
 		_parents_tick += 1
 		if _parents_tick % PARENTS_EVERY == 0:
 			fleet_moons.set_parents(fleet.topology.parents(world))
 		fleet_moons.update(minf(delta, MAX_STEP), _worker_anchors())
 	view.draw(world, rig.global_position, fleet_moons if moon_overlay.visible else null)
-	if flat:
-		_flat_tick += 1
-		if _flat_tick % FLAT_EVERY == 0:
-			flat_overlay.show_labels(FlatLabels.place(_flat_items(), get_viewport().get_visible_rect(), flat_memory, hud.occupied()), "%s:%s" % [focus.kind, focus.id])
 	moon_overlay.track(fleet_moons, fleet, rig, world.substituters)
 	view.transmit(transmission)
 	_watch_link()
@@ -257,100 +254,71 @@ func _locate(kind: String, id: String) -> Dictionary:
 	var at: Variant = _position_of(kind, id)
 	if at == null or rig.is_position_behind(at):
 		return {}
-	var radius := 1.0
-	match kind:
-		"sun":
-			radius = World.SUN_RADIUS
-		"worker":
-			radius = WorldView.WORKER_RADIUS
-		"cache":
-			radius = WorldView.CACHE_RADIUS
-		"evaluation":
-			radius = WorldView.EVALUATION_RADIUS
-		"build":
-			radius = WorldView.BUILD_RADIUS
-		"moon":
-			radius = fleet_moons.moons[id].size if fleet_moons and fleet_moons.moons.has(id) else WorldView.MOON_RADIUS
-		"beacon":
-			radius = WorldView.SUBSTITUTER_RADIUS
 	var center := rig.unproject_position(at)
-	var edge := rig.unproject_position(at + rig.global_basis.x * radius)
+	var edge := rig.unproject_position(at + rig.global_basis.x * _radius_of(kind, id))
 	return {"center": center, "radius": center.distance_to(edge)}
 
 
-## The flat view on or off: the view drops its flash and the overlay carries the labels; the
-## camera and the selection stay as they are. The state is remembered unless told not to (the
-## start-up call).
+## A body's radius in the world now (its kind's, a moon its size; in the tree its row's pixels).
+func _radius_of(kind: String, id: String) -> float:
+	match kind:
+		"sun":
+			return TreeLayout.radius("sun", World.SUN_RADIUS)
+		"worker":
+			return TreeLayout.radius("worker", WorldView.WORKER_RADIUS)
+		"cache":
+			return TreeLayout.radius("cache", WorldView.CACHE_RADIUS)
+		"evaluation":
+			return TreeLayout.radius("evaluation", WorldView.EVALUATION_RADIUS)
+		"build":
+			return TreeLayout.radius("build", WorldView.BUILD_RADIUS)
+		"moon":
+			var size: float = fleet_moons.moons[id].size if fleet_moons and fleet_moons.moons.has(id) else WorldView.MOON_RADIUS
+			return TreeLayout.radius("moon", size, TreeLayout.moon_pixels(size))
+		"beacon":
+			return TreeLayout.radius("beacon", WorldView.SUBSTITUTER_RADIUS)
+	return 1.0
+
+
+## The tree view on or off: the view drops its flash at once and the bodies glide into their
+## rows (or back to their orbits) over the next frames; the selection stays as it is, the
+## camera rests on the server while the tree shows. The state is remembered unless told not
+## to (the start-up call).
 func _set_flat(on: bool, remember: bool = true) -> void:
 	flat = on
 	if view:
 		view.set_flat(on)
-	flat_overlay.visible = on
-	if not on:
-		flat_memory.clear()
-		var none: Array[Dictionary] = []
-		flat_overlay.show_labels(none, "")
 	if hud:
 		hud.flat = on
-		hud.flash("f: flat view %s" % ("on" if on else "off"))
+		hud.flash("f: tree view %s" % ("on" if on else "off"))
 	if remember:
 		Settings.save_flat(on, settings_path)
 
 
-## Every body on screen with its technical label and its family (the column it is listed in),
-## for the flat view's overlay: the server and the workers, the cache band, the evaluations,
-## each worker's fleet nodes and guests (a pool's nodes without a dispatcher together), the dots.
-func _flat_items() -> Array:
-	var items := []
-	_flat_item(items, "sun", "", World.server_position(), World.SUN_RADIUS, FlatLabels.text("sun", {"evaluations": world.evaluations.size(), "workers": world.workers.size()}), Palette.KINDS["sun"], "headline")
-	var jobs := {}
-	for evaluation in world.evaluations.values():
-		jobs[evaluation.electron.host] = jobs.get(evaluation.electron.host, 0) + 1
-		for build in evaluation.builds.values():
-			jobs[build.electron.host] = jobs.get(build.electron.host, 0) + 1
-	var guests := {}
-	for vm in world.vms.values():
-		if vm.lit:
-			guests[vm.worker_id] = guests.get(vm.worker_id, 0) + 1
-	for worker in world.workers.values():
-		var role := fleet.topology.role_of(worker.id, world)
-		var state := "offline" if not worker.connected else ("unstable" if worker.unstable else "connected")
-		var fields := {"name": world.worker_label(worker), "role": role["role"], "which": role["which"], "state": state, "jobs": jobs.get(World.worker_host(worker.id), 0), "cpu": worker.cpu, "guests": guests.get(worker.id, 0)}
-		_flat_item(items, "worker", worker.id, worker.position, WorldView.WORKER_RADIUS, FlatLabels.text("worker", fields), Palette.kind("worker") if worker.connected else Palette.TONES["bad"], "headline")
-	for cache in world.caches.values():
-		_flat_item(items, "cache", cache.id, cache.position, WorldView.CACHE_RADIUS, FlatLabels.text("cache", {"name": world.cache_label(cache), "fetched": world.substituters.folded_count(cache.id)}), Palette.CACHE, "band")
-	for beacon in world.substituters.ordered():
-		_flat_item(items, "beacon", beacon.id, beacon.position, WorldView.SUBSTITUTER_RADIUS, FlatLabels.text("beacon", {"host": beacon.display, "fetched": beacon.count}), beacon.color, "band")
-	var with_builds := world.build_count() <= FLAT_BUILD_LIMIT
-	for evaluation in world.evaluations.values():
-		var fields := {"label": Celestials.evaluation_name(world, evaluation), "phase": evaluation.phase, "builds": evaluation.build_states.size(), "counts": evaluation.state_counts}
-		_flat_item(items, "evaluation", evaluation.id, evaluation.position, WorldView.EVALUATION_RADIUS, FlatLabels.text("evaluation", fields), Palette.state(evaluation.phase), "evaluations")
-		if not with_builds:
-			continue
-		for build in evaluation.visible_builds():
-			_flat_item(items, "build", "%s/%s" % [evaluation.id, build.id], build.position, WorldView.BUILD_RADIUS, FlatLabels.text("build", {"id": build.id, "state": build.state}), Palette.state(build.state), "dots")
-	if fleet_moons and moon_overlay.visible:
-		for moon in fleet_moons.moons.values():
-			if moon.gone or moon.alpha <= 0.0:
-				continue
-			var partition: String = moon.host.partition if moon.host and moon.host.partition else moon.pool
-			var family := "worker:%s" % moon.parent if moon.parent else "pool:%s" % moon.pool
-			_flat_item(items, "moon", moon.name, moon.position, moon.size, FlatLabels.text("moon", {"name": moon.name, "state": moon.state, "jobs": moon.jobs, "partition": partition}), fleet_moons.color_of(moon), family)
-	for vm in world.vms.values():
-		if not vm.lit:
-			continue
-		var host: String = world.worker_label(world.workers[vm.worker_id]) if world.workers.has(vm.worker_id) else ""
-		_flat_item(items, "vm", vm.id, vm.position, WorldView.MOON_RADIUS, FlatLabels.text("vm", {"name": world.names.get(vm.job_id, vm.id.left(8)), "host": host}), vm.color, "worker:%s" % vm.worker_id)
-	return items
-
-
-func _flat_item(items: Array, kind: String, id: String, at: Vector3, radius: float, text: String, color: Color, family: String) -> void:
-	if rig.is_position_behind(at):
+## The tree view's frame: the blend eases toward the view that is on. While any of the tree
+## shows, the rows are laid out again every TREE_EVERY frames in the room under the header
+## (TreeLayout.place), each row's slot glides to its place, and the slots are projected into
+## the world at the camera's depth for the bodies to glide to; the overlay fades with the blend.
+func _tree_step(delta: float) -> void:
+	var before := TreeLayout.blend
+	TreeLayout.blend = move_toward(before, 1.0 if flat else 0.0, delta / TREE_EASE)
+	if TreeLayout.blend <= 0.0:
+		if before > 0.0:
+			TreeLayout.clear()
+			_tree_placed = {}
+			tree_overlay.show_tree({}, 0.0)
 		return
-	var center := rig.unproject_position(at)
-	var edge := rig.unproject_position(at + rig.global_basis.x * radius)
-	var short := text.get_slice("\n", 0)
-	items.append({"kind": kind, "id": id, "family": family, "anchor": center, "radius": maxf(center.distance_to(edge), 2.0), "size": flat_overlay.measure(text), "text": text, "short": short, "short_size": flat_overlay.measure(short), "color": Palette.muted(color).lightened(0.25)})
+	_tree_tick += 1
+	if _tree_tick % TREE_EVERY == 0 or _tree_placed.is_empty():
+		var room := hud.tree_room()
+		_tree_placed = TreeLayout.place(TreeLayout.rows(world, fleet, fleet_moons if moon_overlay.visible else null, TreeLayout.capacity(room)), room)
+		TreeLayout.aim(_tree_placed["slots"])
+	TreeLayout.settle(delta)
+	var depth := rig.global_position.distance_to(rig.look_point())
+	TreeLayout.unit = rig.project_position(Vector2.ZERO, depth).distance_to(rig.project_position(Vector2.RIGHT, depth))
+	for key in TreeLayout.slots:
+		TreeLayout.targets[key] = rig.project_position(TreeLayout.slots[key], depth)
+	tree_overlay.show_tree(_tree_placed, TreeLayout.eased())
 
 
 ## `b` cycles the band: the strip, the strip with the host tiles, hidden.
@@ -599,19 +567,24 @@ func _click(point: Vector2) -> void:
 
 func _spots(with_builds: bool = true) -> Array[Dictionary]:
 	var spots: Array[Dictionary] = []
-	_spot(spots, "sun", "", Vector3.ZERO, World.SUN_RADIUS)
+	_spot(spots, "sun", "", World.server_position(), _radius_of("sun", ""))
+	var worker_radius := _radius_of("worker", "")
 	for worker in world.workers.values():
-		_spot(spots, "worker", worker.id, worker.position, WorldView.WORKER_RADIUS)
+		_spot(spots, "worker", worker.id, worker.position, worker_radius)
+	var cache_radius := _radius_of("cache", "")
 	for cache in world.caches.values():
-		_spot(spots, "cache", cache.id, cache.position, WorldView.CACHE_RADIUS)
+		_spot(spots, "cache", cache.id, cache.position, cache_radius)
+	var beacon_radius := _radius_of("beacon", "")
 	for beacon in world.substituters.ordered():
-		_spot(spots, "beacon", beacon.id, beacon.position, WorldView.SUBSTITUTER_RADIUS)
+		_spot(spots, "beacon", beacon.id, beacon.position, beacon_radius)
+	var evaluation_radius := _radius_of("evaluation", "")
+	var build_radius := _radius_of("build", "")
 	for evaluation in world.evaluations.values():
-		_spot(spots, "evaluation", evaluation.id, evaluation.position, WorldView.EVALUATION_RADIUS)
+		_spot(spots, "evaluation", evaluation.id, evaluation.position, evaluation_radius)
 		if not with_builds:
 			continue
 		for build in evaluation.builds.values():
-			_spot(spots, "build", "%s/%s" % [evaluation.id, build.id], build.position, WorldView.BUILD_RADIUS)
+			_spot(spots, "build", "%s/%s" % [evaluation.id, build.id], build.position, build_radius)
 	return spots
 
 
@@ -639,7 +612,7 @@ func _focused_position() -> Vector3:
 func _position_of(kind: String, id: String) -> Variant:
 	match kind:
 		"sun":
-			return Vector3.ZERO
+			return World.server_position()
 		"worker":
 			if world.workers.has(id):
 				return world.workers[id].position

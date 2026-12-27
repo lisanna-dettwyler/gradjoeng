@@ -107,11 +107,11 @@ func test_legend_carries_the_dot_ratio() -> void:
 	check(Header.legend(world).ends_with(Header.KEYS_HINT) and Header.KEYS_HINT.contains("c controls") and not Header.KEYS_HINT.contains("events"), "the keys are listed, the controls panel among them and no key without a panel")
 
 
-func test_the_legend_says_so_in_the_flat_view_and_the_keys_name_flat_and_the_band() -> void:
+func test_the_legend_says_so_in_the_tree_view_and_the_keys_name_tree_and_the_band() -> void:
 	var world := World.new()
-	check(Header.legend(world, true).begins_with(Header.FLAT_LEGEND), "the flat view is named first")
+	check(Header.legend(world, true).begins_with(Header.FLAT_LEGEND), "the tree view is named first")
 	check(not Header.legend(world).contains(Header.FLAT_LEGEND), "not otherwise")
-	check(Header.KEYS_HINT.contains("f flat") and Header.KEYS_HINT.contains("b fleet"), "f is the flat view, b the fleet band")
+	check(Header.KEYS_HINT.contains("f tree") and Header.KEYS_HINT.contains("b fleet"), "f is the tree view, b the fleet band")
 
 
 func test_a_feed_that_answered_with_no_nodes_says_so_instead_of_waiting() -> void:

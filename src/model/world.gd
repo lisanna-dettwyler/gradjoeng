@@ -99,8 +99,9 @@ var banner: float:
 		return clampf(maxf(calm - CALM_DELAY, drought - PUSH_DROUGHT) / CALM_FADE, 0.0, 1.0)
 
 
+## Where the server is: the origin, or gliding to the root row of the tree view.
 static func server_position() -> Vector3:
-	return Vector3.ZERO
+	return TreeLayout.at("sun", "", Vector3.ZERO)
 
 
 static func worker_host(worker_id: String) -> String:
@@ -869,7 +870,9 @@ func _build(evaluation: Bodies.Evaluation, build_id: String) -> Bodies.Build:
 	if not evaluation.builds.has(build_id):
 		var index := evaluation.builds.size()
 		var electron := Electron.new(evaluation_host(evaluation.id), follow(evaluation.electron), _build_orbit(index), evaluation.position, 0.0)
-		evaluation.builds[build_id] = Bodies.Build.new(build_id, index, electron)
+		var build := Bodies.Build.new(build_id, index, electron)
+		build.evaluation_id = evaluation.id
+		evaluation.builds[build_id] = build
 		build_owner[build_id] = evaluation.id
 	return evaluation.builds[build_id]
 

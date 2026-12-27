@@ -145,3 +145,4 @@ func test_flat_is_a_switch() -> void:
 	equal(Cli.parse(["--file", "x"]).flat, false)
 	var options := Cli.parse(["--file", "x", "--flat", "--speed", "2"])
 	equal([options.flat, options.speed, options.error], [true, 2.0, ""])
+	equal(Cli.parse(["--file", "x", "--tree"]).flat, true, "--tree is the same switch")

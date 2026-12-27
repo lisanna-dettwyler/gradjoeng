@@ -55,7 +55,13 @@ class Moon:
 	var alpha := 0.0
 	var gone := false
 	var jobs := 0
-	var position := Vector3.ZERO
+	var _orbit := Vector3.ZERO
+	## Where the moon is: on its ring or its worker's orbit, or gliding to its row of the tree view.
+	var position: Vector3:
+		get:
+			return TreeLayout.at("moon", name, _orbit)
+		set(value):
+			_orbit = value
 	var host: Fleet.Host
 	var born := 0.0
 	## The worker the moon orbits ("" on the pool ring), its place among that worker's moons, and

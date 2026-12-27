@@ -32,7 +32,12 @@ class Entry:
 	var glyph := ""
 	var color := Color.WHITE
 	var index := 0
-	var position := Vector3.ZERO
+	var _orbit := Vector3.ZERO
+	var position: Vector3:
+		get:
+			return TreeLayout.at("beacon", id, _orbit)
+		set(value):
+			_orbit = value
 	var flash := 0.0
 	## Streaks seen in this session, and the feed's count over its own window.
 	var count := 0
