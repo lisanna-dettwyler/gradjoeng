@@ -9,7 +9,7 @@ extends PanelContainer
 ## control's outcome under it, the jobs on the
 ## selected node, the confirm box while an arm is pending (the server's confirm text, the exact
 ## command the fire runs, the countdown, a reason line when the control takes one, FIRE and CANCEL),
-## the notice and the newest results. The panel is as tall as its content, at most the window's
+## the notice and the server's trouble; the key hints sit under the title. The panel is as tall as its content, at most the window's
 ## height above the fleet band; taller content scrolls (the wheel, PageUp/PageDown, Home/End),
 ## and the confirm box of an arm or the outcome of a fire scrolls into view by itself. Every
 ## line wraps at the panel's width, a button clips its caption (the whole text in its tooltip),
@@ -84,7 +84,6 @@ var reason_edit := LineEdit.new()
 var fire_button: Button
 var cancel_button: Button
 var notice_label := Label.new()
-var _results: Array[Label] = []
 var status_label := Label.new()
 
 
@@ -110,6 +109,9 @@ func _init() -> void:
 		_badges.append(badge)
 		_title_row.add_child(badge)
 	column.add_child(_title_row)
+	var hints := _label(FOOTER, 9, DIM)
+	hints.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(hints)
 	_style(_cluster, 9, DIM)
 	_cluster.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style(_selection, 10, TEXT)
@@ -134,19 +136,9 @@ func _init() -> void:
 	_style(notice_label, 10, TEXT)
 	notice_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(notice_label)
-	column.add_child(_label("results", 9, DIM))
-	for _i in Controls.RESULTS:
-		var line := _label("", 9, TEXT)
-		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		line.visible = false
-		_results.append(line)
-		column.add_child(line)
 	_style(status_label, 9, TONES["error"])
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(status_label)
-	var footer := _label(FOOTER, 9, DIM)
-	footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(footer)
 
 
 ## The rectangle at the right edge, anchored to the viewport's top right; set again once in the
@@ -315,11 +307,6 @@ func refresh(now: float, failing_for: float = 0.0) -> void:
 	notice_label.text = notice
 	notice_label.visible = notice != ""
 	notice_label.add_theme_color_override("font_color", TONES["error"] if desk.notice_error else TEXT)
-	for index in _results.size():
-		var shown := index < controls.results.size()
-		_results[index].visible = shown
-		if shown:
-			_results[index].text = "%s  %s" % [controls.results[index]["at"], controls.results[index]["text"]]
 	var status := desk.status_text(failing_for, configured)
 	status_label.text = status
 	status_label.visible = status != ""

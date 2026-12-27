@@ -114,6 +114,24 @@ func test_the_legend_says_so_in_the_flat_view_and_the_keys_name_flat_and_the_ban
 	check(Header.KEYS_HINT.contains("f flat") and Header.KEYS_HINT.contains("b fleet"), "f is the flat view, b the fleet band")
 
 
+func test_a_feed_that_answered_with_no_nodes_says_so_instead_of_waiting() -> void:
+	equal(Header.empty_fleet_text(null), "waiting for feed")
+	equal(Header.empty_fleet_text(Fleet.new()), "waiting for feed", "nothing answered yet")
+	var empty := Fleet.parse({"polled_at": "2026-01-01T12:00:00Z", "nodes": []})
+	equal(Header.empty_fleet_text(empty), "no nodes in the fleet")
+	var received := Fleet.parse({"nodes": []})
+	received.received = 5.0
+	equal(Header.empty_fleet_text(received), "no nodes in the fleet", "an answer without a time counts too")
+	var scaled := Fleet.parse({"polled_at": "2026-01-01T12:00:00Z", "nodes": [], "autoscale": {"slurm": {"known": true, "stale": false, "age_s": 3, "error": "", "entries": {"x86": {"target": 0, "replicas": 0}, "arm": {"target": 0, "replicas": 0}}}}})
+	equal(Header.empty_fleet_text(scaled), "no nodes in the fleet (pools scaled to 0)")
+	var scaling := Fleet.parse({"polled_at": "2026-01-01T12:00:00Z", "nodes": [], "autoscale": {"slurm": {"known": true, "stale": false, "age_s": 3, "error": "", "entries": {"x86": {"target": 2, "replicas": 0}}}}})
+	equal(Header.empty_fleet_text(scaling), "no nodes in the fleet", "a target above 0: nodes are on their way")
+	var rows := Header.rows("t", empty, World.new(), Transmission.new(), {})
+	equal(value(rows, "fleet"), "no nodes in the fleet")
+	equal(empty.summary(), "no nodes in the fleet", "the band's line agrees")
+	equal(Fleet.parse({"nodes": [], "jobs": [{"id": "1", "state": "PENDING"}, {"id": "2", "state": "PENDING"}]}).summary(), "no nodes in the fleet · 2 pending")
+
+
 func test_a_stale_feed_gets_a_calm_feed_row() -> void:
 	var fleet_ := Fleet.parse({"nodes": [{"name": "x86-1", "arch": "x86_64", "partition": "x86", "state": "idle"}], "stale": true, "stale_s": 73.0})
 	var rows := Header.rows("t", fleet_, World.new(), Transmission.new(), {})

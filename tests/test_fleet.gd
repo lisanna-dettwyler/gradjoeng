@@ -56,7 +56,7 @@ func test_parse_reads_substitutions_and_their_sources() -> void:
 func test_parse_tolerates_garbage() -> void:
 	equal(Fleet.parse(null).hosts.size(), 0)
 	equal(Fleet.parse([1]).jobs.size(), 0)
-	equal(Fleet.parse({"nodes": "x", "jobs": 3}).summary(), "0 nodes: none · 0 running")
+	equal(Fleet.parse({"nodes": "x", "jobs": 3}).summary(), "no nodes in the fleet")
 
 
 func test_states_normalize_slurm_spellings() -> void:

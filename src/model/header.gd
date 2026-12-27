@@ -43,6 +43,27 @@ static func ops_segments(control: Dictionary) -> Array[Dictionary]:
 
 
 ## Per-pool counts of a fleet: {pool: {up, busy, idle, drained, down}} in the band's pool order.
+## The fleet row with no pool to count: the feed has not answered yet, or it answered with no node
+## at all (the pools scaled to 0 when the gate's numbers say every target is 0).
+static func empty_fleet_text(fleet: Fleet) -> String:
+	if fleet == null or (fleet.received == 0.0 and fleet.polled_at == ""):
+		return "waiting for feed"
+	return "no nodes in the fleet" + (" (pools scaled to 0)" if scaled_to_zero(fleet) else "")
+
+
+## Whether the Slurm gate's numbers are known and name no partition with a target above 0.
+static func scaled_to_zero(fleet: Fleet) -> bool:
+	var gate: Dictionary = fleet.topology.autoscale.get("slurm", {})
+	var entries: Dictionary = gate.get("entries", {})
+	if not gate.get("known", false) or entries.is_empty():
+		return false
+	for which in entries:
+		var target: Variant = entries[which].get("target")
+		if target != null and int(target) > 0:
+			return false
+	return true
+
+
 static func pool_counts(fleet: Fleet) -> Dictionary:
 	var pools := {}
 	for group in fleet.groups():
@@ -112,7 +133,7 @@ static func rows(clock: String, fleet: Fleet, world: World, transmission: Transm
 		result.append(row("ops", ops))
 	var pools := pool_counts(fleet) if fleet else {}
 	if pools.is_empty():
-		result.append(row("fleet", [segment("waiting for feed", "dim")]))
+		result.append(row("fleet", [segment(empty_fleet_text(fleet), "dim")]))
 	for pool in pools:
 		result.append(row(pool if pool else "?", [segment(count_text(pools[pool]))]))
 	if fleet and fleet.stale:

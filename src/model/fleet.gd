@@ -229,6 +229,8 @@ func summary() -> String:
 			parts.append("%d %s" % [by_state[state], state])
 	var pending := pending_jobs()
 	var load := "%d running" % running_jobs().size() + (", %d pending" % pending if pending else "")
+	if hosts.is_empty():
+		return "no nodes in the fleet" + (" · %d pending" % pending if pending else "")
 	return "%d nodes: %s · %s" % [hosts.size(), ", ".join(parts) if parts else "none", load]
 
 

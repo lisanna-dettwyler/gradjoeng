@@ -28,7 +28,8 @@ func test_panel_shows_badges_selection_and_a_button_per_control() -> void:
 	check(not panel_.action_buttons["drain"].disabled)
 	check(not panel_.confirm_box.visible, "no confirm box without an arm")
 	equal(panel_.job_buttons.size(), 0, "n1 runs no job")
-	equal(panel_._results[1].text, "11:01PM  ARM delete n1: lab: X again (10s) deletes pod w-n1")
+	equal(panel_._column.get_child(1).text, ControlsPanel.FOOTER, "the key hints sit right under the title row")
+	check(panel_.find_children("*", "Label", true, false).filter(func(label: Label) -> bool: return label.text.begins_with("11:01PM")).is_empty(), "no results section: the outcomes sit under their controls")
 	check(not panel_.status_label.visible)
 	panel_.refresh(100.0, 9.0)
 	equal([panel_.status_label.visible, panel_.status_label.text], [true, "control server unreachable for 9 s"])
@@ -209,7 +210,7 @@ func test_every_line_wraps_and_every_button_clips_so_nothing_runs_past_the_panel
 	panel_.refresh(101.0)
 	var plain := PackedStringArray()
 	for label in panel_.find_children("*", "Label", true, false):
-		if label.autowrap_mode == TextServer.AUTOWRAP_OFF and label.get_parent() != panel_._title_row and label.text != "results":
+		if label.autowrap_mode == TextServer.AUTOWRAP_OFF and label.get_parent() != panel_._title_row:
 			plain.append(label.text)
 	equal(plain, PackedStringArray(), "every line but the title row wraps")
 	for button in panel_.find_children("*", "Button", true, false):
