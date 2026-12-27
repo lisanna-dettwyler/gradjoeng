@@ -25,9 +25,9 @@ const HINT_ARMED_OFF := "ARMED off"
 ## The line of a kind the server has no controls for yet.
 const NO_ACTIONS := "no actions yet"
 ## What a control may need that the server takes as a selection of the highlighted body itself.
-const BODY_NEEDS := ["evaluation", "build", "worker"]
+const BODY_NEEDS := ["evaluation", "build", "worker", "exec"]
 const NO_SERVER := "controls: no server answer yet"
-const NOTHING_HIGHLIGHTED := "nothing highlighted: hover or select a server, worker, slurm node, evaluation, cache, substituter or build (l lists them)"
+const NOTHING_HIGHLIGHTED := "nothing highlighted: hover or select a server, worker, exec job, slurm node, evaluation, cache, substituter or build (l lists them)"
 
 var controls := Controls.new()
 var pending: Controls.Pending = null

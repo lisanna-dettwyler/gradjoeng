@@ -6,7 +6,8 @@ class_name KindIcon
 extends RefCounted
 ## A small drawn glyph per kind of body, in the body's colour, for the list and the panels: the
 ## server a sun with rays, a worker a ring with a body on it, a slurm node a crescent moon, an
-## evaluation a body with its orbit, a cache a stack, a substituter a beacon, a build a dot. Drawn
+## evaluation a body with its orbit, a cache a stack, a substituter a beacon, a build a dot, an
+## exec job a lit guest (a square with a dot). Drawn
 ## with the canvas primitives, no font, no image.
 
 const ARC_STEPS := 18
@@ -39,6 +40,9 @@ static func draw(canvas: CanvasItem, kind: String, centre: Vector2, size: float,
 			canvas.draw_arc(tip, r * 0.75, -PI * 0.8, -PI * 0.2, 10, Color(color, 0.8), 1.0, true)
 		"build":
 			canvas.draw_circle(centre, r * 0.38, color)
+		"exec":
+			canvas.draw_rect(Rect2(centre - Vector2.ONE * r * 0.7, Vector2.ONE * r * 1.4), Color(color, 0.8), false, 1.0)
+			canvas.draw_circle(centre, r * 0.3, color)
 		_:
 			canvas.draw_rect(Rect2(centre - Vector2.ONE * r * 0.4, Vector2.ONE * r * 0.8), Color(color, 0.7), false, 1.0)
 

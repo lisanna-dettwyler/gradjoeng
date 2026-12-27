@@ -11,9 +11,9 @@ extends RefCounted
 ## cursor walks it. Pure, no nodes.
 
 ## Kinds in the order the list shows them.
-const KINDS := ["sun", "worker", "moon", "evaluation", "cache", "beacon", "build"]
+const KINDS := ["sun", "worker", "exec", "moon", "evaluation", "cache", "beacon", "build"]
 ## What each kind is, in the operator's words.
-const LABELS := {"sun": "server", "worker": "worker", "moon": "slurm node", "evaluation": "evaluation", "cache": "binary cache", "beacon": "substituter", "build": "build"}
+const LABELS := {"sun": "server", "worker": "worker", "exec": "exec job", "moon": "slurm node", "evaluation": "evaluation", "cache": "binary cache", "beacon": "substituter", "build": "build"}
 ## What a cache is for, by where it stands: the instance's own (finished builds go there) or an
 ## upstream the instance fetches from. A source of the instance's own kind seen through the feed is
 ## labelled a binary cache too, never a substituter.
@@ -96,6 +96,8 @@ static func entries(world: World, moons: FleetMoons, with_builds: bool) -> Array
 	result.append(_sun(world))
 	for worker in world.workers.values():
 		result.append(_worker(world, worker))
+	for job_id in exec_ids(world):
+		result.append(_exec(world, job_id))
 	if moons:
 		for moon in moons.ordered():
 			result.append(_moon(moon, moons.color_of(moon)))
@@ -141,6 +143,8 @@ static func describe(world: World, moons: FleetMoons, kind: String, id: String) 
 			return _sun(world)
 		"worker":
 			return _worker(world, world.workers[id]) if world.workers.has(id) else null
+		"exec":
+			return _exec(world, id) if world.exec_jobs.has(id) or VmMoons.moon_of(world, id) else null
 		"moon":
 			if moons:
 				for moon in moons.ordered():
@@ -308,6 +312,30 @@ static func evaluation_detail(evaluation: Bodies.Evaluation) -> String:
 
 static func _sun(world: World) -> Entry:
 	return _entry("sun", "", Header.TITLE, "server", "%d workers · %d evaluations · %d caches" % [world.workers.size(), world.evaluations.size(), world.caches.size()], Palette.kind("sun"))
+
+
+## The exec jobs the world knows: the ones in the feed and the lit guests' (a guest lit before its
+## job's event has only the moon).
+static func exec_ids(world: World) -> Array[String]:
+	var ids: Array[String] = []
+	for job_id in world.exec_jobs.keys():
+		ids.append(str(job_id))
+	for moon in world.vms.values():
+		if moon.lit and moon.job_id and not ids.has(moon.job_id):
+			ids.append(moon.job_id)
+	return ids
+
+
+static func _exec(world: World, job_id: String) -> Entry:
+	var job: Effects.ExecJobChanged = world.exec_jobs.get(job_id)
+	var moon := VmMoons.moon_of(world, job_id)
+	var state: String = job.state if job else ("running" if moon and moon.lit else "warm")
+	var worker: Bodies.Worker = world.workers.get(moon.worker_id) if moon else null
+	var detail := ("on " + world.worker_label(worker)) if worker else "no guest yet"
+	var evaluation: Bodies.Evaluation = world.evaluations.get(job.evaluation_id) if job else null
+	if evaluation:
+		detail += " · in " + evaluation_name(world, evaluation)
+	return _entry("exec", job_id, world.names.get(job_id, "exec %s" % job_id.trim_prefix("exec:").left(8)), state, detail, ExecFacts.state_color(state))
 
 
 static func _worker(world: World, worker: Bodies.Worker) -> Entry:

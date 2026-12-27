@@ -15,6 +15,8 @@ signal updated(state: Dictionary)
 const INTERVAL := 1.0
 const REQUEST_TIMEOUT := 20.0
 const UUID := "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+## The kinds of body with a log to tail (the bridge's path names them the same).
+const KINDS := ["build", "exec"]
 ## What stands in for the part of a log the bridge no longer holds.
 const GAP := "\n…\n"
 
@@ -46,10 +48,11 @@ static func bridge_base(fleet_url: String) -> String:
 	return base_
 
 
-## The Gradient uuid in a body's id (a build's is `evaluation/build`), lower case; "" when the id
-## is not one (a replay's made-up ids have no log to fetch).
+## The Gradient uuid in a body's id (a build's is `evaluation/build`, an exec job's `exec:<uuid>`),
+## lower case; "" when the id is not one (a replay's made-up ids have no log to fetch).
 static func uuid_of(body_id: String) -> String:
-	var last := body_id.get_slice("/", body_id.get_slice_count("/") - 1).to_lower()
+	var last := body_id.get_slice("/", body_id.get_slice_count("/") - 1)
+	last = last.get_slice(":", last.get_slice_count(":") - 1).to_lower()
 	return last if RegEx.create_from_string(UUID).search(last) else ""
 
 

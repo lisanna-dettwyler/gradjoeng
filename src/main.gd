@@ -279,6 +279,8 @@ func _radius_of(kind: String, id: String) -> float:
 			return TreeLayout.radius("sun", World.SUN_RADIUS)
 		"worker":
 			return TreeLayout.radius("worker", WorldView.WORKER_RADIUS)
+		"exec":
+			return TreeLayout.radius("vm", WorldView.MOON_RADIUS)
 		"cache":
 			return TreeLayout.radius("cache", WorldView.CACHE_RADIUS)
 		"evaluation":
@@ -502,18 +504,19 @@ func _on_control_result(_path: String, ok: bool, answer: Dictionary) -> void:
 	controls_panel.show_output(what, str(answer.get("text", "")), "answer" if Controls._flag(answer.get("ok", true)) else "error", note)
 
 
-## The output pane follows the highlighted build's log while the controls panel shows (through the
-## bridge that serves the fleet feed); any other highlight, or the panel closing, stops it.
+## The output pane follows the highlighted build's or exec job's log while the controls panel shows
+## (through the bridge that serves the fleet feed); any other highlight, or the panel closing, stops it.
 func _sync_log() -> void:
-	var wanted := LogTail.uuid_of(controls_panel.desk.highlight["id"]) if controls_panel.visible and controls_panel.desk.highlight["kind"] == "build" else ""
+	var kind: String = controls_panel.desk.highlight["kind"]
+	var wanted := LogTail.uuid_of(controls_panel.desk.highlight["id"]) if controls_panel.visible and kind in LogTail.KINDS else ""
 	if wanted == "":
 		if log_tail.following():
 			log_tail.stop()
 			controls_panel.clear_output()
 		return
-	if log_tail.follows("build", wanted):
+	if log_tail.follows(kind, wanted):
 		return
-	log_tail.follow("build", wanted)
+	log_tail.follow(kind, wanted)
 	if log_tail.following():
 		controls_panel.show_output(_log_caption(), "", "live", "waiting")
 
@@ -568,6 +571,8 @@ func _update_highlight() -> void:
 			controls_panel.show_card("worker", WorkerFacts.of(world, fleet, id))
 		"sun":
 			controls_panel.show_card("sun", ServerFacts.of(world, transmission))
+		"exec":
+			controls_panel.show_card("exec", ExecFacts.of(world, id))
 		_:
 			controls_panel.show_card("", {})
 	if moved:
@@ -676,6 +681,10 @@ func _spots(with_builds: bool = true) -> Array[Dictionary]:
 	var worker_radius := _radius_of("worker", "")
 	for worker in world.workers.values():
 		_spot(spots, "worker", worker.id, worker.position, worker_radius)
+	var exec_radius := _radius_of("exec", "")
+	for moon in world.vms.values():
+		if moon.lit and moon.job_id:
+			_spot(spots, "exec", moon.job_id, moon.position, exec_radius, "vm", moon.id)
 	var cache_radius := _radius_of("cache", "")
 	for cache in world.caches.values():
 		_spot(spots, "cache", cache.id, cache.position, cache_radius)
@@ -694,8 +703,9 @@ func _spots(with_builds: bool = true) -> Array[Dictionary]:
 
 
 ## A body the tree has no row for (faded out with the tree) is not on screen: no hover, no click.
-func _spot(spots: Array[Dictionary], kind: String, id: String, at: Vector3, radius: float) -> void:
-	if rig.is_position_behind(at) or TreeLayout.alpha(kind, id) <= 0.0:
+## The tree knows a body by its own row (an exec job by its guest's) when given.
+func _spot(spots: Array[Dictionary], kind: String, id: String, at: Vector3, radius: float, tree_kind: String = "", tree_id: String = "") -> void:
+	if rig.is_position_behind(at) or TreeLayout.alpha(tree_kind if tree_kind else kind, tree_id if tree_kind else id) <= 0.0:
 		return
 	var center := rig.unproject_position(at)
 	var edge := rig.unproject_position(at + rig.global_basis.x * radius)
@@ -722,6 +732,10 @@ func _position_of(kind: String, id: String) -> Variant:
 		"worker":
 			if world.workers.has(id):
 				return world.workers[id].position
+		"exec":
+			var guest := VmMoons.moon_of(world, id)
+			if guest:
+				return guest.position
 		"cache":
 			if world.caches.has(id):
 				return world.caches[id].position

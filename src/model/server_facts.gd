@@ -37,6 +37,10 @@ static func of(world: World, transmission: Transmission = null) -> Dictionary:
 		"caches": world.caches.size(), "sources": world.substituters.order.size()}
 
 
+static func plural(count: int, word: String) -> String:
+	return "%d %s%s" % [count, word, "" if count == 1 else "s"]
+
+
 ## The card: the caption (the instance's name in the sun's colour, the counts), then the link as a
 ## dot, a pip per worker in its link state's colour, a pip per evaluation in its phase's colour, the
 ## builds as a bar of the building share with the counts, and a pip per cache (the substitution
@@ -49,7 +53,7 @@ static func card(data: Dictionary) -> Dictionary:
 	var evaluations: Array = data.get("evaluations", [])
 	var caches := int(data.get("caches", 0))
 	var caption := {"name": str(data.get("name", "")), "color": Palette.kind("sun"),
-		"text": "%d workers · %d evaluations · %d caches" % [worker_count, evaluations.size(), caches], "badge": ""}
+		"text": " · ".join([plural(worker_count, "worker"), plural(evaluations.size(), "evaluation"), plural(caches, "cache")]), "badge": ""}
 	var rows: Array[Dictionary] = []
 	var link := str(data.get("link", "ok"))
 	rows.append(CardRows.dot("link", Header.TONES[LINK_TONES.get(link, "good")], "link %s" % link))
