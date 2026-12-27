@@ -104,3 +104,4 @@ func test_legend_carries_the_dot_ratio() -> void:
 	var world := World.new()
 	check(Header.legend(world).begins_with(world.dot_label()), "the dot ratio moved into the legend")
 	check(Header.legend(world).contains("moon"), "the moons are explained")
+	check(Header.legend(world).ends_with(Header.KEYS_HINT) and Header.KEYS_HINT.contains("c controls"), "the keys are listed, the controls panel among them")

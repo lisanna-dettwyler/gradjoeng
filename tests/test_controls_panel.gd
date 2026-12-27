@@ -71,6 +71,25 @@ func test_inset_and_width() -> void:
 	panel_.set_inset(120.0)
 	equal(panel_.offset_bottom, -120.0 - ControlsPanel.MARGIN)
 	equal(panel_.offset_left, -ControlsPanel.WIDTH - ControlsPanel.MARGIN)
+	panel_.free()
+
+
+func test_panel_opens_without_a_server_and_says_so() -> void:
+	var panel_ := ControlsPanel.new()
+	panel_.configured = false
 	panel_.refresh(0.0)
-	equal(panel_.badge_texts(), PackedStringArray(["NO SERVER"]))
+	equal(panel_.badge_texts(), PackedStringArray(["control: unreachable"]), "no --control-url: the header says so")
+	equal([panel_.status_label.visible, panel_.status_label.text], [true, "no --control-url given: nothing to arm from here"])
+	equal(panel_.button_captions(), PackedStringArray(), "nothing to press")
+	check(not panel_.key_press("D", 0.0), "the controls' keys mean nothing yet")
+	check(panel_.key_press("A", 0.0), "the ARMED key is still taken")
+	panel_.desk.answer("/control/armed", false, {"error": "no control server: start with --control-url"}, 0.0)
+	panel_.refresh(0.0)
+	equal(panel_.notice_label.text, "no control server: start with --control-url")
+	panel_.configured = true
+	panel_.refresh(0.0, 7.0)
+	equal(panel_.badge_texts(), PackedStringArray(["control: unreachable"]), "a refused connection: the header says so")
+	equal(panel_.status_label.text, "control server unreachable for 7 s")
+	panel_.refresh(0.0, 0.0)
+	equal(panel_.status_label.text, "waiting for the control server's first answer")
 	panel_.free()

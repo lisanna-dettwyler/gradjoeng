@@ -159,11 +159,12 @@ func notice_text(now: float) -> String:
 	return notice if notice and now - notice_at < NOTICE_SECONDS else ""
 
 
-## The badges above the controls: the mode, ARMED with its countdown (SAFE when off), HOLD, busy.
+## The badges above the controls: the mode, ARMED with its countdown (SAFE when off), HOLD, busy;
+## `control: unreachable` until a server has answered.
 func badges(now: float) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	if not controls.known():
-		return [{"text": "NO SERVER", "tone": "error"}]
+		return [{"text": "control: unreachable", "tone": "error"}]
 	result.append({"text": controls.mode_text(), "tone": "real" if controls.mode == "real" else "dry"})
 	var left := controls.armed_left(now)
 	result.append({"text": "ARMED %ds" % ceili(left), "tone": "armed"} if left > 0.0 else {"text": "SAFE", "tone": "dim"})
@@ -174,12 +175,16 @@ func badges(now: float) -> Array[Dictionary]:
 	return result
 
 
-## The status line: the poll's trouble, else nothing.
-func status_text(failing_for: float) -> String:
+## The status line: no server configured, the poll's trouble, else nothing.
+func status_text(failing_for: float, configured: bool = true) -> String:
+	if not configured:
+		return "no --control-url given: nothing to arm from here"
 	if failing_for > 0.0:
 		return "control server unreachable for %d s" % int(failing_for)
 	if controls.poll_error:
 		return "poll: %s" % controls.poll_error
+	if not controls.known():
+		return "waiting for the control server's first answer"
 	return ""
 
 

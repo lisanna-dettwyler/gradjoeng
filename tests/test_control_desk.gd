@@ -107,7 +107,9 @@ func test_cancel_select_and_badges() -> void:
 	desk_.controls.mode = "real"
 	equal(desk_.badges(100.0).map(func(badge: Dictionary) -> String: return badge["text"]), ["REAL", "SAFE", "HOLD", "busy: drain n1"])
 	equal(desk_.badges(100.0)[0]["tone"], "real")
-	equal(ControlDesk.new().badges(0.0), [{"text": "NO SERVER", "tone": "error"}])
+	equal(ControlDesk.new().badges(0.0), [{"text": "control: unreachable", "tone": "error"}])
+	equal(ControlDesk.new().status_text(0.0), "waiting for the control server's first answer")
+	equal(ControlDesk.new().status_text(0.0, false), "no --control-url given: nothing to arm from here")
 	equal(desk_.status_text(0.0), "")
 	equal(desk_.status_text(7.2), "control server unreachable for 7 s")
 	desk_.controls.poll_error = "no pod"

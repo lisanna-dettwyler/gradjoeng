@@ -132,11 +132,15 @@ static func rows(clock: String, fleet: Fleet, world: World, transmission: Transm
 	return result
 
 
-## The legend behind the box: what a dot and a moon mean, and the substituters seen so far.
+## The keys the legend names.
+const KEYS_HINT := "keys: c controls · f fleet · m moons · space pause · esc back · q quit"
+
+
+## The legend behind the box: what a dot and a moon mean, the substituters seen so far, the keys.
 static func legend(world: World) -> String:
 	var text := "%s · moon = fleet host (size cpus, lit building, phase allocated share, dark drained, cracked down, mote = running job)" % world.dot_label()
 	var sources := world.substituters.legend_text()
-	return text + " · " + sources if sources else text
+	return (text + " · " + sources if sources else text) + " · " + KEYS_HINT
 
 
 static func join(line: Array[Dictionary]) -> String:
