@@ -27,6 +27,10 @@ var moon_overlay: MoonOverlay
 var fleet := Fleet.new()
 var selected_host := ""
 var control_state := {}
+var focus := Focus.new()
+var _press_at := Vector2.INF
+## Pixels a press may travel and still count as a click rather than a drag.
+const CLICK_SLACK := 4.0
 var hide_private_names := false
 
 
@@ -57,6 +61,9 @@ func _process(delta: float) -> void:
 	if not paused:
 		world.update(minf(delta, MAX_STEP))
 	transmission.update(delta)
+	focus.update(delta, _focused_position())
+	rig.anchored = focus.active()
+	rig.anchor = focus.centre
 	rig.follow(world.shake, delta)
 	if fleet_moons:
 		fleet_moons.update(minf(delta, MAX_STEP))
@@ -69,6 +76,12 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_press_at = event.position
+		elif _press_at.distance_to(event.position) <= CLICK_SLACK:
+			_click(event.position)
+		return
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	match event.keycode:
@@ -89,7 +102,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_F11:
 			var fullscreen := get_window().mode == Window.MODE_FULLSCREEN
 			get_window().mode = Window.MODE_WINDOWED if fullscreen else Window.MODE_FULLSCREEN
-		KEY_Q, KEY_ESCAPE:
+		KEY_ESCAPE:
+			if focus.active():
+				_release_focus()
+			else:
+				get_tree().quit()
+		KEY_Q:
 			get_tree().quit()
 
 
@@ -147,9 +165,76 @@ func _on_fleet(snapshot: Fleet) -> void:
 	fleet_moons.observe(snapshot, Time.get_unix_time_from_system())
 
 
-## A click on a moon selects its host; a second click on the same moon clears the selection.
+## A click on a moon selects its host and follows it; a second click on the same moon clears both.
 func _on_host_selected(name: String) -> void:
-	selected_host = fleet_moons.select("" if selected_host == name else name)
+	var on := focus.toggle("moon", name)
+	selected_host = fleet_moons.select(name if on else "")
+
+
+func _release_focus() -> void:
+	if focus.kind == "moon" and fleet_moons:
+		selected_host = fleet_moons.select("")
+	focus.release()
+
+
+## A click on the view: the body under the pointer (the server, a worker, a cache, an evaluation or
+## one of its builds) becomes the focus; the same body again releases it. Moons are the overlay's.
+func _click(point: Vector2) -> void:
+	var spot := Focus.nearest(_spots(), point)
+	if spot.is_empty():
+		return
+	if focus.kind == "moon" and fleet_moons:
+		selected_host = fleet_moons.select("")
+	focus.toggle(spot["kind"], spot["id"])
+
+
+func _spots() -> Array[Dictionary]:
+	var spots: Array[Dictionary] = []
+	_spot(spots, "sun", "", Vector3.ZERO, World.SUN_RADIUS)
+	for worker in world.workers.values():
+		_spot(spots, "worker", worker.id, worker.position, WorldView.WORKER_RADIUS)
+	for cache in world.caches.values():
+		_spot(spots, "cache", cache.id, cache.position, WorldView.CACHE_RADIUS)
+	for evaluation in world.evaluations.values():
+		_spot(spots, "evaluation", evaluation.id, evaluation.position, WorldView.EVALUATION_RADIUS)
+		for build in evaluation.builds.values():
+			_spot(spots, "build", "%s/%s" % [evaluation.id, build.id], build.position, WorldView.BUILD_RADIUS)
+	return spots
+
+
+func _spot(spots: Array[Dictionary], kind: String, id: String, at: Vector3, radius: float) -> void:
+	if rig.is_position_behind(at):
+		return
+	var center := rig.unproject_position(at)
+	var edge := rig.unproject_position(at + rig.global_basis.x * radius)
+	spots.append({"kind": kind, "id": id, "center": center, "radius": maxf(center.distance_to(edge), 3.0)})
+
+
+## Where the focused body is now; a body that left the world releases the focus.
+func _focused_position() -> Vector3:
+	match focus.kind:
+		"":
+			return Vector3.ZERO
+		"sun":
+			return Vector3.ZERO
+		"worker":
+			if world.workers.has(focus.id):
+				return world.workers[focus.id].position
+		"cache":
+			if world.caches.has(focus.id):
+				return world.caches[focus.id].position
+		"evaluation":
+			if world.evaluations.has(focus.id):
+				return world.evaluations[focus.id].position
+		"build":
+			var parts := focus.id.split("/", true, 1)
+			if world.evaluations.has(parts[0]) and world.evaluations[parts[0]].builds.has(parts[1]):
+				return world.evaluations[parts[0]].builds[parts[1]].position
+		"moon":
+			if fleet_moons and fleet_moons.moons.has(focus.id):
+				return fleet_moons.moons[focus.id].position
+	_release_focus()
+	return focus.anchor
 
 
 ## The telemetry readout shows how long the API polls have failed; a long outage drops the event

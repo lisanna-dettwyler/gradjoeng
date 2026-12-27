@@ -96,6 +96,7 @@ func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	comets.begin()
 	orbits.begin()
 	prominences.begin()
+	labels.eye = p_eye
 	labels.begin()
 	_links(world)
 	_orbits(world)

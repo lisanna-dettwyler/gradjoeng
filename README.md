@@ -108,8 +108,10 @@ When no headline has arrived yet, or the newest one is a minute old, the bottom 
 | `f` | Show or hide the Slurm fleet band (with `--fleet-url`) |
 | `m` | Show or hide the fleet moons (with `--fleet-url`) |
 | `F11` | Fullscreen |
-| Drag / wheel | Orbit / zoom camera |
-| `q` / `esc` | Quit |
+| `Esc` | Release the followed body, or quit from the overview |
+| Drag / wheel | Orbit the camera / zoom smoothly around the point under the cursor (around the followed body while one is followed) |
+| Click | Follow the body under the pointer (the server, a worker, a cache, an evaluation, a build, a fleet moon); the same body again, or `Esc`, returns to the overview |
+| `q` | Quit |
 
 ## Development
 

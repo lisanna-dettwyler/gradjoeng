@@ -85,6 +85,7 @@ func _input(event: InputEvent) -> void:
 		return
 	var spot := spot_under(event.position)
 	if not spot.is_empty():
+		get_viewport().set_input_as_handled()
 		host_selected.emit(spot["moon"].name)
 
 
