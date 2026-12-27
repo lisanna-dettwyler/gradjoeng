@@ -50,6 +50,31 @@ static func label_of(kind: String) -> String:
 	return LABELS.get(kind, kind)
 
 
+## One name for a body everywhere (the panel's header, its facts, the list): the kind and the
+## body's name, the kind once: a name that already starts with it (an unnamed build is
+## "build 01a2b5bb") stands alone; the server is just "server".
+static func title(kind: String, name: String) -> String:
+	var label := label_of(kind)
+	if kind == "sun":
+		return label
+	if name.is_empty():
+		return label
+	if name.to_lower().begins_with(label.to_lower() + " "):
+		return name
+	return "%s %s" % [label, name]
+
+
+## The body's name for the list's name column (next to its kind column): an unnamed body's
+## stand-in name ("build 01a2b5bb") loses the kind word, a given name stays whole.
+static func short_name(kind: String, name: String) -> String:
+	var label := label_of(kind)
+	if kind != "sun" and name.to_lower().begins_with(label.to_lower() + " "):
+		var rest := name.substr(label.length() + 1)
+		if rest.length() >= 8 and rest.is_valid_hex_number():
+			return rest
+	return name
+
+
 ## Every body now, unfiltered, builds included (the caller filters; see list()).
 static func entries(world: World, moons: FleetMoons, with_builds: bool) -> Array[Entry]:
 	var result: Array[Entry] = []
@@ -127,7 +152,7 @@ static func facts(world: World, entry: Entry) -> PackedStringArray:
 	var lines := PackedStringArray()
 	if entry == null:
 		return lines
-	lines.append("%s: %s" % [label_of(entry.kind), entry.name])
+	lines.append(title(entry.kind, entry.name))
 	if entry.state:
 		lines.append("state: %s" % entry.state)
 	if entry.detail:

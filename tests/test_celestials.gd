@@ -30,6 +30,38 @@ func kinds(listing: Celestials.Listing) -> Array:
 	return listing.rows.map(func(entry: Celestials.Entry) -> String: return entry.kind)
 
 
+## Every body of the replay log, named or not: its title says the kind once.
+func test_a_title_names_the_kind_once_for_every_body() -> void:
+	equal(Celestials.title("build", "build 01a2b5bb"), "build 01a2b5bb", "an unnamed build already says build")
+	equal(Celestials.title("worker", "worker adbaf9ad"), "worker adbaf9ad")
+	equal(Celestials.title("worker", "x86-2"), "worker x86-2")
+	equal(Celestials.title("moon", "arm-3"), "slurm node arm-3")
+	equal(Celestials.title("evaluation", "evaluation 01a2b651"), "evaluation 01a2b651")
+	equal(Celestials.title("evaluation", "gobgp.nix"), "evaluation gobgp.nix")
+	equal(Celestials.title("cache", "psm"), "cache psm")
+	equal(Celestials.title("beacon", "cache.nixos.org"), "substituter cache.nixos.org")
+	equal(Celestials.title("sun", Header.TITLE), "server", "the server is the server")
+	equal(Celestials.short_name("build", "build 01a2b5bb"), "01a2b5bb")
+	equal(Celestials.short_name("worker", "x86-2"), "x86-2")
+	equal(Celestials.short_name("worker", "worker one"), "worker one", "a given name stays whole")
+	equal(Celestials.short_name("sun", Header.TITLE), Header.TITLE)
+	var world := World.new()
+	for line in FileAccess.get_file_as_string("res://events/1.log").split("\n", false):
+		var event: Variant = EventDecoder.decode(line)
+		if event != null:
+			for effect in EventParser.parse(event):
+				world.apply(effect)
+	var seen := {}
+	for entry in Celestials.entries(world, moons_with_hosts(), true):
+		seen[entry.kind] = true
+		var title := Celestials.title(entry.kind, entry.name)
+		var label := Celestials.label_of(entry.kind)
+		check(not title.to_lower().begins_with("%s %s " % [label, label]), "%s repeats its kind: %s" % [entry.kind, title])
+		check(title.to_lower().begins_with(label.to_lower()), "%s starts with its kind: %s" % [entry.kind, title])
+	for kind in ["sun", "worker", "moon", "evaluation", "build"]:
+		check(seen.has(kind), "the log has a %s" % kind)
+
+
 func test_describe_finds_one_body_of_every_kind_and_facts_read_it() -> void:
 	var world := world_with_bodies()
 	var moons := moons_with_hosts()
@@ -38,22 +70,22 @@ func test_describe_finds_one_body_of_every_kind_and_facts_read_it() -> void:
 	equal(Celestials.label_of("odd"), "odd")
 	var sun := Celestials.describe(world, moons, "sun", "")
 	equal([sun.kind, sun.name], ["sun", Header.TITLE])
-	equal(Celestials.facts(world, sun), PackedStringArray(["server: %s" % Header.TITLE, "state: server", "1 workers · 1 evaluations · 1 caches"]))
+	equal(Celestials.facts(world, sun), PackedStringArray(["server", "state: server", "1 workers · 1 evaluations · 1 caches"]))
 	var worker := Celestials.describe(world, moons, "worker", "w1")
-	equal(Celestials.facts(world, worker), PackedStringArray(["worker: worker one", "state: connected", "id: w1"]))
+	equal(Celestials.facts(world, worker), PackedStringArray(["worker one", "state: connected", "id: w1"]))
 	var moon := Celestials.describe(world, moons, "moon", "arm-0")
-	equal(Celestials.facts(world, moon), PackedStringArray(["slurm node: arm-0", "state: allocated", "4/16 cpus · 1 jobs · copying in"]))
+	equal(Celestials.facts(world, moon), PackedStringArray(["slurm node arm-0", "state: allocated", "4/16 cpus · 1 jobs · copying in"]))
 	equal(Celestials.describe(world, null, "moon", "arm-0"), null, "no fleet: no moon")
 	var evaluation := Celestials.describe(world, moons, "evaluation", "e1")
-	equal(Celestials.facts(world, evaluation), PackedStringArray(["evaluation: gobgp.nix", "state: queued", "3 builds · 1 building · 2 queued", "id: e1"]))
+	equal(Celestials.facts(world, evaluation), PackedStringArray(["evaluation gobgp.nix", "state: queued", "3 builds · 1 building · 2 queued", "id: e1"]))
 	var cache := Celestials.describe(world, moons, "cache", "c1")
 	equal([cache.kind, cache.id], ["cache", "c1"])
 	var beacon := Celestials.describe(world, moons, "beacon", "cache.nixos.org")
 	var beacon_facts := Celestials.facts(world, beacon)
-	equal(beacon_facts.slice(0, 3), PackedStringArray(["substituter: cache.nixos.org", "state: upstream cache", "×1 · last hello-2.12"]))
+	equal(beacon_facts.slice(0, 3), PackedStringArray(["substituter cache.nixos.org", "state: upstream cache", "×1 · last hello-2.12"]))
 	check(beacon_facts.size() > 3, "a substituter adds its stats")
 	var build := Celestials.describe(world, moons, "build", "e1/b1")
-	equal(Celestials.facts(world, build), PackedStringArray(["build: build b1", "state: building", "in gobgp.nix", "id: e1/b1"]))
+	equal(Celestials.facts(world, build), PackedStringArray(["build b1", "state: building", "in gobgp.nix", "id: e1/b1"]))
 	equal(Celestials.describe(world, moons, "build", "e1/nope"), null)
 	equal(Celestials.describe(world, moons, "worker", "w9"), null)
 	equal(Celestials.facts(world, null), PackedStringArray())

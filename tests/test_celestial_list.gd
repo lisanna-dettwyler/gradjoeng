@@ -20,7 +20,7 @@ func test_rows_follow_the_query_and_the_cursor() -> void:
 	panel.refresh(parts[0], parts[1])
 	var rows := shown(panel)
 	equal(rows.size(), 7)
-	check(rows[0].begins_with("▸ sun"), rows[0])
+	check(rows[0].begins_with("▸ server"), rows[0])
 	check(rows[1].begins_with("  worker") and rows[1].contains("worker one") and rows[1].contains("connected"), rows[1])
 	equal(panel.count_label.text, "7 listed")
 	equal(panel.note_label.text, "builds appear once you type a filter")

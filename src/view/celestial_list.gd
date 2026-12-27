@@ -142,7 +142,7 @@ func refresh(world: World, moons: FleetMoons) -> void:
 		if shown:
 			var entry := listing.rows[at]
 			var current := at == model.cursor
-			row_buttons[index].text = ("▸ " if current else "  ") + _columns(entry.kind, entry.name, entry.state, entry.detail)
+			row_buttons[index].text = ("▸ " if current else "  ") + _columns(Celestials.label_of(entry.kind), Celestials.short_name(entry.kind, entry.name), entry.state, entry.detail)
 			row_buttons[index].add_theme_color_override("font_color", DetectionOverlay.ACCENT if current else TEXT)
 	var notes := PackedStringArray()
 	if listing.hidden_builds > 0:

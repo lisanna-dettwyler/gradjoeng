@@ -97,7 +97,7 @@ func groups() -> Array[Controls.Group]:
 ## The panel's header: what is highlighted, else what could be.
 func header_text() -> String:
 	if highlight["kind"]:
-		return "highlighted: %s %s" % [Celestials.label_of(highlight["kind"]), highlight["name"]]
+		return "highlighted: %s" % Celestials.title(highlight["kind"], highlight["name"])
 	return NOTHING_HIGHLIGHTED
 
 
