@@ -80,6 +80,8 @@ func _ready() -> void:
 	if options.error:
 		_fail("%s\n%s" % [options.error, Cli.USAGE])
 		return
+	for flag in options.ignored:
+		print("%s is ignored: %s" % [flag, Cli.RETIRED[flag]])
 	get_window().title = TITLE
 	get_window().size = options.size
 	if options.fullscreen:

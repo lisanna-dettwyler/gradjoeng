@@ -131,3 +131,11 @@ func test_fleet_feed_is_optional_and_works_with_replay() -> void:
 	check(Cli.parse(["--file", "x", "--fleet-url", "ftp://nope"]).error != "", "scheme")
 	check(Cli.parse(["--file", "x", "--fleet-poll", "0"]).error != "", "poll above 0")
 	equal(Cli.parse(["--url", "https://gradient.example", "--fleet-url", "http://feed.example/fleet?wait=20"]).error, "")
+
+
+func test_a_retired_option_is_ignored_with_its_value_instead_of_failing() -> void:
+	var options := Cli.parse(["--file", "x", "--dot-ratio", "100"])
+	equal([options.error, options.ignored, options.file], ["", ["--dot-ratio"], "x"], "an old command still launches")
+	equal(Cli.parse(["--file", "x", "--dot-ratio=auto"]).ignored, ["--dot-ratio"], "the = form too")
+	equal(Cli.parse(["--dot-ratio", "100", "--file", "x"]).error, "", "wherever it sits")
+	check(Cli.parse(["--file", "x", "--no-such-option", "1"]).error.begins_with("unknown option"), "an unknown option still fails")

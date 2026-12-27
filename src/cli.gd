@@ -30,6 +30,10 @@ var control_poll := 5.0
 var events_url := ""
 var flat := false
 var error := ""
+## Options of earlier versions that are accepted and do nothing (each named once at start).
+var ignored: Array[String] = []
+## The options gone since, kept as no-ops so a saved command still launches.
+const RETIRED := {"--dot-ratio": "every build gets its dot now"}
 
 
 static func parse(arguments: PackedStringArray) -> Cli:
@@ -44,6 +48,10 @@ static func parse(arguments: PackedStringArray) -> Cli:
 			options.flat = true
 		elif flag == "--hide-private-names":
 			options.hide_private_names = true
+		elif RETIRED.has(flag.get_slice("=", 0)):
+			options.ignored.append(flag.get_slice("=", 0))
+			if not flag.contains("=") and index < arguments.size() and not arguments[index].begins_with("--"):
+				index += 1
 		elif index >= arguments.size() or arguments[index].begins_with("--"):
 			options.error = "%s needs a value" % flag.get_slice("=", 0)
 		else:
