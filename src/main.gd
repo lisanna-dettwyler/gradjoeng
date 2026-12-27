@@ -55,6 +55,12 @@ func _ready() -> void:
 	moon_overlay = MoonOverlay.new()
 	moon_overlay.host_selected.connect(_on_host_selected)
 	hud.attach_overlay(moon_overlay)
+	controls_panel = ControlsPanel.new()
+	controls_panel.visible = false
+	controls_panel.configured = options.control_url != ""
+	controls_panel.requested.connect(_on_control_request)
+	hud.attach_controls(controls_panel)
+	moon_overlay.shields.append(controls_panel)
 	if options.fleet_url:
 		_open_fleet(options)
 	if options.control_url:
@@ -80,8 +86,8 @@ func _process(delta: float) -> void:
 	_watch_link()
 	if control_poll:
 		control_state = controls.header(ApiSource.now())
-		if controls_panel.visible:
-			controls_panel.refresh(ApiSource.now(), control_poll.failing_for())
+	if controls_panel.visible:
+		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
 	hud.draw(world, transmission, rig, fleet if fleet_poll else null, control_state)
 
 
@@ -94,7 +100,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if controls_panel and _control_key(event.keycode):
+	if _control_key(event.keycode):
 		get_viewport().set_input_as_handled()
 		return
 	match event.keycode:
@@ -176,17 +182,13 @@ func _on_fleet(snapshot: Fleet) -> void:
 	world.observe_substitutions(snapshot.substitutions, snapshot.substitution_sources)
 
 
-## The control server: its state feeds the header's mode row, a selected moon becomes its node.
+## The control server: its state feeds the header's mode row and the controls panel (which exists
+## without it, and says so), a selected moon becomes its node.
 func _open_control(options: Cli) -> void:
 	control_poll = ControlPoll.new(options.control_url, options.control_poll)
 	control_poll.state_ready.connect(_on_controls)
 	control_poll.answered.connect(_on_control_answer)
 	add_child(control_poll)
-	controls_panel = ControlsPanel.new()
-	controls_panel.visible = false
-	controls_panel.requested.connect(_on_control_request)
-	hud.attach_controls(controls_panel)
-	moon_overlay.shields.append(controls_panel)
 
 
 func _on_controls(snapshot: Controls) -> void:
@@ -195,7 +197,10 @@ func _on_controls(snapshot: Controls) -> void:
 
 
 func _on_control_request(path: String, body: Dictionary) -> void:
-	control_poll.post(path, body)
+	if control_poll:
+		control_poll.post(path, body)
+	else:
+		controls_panel.desk.answer(path, false, {"error": "no control server: start with --control-url"}, ApiSource.now())
 
 
 func _on_control_answer(path: String, ok: bool, answer: Dictionary) -> void:
@@ -208,6 +213,7 @@ func _control_key(keycode: int) -> bool:
 	var key := Controls.key_name(keycode)
 	if key == Controls.KEY_PANEL:
 		controls_panel.visible = not controls_panel.visible
+		hud.flash("c: controls panel %s" % ("open (c again closes it)" if controls_panel.visible else "closed"))
 		return true
 	if not controls_panel.visible:
 		return false
@@ -222,7 +228,7 @@ func _control_key(keycode: int) -> bool:
 func _on_host_selected(name: String) -> void:
 	var on := focus.toggle("moon", name)
 	selected_host = fleet_moons.select(name if on else "")
-	if on and controls_panel:
+	if on and control_poll:
 		controls_panel.send(controls_panel.desk.select_node(name))
 
 

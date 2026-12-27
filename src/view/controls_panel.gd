@@ -26,6 +26,9 @@ const TONES := {"dry": Color("ffd27f"), "real": Color("ff5d5d"), "armed": Color(
 const FOOTER := "c closes · a toggles ARMED · a key arms its control, the same key again fires it · esc cancels"
 
 var desk := ControlDesk.new()
+## Whether a control server was named on the command line; the panel opens either way and says so.
+var configured := true
+var _inset := 0.0
 var _title_row := HBoxContainer.new()
 var _badges: Array[Label] = []
 var _cluster := Label.new()
@@ -53,10 +56,10 @@ var status_label := Label.new()
 func _init() -> void:
 	name = "ControlsPanel"
 	add_theme_stylebox_override("panel", _box(FILL, EDGE))
-	set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
-	offset_left = -WIDTH - MARGIN
-	offset_right = -MARGIN
-	offset_top = MARGIN
+	custom_minimum_size = Vector2(WIDTH, 0.0)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_layout()
+	visibility_changed.connect(_on_visibility_changed)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(scroll)
@@ -100,9 +103,30 @@ func _init() -> void:
 	column.add_child(footer)
 
 
+## The rectangle at the right edge, anchored to the viewport; set again once in the tree, since
+## anchors applied before a parent exists measure a zero-sized parent.
+func _ready() -> void:
+	_layout()
+
+
+func _layout() -> void:
+	set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+	offset_left = -WIDTH - MARGIN
+	offset_right = -MARGIN
+	offset_top = MARGIN
+	offset_bottom = -_inset - MARGIN
+
+
 ## The fleet band's height: the panel stops above it.
 func set_inset(bottom: float) -> void:
+	_inset = bottom
 	offset_bottom = -bottom - MARGIN
+
+
+## Hidden, the panel lets go of the keyboard focus (the reason line), so the keys reach the view again.
+func _on_visibility_changed() -> void:
+	if not visible and is_inside_tree():
+		get_viewport().gui_release_focus()
 
 
 ## A key while the panel shows: consumed when the desk handles it (its request goes out).
@@ -137,7 +161,7 @@ func refresh(now: float, failing_for: float = 0.0) -> void:
 		_results[index].visible = shown
 		if shown:
 			_results[index].text = "%s  %s" % [controls.results[index]["at"], controls.results[index]["text"]]
-	var status := desk.status_text(failing_for)
+	var status := desk.status_text(failing_for, configured)
 	status_label.text = status
 	status_label.visible = status != ""
 
@@ -317,6 +341,7 @@ static func _button(text: String, size: int) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.focus_mode = Control.FOCUS_NONE
 	button.add_theme_font_override("font", Hud.monospace())
 	button.add_theme_font_size_override("font_size", size)
 	button.add_theme_color_override("font_color", TEXT)

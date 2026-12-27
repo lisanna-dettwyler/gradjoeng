@@ -24,6 +24,8 @@ const QUIET_AFTER := 3.0
 const QUIET_ALPHA := 0.3
 const LOG_GLOW := Color(1, 1, 1, 0.3)
 const MESSAGE_FADE := 6.0
+## Seconds a flashed hint (a key that was heard) stays under the header.
+const FLASH_SECONDS := 2.5
 
 const BACKDROP := Color(0, 0, 0, 0.6)
 
@@ -47,6 +49,8 @@ var _feed := VBoxContainer.new()
 var _traffic := VBoxContainer.new()
 var _fleet: FleetPanel
 var _controls: ControlsPanel
+var _flash: Label
+var _flash_until := 0.0
 var _inset := 0.0
 var _right_inset := 0.0
 
@@ -113,6 +117,9 @@ func _ready() -> void:
 	_header.mouse_entered.connect(func() -> void: _legend.visible = true)
 	_header.mouse_exited.connect(func() -> void: _legend.visible = false)
 	add_child(_header)
+	_flash = _label("", 13, DetectionOverlay.ACCENT, true)
+	_flash.visible = false
+	add_child(_flash)
 
 	var feed := _feed
 	feed.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -157,10 +164,24 @@ func attach_fleet(panel: FleetPanel) -> void:
 	_sensor.move_child(panel, 1)
 
 
-## Shows the controls panel at the right edge, above everything; the traffic feed moves left of it.
+## Shows the controls panel at the right edge, on this layer above everything; the traffic feed
+## moves left of it.
 func attach_controls(panel: ControlsPanel) -> void:
 	_controls = panel
-	_sensor.add_child(panel)
+	add_child(panel)
+
+
+## A short line under the header box, fading over FLASH_SECONDS: a key that was heard says so.
+func flash(text: String) -> void:
+	_flash.text = text
+	_flash.position = Vector2(HEADER_AT.x, _header.position.y + _header.size.y + 6.0)
+	_flash.visible = true
+	_flash.modulate.a = 1.0
+	_flash_until = Time.get_unix_time_from_system() + FLASH_SECONDS
+
+
+func flashing() -> bool:
+	return _flash.visible
 
 
 func _place_bottom_feeds() -> void:
@@ -206,6 +227,10 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 		_place_bottom_feeds()
 	if _controls:
 		_controls.set_inset(inset)
+	if _flash.visible:
+		var left := _flash_until - Time.get_unix_time_from_system()
+		_flash.modulate.a = clampf(left / FLASH_SECONDS * 2.0, 0.0, 1.0)
+		_flash.visible = left > 0.0
 	_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe)
 	_show_quiet(world)
 	_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe)
