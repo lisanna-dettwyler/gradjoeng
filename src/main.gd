@@ -314,7 +314,7 @@ func _flat_items() -> Array:
 		var fields := {"name": world.worker_label(worker), "role": role["role"], "which": role["which"], "state": state, "jobs": jobs.get(World.worker_host(worker.id), 0), "cpu": worker.cpu, "guests": guests.get(worker.id, 0)}
 		_flat_item(items, "worker", worker.id, worker.position, WorldView.WORKER_RADIUS, FlatLabels.text("worker", fields), Palette.kind("worker") if worker.connected else Palette.TONES["bad"])
 	for cache in world.caches.values():
-		_flat_item(items, "cache", cache.id, cache.position, WorldView.CACHE_RADIUS, FlatLabels.text("cache", {"name": world.cache_label(cache)}), Palette.CACHE)
+		_flat_item(items, "cache", cache.id, cache.position, WorldView.CACHE_RADIUS, FlatLabels.text("cache", {"name": world.cache_label(cache), "fetched": world.substituters.folded_count(cache.id)}), Palette.CACHE)
 	for beacon in world.substituters.ordered():
 		_flat_item(items, "beacon", beacon.id, beacon.position, WorldView.SUBSTITUTER_RADIUS, FlatLabels.text("beacon", {"host": beacon.display, "fetched": beacon.count}), beacon.color)
 	var with_builds := world.build_count() <= FLAT_BUILD_LIMIT

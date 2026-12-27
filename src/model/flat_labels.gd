@@ -69,7 +69,8 @@ static func text(kind: String, f: Dictionary) -> String:
 			lines.append(str(f.get("state", "")))
 		"cache":
 			lines.append("binary cache %s" % f.get("name", ""))
-			lines.append("finished builds pushed here")
+			var fetched := int(f.get("fetched", 0))
+			lines.append("finished builds pushed here" + (" · %d fetched" % fetched if fetched > 0 else ""))
 		"beacon":
 			lines.append("substituter %s" % f.get("host", ""))
 			lines.append("%d paths fetched" % int(f.get("fetched", 0)))

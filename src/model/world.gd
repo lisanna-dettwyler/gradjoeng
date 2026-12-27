@@ -155,6 +155,9 @@ func update(dt: float) -> void:
 	shake *= pow(0.02, dt)
 	core_flash *= pow(0.08, dt)
 	substituters.update(dt)
+	for entry in substituters.entries.values():
+		if entry.folded and caches.has(entry.folded):
+			entry.position = caches[entry.folded].position
 	_expire_pending_substitutions()
 	calm = 0.0 if _workers_busy() else calm + dt
 	drought += dt
@@ -480,6 +483,9 @@ func observe_substitutions(rows: Array, totals: Array = []) -> void:
 		if not substitution_rows.has(row.build):
 			substitution_rows[row.build] = row
 			substituters.observe(row.source, row.kind, time)
+			var cache := cache_for_source(row.source, row.cache_id if row.kind == "cache" else "")
+			if cache:
+				substituters.fold(row.source, cache.id)
 		if pending_substitutions.has(row.build):
 			var waiting: Dictionary = pending_substitutions[row.build]
 			pending_substitutions.erase(row.build)
@@ -489,6 +495,7 @@ func observe_substitutions(rows: Array, totals: Array = []) -> void:
 	for total in totals:
 		if total is Dictionary and total.get("source"):
 			substituters.set_total(str(total["source"]), str(total.get("kind", "")), int(total.get("count", 0)), time)
+	_fold_sources()
 
 
 ## A build the feed did not name within the grace streaks in from the unknown-source beacon.
@@ -500,9 +507,10 @@ func _expire_pending_substitutions() -> void:
 			_streak(waiting["evaluation"], waiting["build"], waiting["color"], null, true)
 
 
-## The streak itself: from the cache body when the source is a cache of the instance the view knows
-## (or, unnamed and without a feed, a cache the evaluation uploads to), in the state's colour; else
-## from the source's beacon in the beacon's own colour, which pulses and remembers the name.
+## The streak itself: from the cache body when the source is a binary cache the view knows (by the
+## feed's id or by name; or, unnamed and without a feed, a cache the evaluation uploads to), in
+## the state's colour, the cache lit and the source's count kept on it; else from the source's
+## stack in the stack's own colour, which pulses and remembers the name.
 func _streak(evaluation: Bodies.Evaluation, build: Bodies.Build, color: Color, row: Fleet.Substitution, unnamed: bool = false) -> void:
 	var kind := row.kind if row else "unknown"
 	var source := row.source if row else Substituters.UNKNOWN
@@ -510,9 +518,9 @@ func _streak(evaluation: Bodies.Evaluation, build: Bodies.Build, color: Color, r
 	var tint := color
 	var from: Callable
 	var cache: Bodies.Cache = null
-	if row and row.kind == "cache" and row.cache_id and caches.has(row.cache_id):
-		cache = caches[row.cache_id]
-	elif row == null and not unnamed:
+	if row:
+		cache = cache_for_source(row.source, row.cache_id if row.kind == "cache" else "")
+	if cache == null and row == null and not unnamed:
 		var sources := _substitution_caches(evaluation)
 		if not sources.is_empty():
 			cache = sources.pick_random()
@@ -520,8 +528,10 @@ func _streak(evaluation: Bodies.Evaluation, build: Bodies.Build, color: Color, r
 	if cache:
 		var body := cache
 		from = func() -> Vector3: return body.position
+		body.flash = 1.0
 		if row:
-			substituters.observe(source, kind, time)
+			substituters.streak(source, kind, name, time)
+			substituters.fold(source, body.id)
 	else:
 		var entry := substituters.streak(source, kind, name, time)
 		tint = entry.color
@@ -724,7 +734,32 @@ func _cache(cache_id: String) -> Bodies.Cache:
 	if not caches.has(cache_id):
 		caches[cache_id] = Bodies.Cache.new(cache_id, time)
 		_place_caches()
+		_fold_sources()
 	return caches[cache_id]
+
+
+## The binary cache body a substitution source is: the one the feed names by id, else the one
+## whose name is the source's (case aside); null when the view has no such body.
+func cache_for_source(source: String, cache_id: String = "") -> Bodies.Cache:
+	if cache_id and caches.has(cache_id):
+		return caches[cache_id]
+	if source.is_empty():
+		return null
+	for cache in caches.values():
+		if cache_label(cache).nocasecmp_to(source) == 0 or names.get(cache.id, "").nocasecmp_to(source) == 0:
+			return cache
+	return null
+
+
+## Every source that is a binary cache the view draws is folded into that body (a body or a name
+## may come after the source was first seen).
+func _fold_sources() -> void:
+	for entry in substituters.entries.values():
+		if entry.folded:
+			continue
+		var cache := cache_for_source(entry.display)
+		if cache:
+			substituters.fold(entry.id, cache.id)
 
 
 func _place_caches() -> void:

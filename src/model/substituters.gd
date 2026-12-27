@@ -8,7 +8,10 @@ extends RefCounted
 ## beside the instance's own caches (the satellites): there is no fixed list. A source gets its
 ## body, its colour (from the palette, in order of first appearance) and its glyph the first time
 ## a substitution from it is seen, keeps them for the session, and the stacks re-space themselves
-## along their half of the band as more appear. Pure simulation, no nodes.
+## along their half of the band as more appear. A source that is a binary cache the view has a
+## body for (by the feed's cache id, or by name) is folded into that body: no stack of its own,
+## its counts and names kept for the cache's facts, its position the cache's. Pure simulation,
+## no nodes.
 
 const PALETTE := [Color("ff9ee0"), Color("7fffb5"), Color("ffd27f"), Color("b5b5ff"), Color("ff9a7a"), Color("7fe7ff"), Color("f0ff7a"), Color("ff7ab8")]
 ## The source of a substitution nothing attributes.
@@ -33,6 +36,8 @@ class Entry:
 	var total := 0
 	var recent: PackedStringArray = []
 	var born := 0.0
+	## The id of the binary cache body this source is folded into ("" for a stack of its own).
+	var folded := ""
 
 
 var entries := {}
@@ -80,16 +85,44 @@ func set_total(source: String, kind: String, total: int, now: float = 0.0) -> vo
 	observe(source, kind, now).total = maxi(total, 0)
 
 
+## The source is a binary cache the view draws: it loses its stack (the others close ranks) and
+## keeps its counts for that cache's facts.
+func fold(source: String, cache_id: String) -> void:
+	var id := source if source else UNKNOWN
+	if not entries.has(id) or entries[id].folded == cache_id:
+		return
+	entries[id].folded = cache_id
+	_place()
+
+
+## The sources folded into a cache body.
+func folded_into(cache_id: String) -> Array:
+	var result := []
+	for id in order:
+		if entries[id].folded == cache_id:
+			result.append(entries[id])
+	return result
+
+
+## How many substitutions the sources folded into a cache body account for.
+func folded_count(cache_id: String) -> int:
+	var count := 0
+	for entry in folded_into(cache_id):
+		count += maxi(entry.count, entry.total)
+	return count
+
+
 func update(dt: float) -> void:
 	for entry in entries.values():
 		entry.flash *= pow(0.1, dt)
 
 
-## The entries in order of first appearance.
+## The entries with a stack of their own, in order of first appearance.
 func ordered() -> Array:
 	var result := []
 	for id in order:
-		result.append(entries[id])
+		if not entries[id].folded:
+			result.append(entries[id])
 	return result
 
 
@@ -122,14 +155,17 @@ static func glyph_of(display: String) -> String:
 	return picked.left(2).capitalize() if picked.length() > 1 else picked.to_upper()
 
 
-## The legend's text: every source with its session count (and the feed's total when it is larger).
+## The legend's text: every source with its session count (and the feed's total when it is
+## larger); a source folded into a cache body says so.
 func legend_text() -> String:
 	if entries.is_empty():
 		return ""
 	var parts := PackedStringArray()
-	for entry in ordered():
+	for id in order:
+		var entry: Entry = entries[id]
 		var shown: int = maxi(entry.count, entry.total)
-		parts.append("%s ×%d" % [entry.display, shown] if shown > 0 else entry.display)
+		var part: String = "%s ×%d" % [entry.display, shown] if shown > 0 else entry.display
+		parts.append(part + " (binary cache)" if entry.folded else part)
 	return "substituters: " + " · ".join(parts)
 
 
@@ -156,5 +192,6 @@ static func kind_text(kind: String) -> String:
 
 
 func _place() -> void:
-	for index in order.size():
-		entries[order[index]].position = position_of(index, order.size())
+	var placed := ordered()
+	for index in placed.size():
+		placed[index].position = position_of(index, placed.size())

@@ -182,6 +182,11 @@ static func facts(world: World, entry: Entry, fleet: Fleet = null, moons: FleetM
 		for line in Substituters.tooltip(world.substituters.entries[entry.id]):
 			if not line["text"] in lines:
 				lines.append(line["text"])
+	if entry.kind == "cache":
+		for source in world.substituters.folded_into(entry.id):
+			for line in Substituters.tooltip(source):
+				if not line["text"] in lines:
+					lines.append(line["text"])
 	if fleet and fleet.topology.known():
 		if entry.kind == "moon":
 			lines.append_array(moon_facts(world, fleet, moons, entry.id))
@@ -323,7 +328,11 @@ static func _evaluation(world: World, evaluation: Bodies.Evaluation) -> Entry:
 
 
 static func _cache(world: World, cache: Bodies.Cache) -> Entry:
-	var entry := _entry("cache", cache.id, world.cache_label(cache), "cache", "", Palette.kind("cache"))
+	var detail := ""
+	var fetched := world.substituters.folded_count(cache.id)
+	if fetched > 0:
+		detail = "×%d substituted from here" % fetched
+	var entry := _entry("cache", cache.id, world.cache_label(cache), "cache", detail, Palette.kind("cache"))
 	entry.role = ROLES["cache"]
 	return entry
 

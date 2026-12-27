@@ -629,8 +629,44 @@ func test_feed_source_that_is_a_cache_of_the_instance_streaks_from_the_cache_bod
 	equal(comet.source.call(), world.caches["c1"].position, "from the cache body the feed names")
 	equal(comet.color, Palette.state("substituted"), "in the state's colour")
 	var entry: Substituters.Entry = world.substituters.entries["our cache"]
-	equal([entry.kind, entry.count, entry.total], ["cache", 0, 7], "the source is in the legend with the feed's total")
-	check(Header.legend(world).contains("substituters: our cache ×7"), "the legend lists the sources seen")
+	equal([entry.kind, entry.count, entry.total, entry.folded], ["cache", 1, 7, "c1"], "the source is counted on the cache body it is folded into, with the feed's total")
+	check(Header.legend(world).contains("substituters: our cache ×7 (binary cache)"), "the legend lists the sources seen and says which is a cache body")
+
+
+func test_a_source_named_like_a_binary_cache_is_that_cache_and_not_a_second_body() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	world.apply(Effects.CacheStored.new("c1"))
+	world.names["c1"] = "Main Cache"
+	world.observe_substitutions([substitution("d1", "bash-5.3", "Main Cache", "cache", "c1"), substitution("d2", "zlib-1.3", "cache.example.org", "upstream")], [{"source": "Main Cache", "kind": "cache", "count": 7}, {"source": "cache.example.org", "kind": "upstream", "count": 2}])
+	equal(world.substituters.ordered().map(func(entry: Substituters.Entry) -> String: return entry.id), ["cache.example.org"], "one body for the cache, a stack for the other source only")
+	equal(world.substituters.entries["Main Cache"].folded, "c1")
+	equal(world.substituters.ordered()[0].position, Substituters.position_of(0, 1), "the one stack takes the band alone")
+	world.observe_substitutions([substitution("d3", "x-1", "main cache", "upstream")])
+	equal(world.substituters.entries["main cache"].folded, "c1", "the name alone folds it, case aside, whatever the kind")
+	world.observe_substitutions([substitution("d4", "y-1", "Second", "cache", "c2")])
+	equal(world.substituters.entries["Second"].folded, "", "no body for the second cache yet: a stack of its own for now")
+	equal(world.substituters.ordered().size(), 2)
+	world.apply(Effects.CacheStored.new("c2"))
+	world.names["c2"] = "Second"
+	world.observe_substitutions([])
+	equal(world.substituters.entries["Second"].folded, "c2", "the cache body and its name came: folded in")
+	equal(world.substituters.ordered().size(), 1)
+	world.fx.clear()
+	world.caches["c1"].flash = 0.0
+	world.apply(Effects.BuildChanged.new("b1", "e1", "substituted", "d1"))
+	var comet: Comet = fx_of(world, Comet)[0]
+	equal(comet.source.call(), world.caches["c1"].position, "the streak leaves the cache body")
+	equal(world.caches["c1"].flash, 1.0, "and lights it")
+	equal([world.substituters.entries["Main Cache"].count, Array(world.substituters.entries["Main Cache"].recent)], [1, ["bash-5.3"]], "counted on the folded source")
+	world.update(0.1)
+	equal(world.substituters.entries["Main Cache"].position, world.caches["c1"].position, "an event naming the source lands on the cache body")
+	var facts := Array(Celestials.facts(world, Celestials.describe(world, null, "cache", "c1")))
+	check(facts.any(func(line: String) -> bool: return line.contains("bash-5.3")), "the cache's facts carry what came from it: %s" % "; ".join(facts))
+	check(facts.any(func(line: String) -> bool: return line.contains("×7 substituted from here")), "and the feed's count")
+	check(Header.legend(world).contains("Main Cache ×7 (binary cache)"), "the legend still counts it and says what it is")
+	equal(world.substituters.folded_count("c1"), 7)
+	equal(FlatLabels.text("cache", {"name": "Main Cache", "fetched": 7}), "binary cache Main Cache\nfinished builds pushed here · 7 fetched")
 
 
 func test_banner_fades_in_when_workers_idle_and_hides_when_busy() -> void:
