@@ -33,6 +33,11 @@ const STALE := Color("ff5d5d")
 const TOOLTIP := Color(0.05, 0.05, 0.1, 0.92)
 const QUIET_STATES := ["drain", "down", "other"]
 const QUIET := 0.45
+## Rows a list in a tooltip shows before its "+N more" tail, the rows a whole tooltip may have, and
+## the columns a single row may run before it wraps: a hover is a bounded panel, never one long line.
+const LIST_ROWS := 12
+const TOOLTIP_ROWS := 20
+const WRAP_COLUMNS := 56
 
 var _fleet := Fleet.new()
 var _activity := FleetActivity.new()
@@ -138,28 +143,89 @@ func _process(_delta: float) -> void:
 	queue_redraw()
 
 
-## Tooltip lines of a job puck: the job, then what it builds when the feed knows, or else what it does.
+## Tooltip lines of a job puck: the job, then what it builds when the feed knows, or else what it
+## does, every list one item per row.
 static func job_tooltip(job: Fleet.Job) -> Array[Dictionary]:
 	var lines: Array[Dictionary] = [{"text": "%s · %s · %s%s" % [Fleet.short_name(job.name), job.node, Fleet.elapsed_text(job.elapsed_s), " · " + job.user if job.user else ""], "dim": false}]
 	if job.building_kind != "live" and job.activity:
-		lines.append({"text": job.activity, "dim": false})
+		lines.append_array(activity_lines(job.activity, job.activity_kind))
 	if job.building_kind == "":
-		return lines
+		return bounded(lines)
 	if job.building.is_empty():
 		if not job.activity:
 			lines.append({"text": "no build running" + (" · log %s" % size_text(job.log_bytes) if job.log_bytes > 0 else ""), "dim": true})
-		return lines
+		return bounded(lines)
 	lines.append_array(build_lines(job.building, job.building_more, "building now:" if job.building_kind == "live" else "last started:"))
-	return lines
+	return bounded(lines)
 
 
 static func build_lines(names: PackedStringArray, more: int, heading: String) -> Array[Dictionary]:
+	return list_lines(heading, names, more)
+
+
+## A heading row, then one row per item up to LIST_ROWS, then "+N more" for the rest (the items
+## folded here plus `more`, the ones the feed already left out).
+static func list_lines(heading: String, items: PackedStringArray, more: int = 0) -> Array[Dictionary]:
 	var lines: Array[Dictionary] = [{"text": heading, "dim": true}]
-	for name in names:
-		lines.append({"text": name, "dim": false})
-	if more > 0:
-		lines.append({"text": "+%d more" % more, "dim": true})
+	var shown := mini(items.size(), LIST_ROWS)
+	for index in shown:
+		lines.append({"text": items[index], "dim": false})
+	var rest := items.size() - shown + more
+	if rest > 0:
+		lines.append({"text": "+%d more" % rest, "dim": true})
 	return lines
+
+
+## The feed's activity line as rows: `copying in: a, b, c (+8) · 2 derivations` becomes the heading,
+## one item per row, `+8 more` and the suffix as its own dim row. A text without items (`waiting for
+## its output · …`, an error) stays one row, wrapped when long.
+static func activity_lines(activity: String, kind: String = "") -> Array[Dictionary]:
+	var colon := activity.find(": ")
+	if kind == "error" or colon < 0:
+		return wrapped([{"text": activity, "dim": false}])
+	var heading := activity.substr(0, colon + 1)
+	var rest := activity.substr(colon + 2)
+	var suffix := ""
+	var dot := rest.find(" · ")
+	if dot >= 0:
+		suffix = rest.substr(dot + 3)
+		rest = rest.substr(0, dot)
+	var more := 0
+	var folded := RegEx.create_from_string("\\s*\\(\\+(\\d+)\\)$").search(rest)
+	if folded:
+		more = int(folded.get_string(1))
+		rest = rest.substr(0, folded.get_start())
+	var items := PackedStringArray()
+	for item in rest.split(", ", false):
+		items.append(item.strip_edges())
+	var lines := list_lines(heading, items, more)
+	if suffix:
+		lines.append({"text": suffix, "dim": true})
+	return lines
+
+
+## Rows longer than WRAP_COLUMNS break at spaces into several rows of the same tone.
+static func wrapped(lines: Array[Dictionary]) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for line in lines:
+		var text: String = line["text"]
+		while text.length() > WRAP_COLUMNS:
+			var cut := text.rfind(" ", WRAP_COLUMNS)
+			if cut <= 0:
+				cut = WRAP_COLUMNS
+			result.append({"text": text.substr(0, cut).strip_edges(), "dim": line["dim"]})
+			text = text.substr(cut).strip_edges()
+		result.append({"text": text, "dim": line["dim"]})
+	return result
+
+
+## At most TOOLTIP_ROWS rows: the tail folds into one "+N more" row.
+static func bounded(lines: Array[Dictionary]) -> Array[Dictionary]:
+	if lines.size() <= TOOLTIP_ROWS:
+		return lines
+	var kept := lines.slice(0, TOOLTIP_ROWS - 1)
+	kept.append({"text": "+%d more" % (lines.size() - kept.size()), "dim": true})
+	return kept
 
 
 static func size_text(bytes: int) -> String:
@@ -184,11 +250,11 @@ func _tooltip_under(mouse: Vector2) -> Array[Dictionary]:
 static func host_tooltip(host: Fleet.Host, jobs: int) -> Array[Dictionary]:
 	var lines: Array[Dictionary] = [{"text": "%s · %s · %d/%d cpus · %d jobs" % [host.name, host.state, host.cpus_alloc, host.cpus_total, jobs], "dim": false}]
 	if host.building_kind != "live" and host.activity:
-		lines.append({"text": host.activity, "dim": false})
+		lines.append_array(activity_lines(host.activity, host.activity_kind))
 	if host.building.is_empty():
-		return lines
+		return bounded(lines)
 	lines.append_array(build_lines(host.building, host.building_more, "building now:" if host.building_kind == "live" else "built last:"))
-	return lines
+	return bounded(lines)
 
 
 func _draw() -> void:

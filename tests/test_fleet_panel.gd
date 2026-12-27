@@ -85,15 +85,16 @@ func test_a_puck_tooltip_says_what_the_job_does_when_nothing_builds() -> void:
 	job.elapsed_s = 3.0
 	job.activity = "copying in: zlib-1.3, openssl-3.0 (+8) · 2 derivations"
 	job.activity_kind = "copying"
-	equal(FleetPanel.job_tooltip(job).map(func(line: Dictionary) -> String: return line["text"]), ["graph-691 · x86-0 · <1m", "copying in: zlib-1.3, openssl-3.0 (+8) · 2 derivations"], "activity alone, even from a feed without building")
+	equal(FleetPanel.job_tooltip(job).map(func(line: Dictionary) -> String: return line["text"]), ["graph-691 · x86-0 · <1m", "copying in:", "zlib-1.3", "openssl-3.0", "+8 more", "2 derivations"], "activity alone, even from a feed without building")
 	job.building_kind = "none"
 	job.log_bytes = 2494
 	var lines := FleetPanel.job_tooltip(job)
-	equal(lines.map(func(line: Dictionary) -> String: return line["text"]), ["graph-691 · x86-0 · <1m", "copying in: zlib-1.3, openssl-3.0 (+8) · 2 derivations"], "the activity replaces 'no build running'")
-	equal(lines[1]["dim"], false)
+	equal(lines.map(func(line: Dictionary) -> String: return line["text"]), ["graph-691 · x86-0 · <1m", "copying in:", "zlib-1.3", "openssl-3.0", "+8 more", "2 derivations"], "the activity replaces 'no build running'")
+	equal(lines[1]["dim"], true, "the heading is dim")
+	equal(lines[2]["dim"], false, "an item is not")
 	job.building = PackedStringArray(["pybind11-2.13"])
 	job.building_kind = "recent"
-	equal(FleetPanel.job_tooltip(job).map(func(line: Dictionary) -> String: return line["text"]), ["graph-691 · x86-0 · <1m", "copying in: zlib-1.3, openssl-3.0 (+8) · 2 derivations", "last started:", "pybind11-2.13"])
+	equal(FleetPanel.job_tooltip(job).map(func(line: Dictionary) -> String: return line["text"]), ["graph-691 · x86-0 · <1m", "copying in:", "zlib-1.3", "openssl-3.0", "+8 more", "2 derivations", "last started:", "pybind11-2.13"])
 	job.building_kind = "live"
 	equal(FleetPanel.job_tooltip(job).map(func(line: Dictionary) -> String: return line["text"]), ["graph-691 · x86-0 · <1m", "building now:", "pybind11-2.13"], "a live build hides the activity")
 
@@ -121,3 +122,45 @@ func test_a_tile_tooltip_lists_what_the_host_built() -> void:
 	equal(FleetPanel.host_tooltip(host, 2).map(func(line: Dictionary) -> String: return line["text"]), ["x86-0 · allocated · 16/16 cpus · 2 jobs", "waiting for its output · 2 remote store sessions"])
 	equal(FleetPanel.size_text(999), "999 B")
 	equal(FleetPanel.size_text(4868506), "4.9 MB")
+
+
+func test_an_activity_line_becomes_a_list_one_item_per_row() -> void:
+	var texts := func(lines: Array[Dictionary]) -> Array: return lines.map(func(line: Dictionary) -> String: return line["text"])
+	var lines := FleetPanel.activity_lines("copying in: zlib-1.3, openssl-3.0, perl-5.40.0 (+8) · 2 derivations", "copying")
+	equal(texts.call(lines), ["copying in:", "zlib-1.3", "openssl-3.0", "perl-5.40.0", "+8 more", "2 derivations"])
+	equal(lines.map(func(line: Dictionary) -> bool: return line["dim"]), [true, false, false, false, true, true], "heading, tail and suffix are dim")
+	equal(texts.call(FleetPanel.activity_lines("substituting: foo-1.2", "substituting")), ["substituting:", "foo-1.2"], "a single item is still a list")
+	equal(texts.call(FleetPanel.activity_lines("copying in", "copying")), ["copying in"], "no items: one row")
+	equal(texts.call(FleetPanel.activity_lines("waiting for its output · 2 remote store sessions", "waiting")), ["waiting for its output · 2 remote store sessions"])
+	var long := "error: builder for '/nix/store/abc-foo.drv' failed with exit code 1: last 10 log lines: cannot find the thing, really"
+	var rows: Array = texts.call(FleetPanel.activity_lines(long, "error"))
+	check(rows.size() > 1, "a long error wraps")
+	for row in rows:
+		check(row.length() <= FleetPanel.WRAP_COLUMNS, "every row fits the wrap width")
+	equal(" ".join(rows), long, "wrapping loses nothing")
+
+
+func test_lists_and_tooltips_are_bounded() -> void:
+	var names := PackedStringArray()
+	for index in 30:
+		names.append("drv-%d" % index)
+	var lines := FleetPanel.list_lines("building now:", names, 5)
+	equal(lines.size(), FleetPanel.LIST_ROWS + 2, "heading, LIST_ROWS items, the tail")
+	equal(lines.back()["text"], "+%d more" % (30 - FleetPanel.LIST_ROWS + 5), "the tail counts the folded rows and the feed's own rest")
+	equal(FleetPanel.list_lines("built last:", PackedStringArray(["a"]), 0).size(), 2, "no tail without a rest")
+	var tall: Array[Dictionary] = []
+	for index in FleetPanel.TOOLTIP_ROWS + 7:
+		tall.append({"text": "row %d" % index, "dim": false})
+	var kept := FleetPanel.bounded(tall)
+	equal(kept.size(), FleetPanel.TOOLTIP_ROWS)
+	equal(kept.back(), {"text": "+8 more", "dim": true})
+	equal(FleetPanel.bounded(tall.slice(0, 3)).size(), 3, "a short tooltip is untouched")
+	var job := Fleet.Job.new()
+	job.name = "graph-700"
+	job.node = "x86-1"
+	job.building = names
+	job.building_more = 3
+	job.building_kind = "live"
+	var tooltip := FleetPanel.job_tooltip(job)
+	equal(tooltip.size(), FleetPanel.LIST_ROWS + 3, "the job line, the heading, LIST_ROWS rows, the tail")
+	equal(tooltip.back()["text"], "+21 more")
