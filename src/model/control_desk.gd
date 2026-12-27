@@ -39,6 +39,9 @@ var awaiting := ""
 var highlight := {"kind": "", "id": "", "name": "", "lines": PackedStringArray()}
 ## An arm that waits for the server to take the highlighted body as its selection first.
 var _arm_after_select := ""
+## Whether this console made the server's selection (a select it sent was taken): only then is
+## that selection shown, as the fleet controls' target.
+var client_selected := false
 
 
 func update(snapshot: Controls) -> void:
@@ -56,14 +59,22 @@ func set_highlight(kind: String, id: String, name: String = "", lines: PackedStr
 	highlight = {"kind": kind, "id": id, "name": name if name else id, "lines": lines}
 
 
-## The kind the panel shows controls for: the highlighted body's, else the server's selection's
-## ("" with neither).
+## What the console highlights: the body under the pointer, else the list's cursor row while the
+## list shows, else the body the camera follows, else the server (the camera rests on it). The
+## server's own selection never stands in.
+static func highlighted(hover: Dictionary, list_row: Dictionary, focus_kind: String, focus_id: String, focus_active: bool) -> Dictionary:
+	if not hover.is_empty():
+		return {"kind": str(hover.get("kind", "")), "id": str(hover.get("id", ""))}
+	if not list_row.is_empty():
+		return {"kind": str(list_row.get("kind", "")), "id": str(list_row.get("id", ""))}
+	if focus_active:
+		return {"kind": focus_kind, "id": focus_id}
+	return {"kind": "sun", "id": ""}
+
+
+## The kind the panel shows controls for: the highlighted body's ("" with nothing highlighted).
 func active_kind() -> String:
-	if highlight["kind"]:
-		return highlight["kind"]
-	if controls.selected_kind and controls.selected_id:
-		return controls.selected_kind
-	return "moon" if controls.selected_node else ""
+	return highlight["kind"]
 
 
 ## The groups the panel shows: the active kind's controls; a kind the server has none for shows
@@ -83,15 +94,10 @@ func groups() -> Array[Controls.Group]:
 	return [group]
 
 
-## The panel's header: what is highlighted (or, with nothing under the pointer, what the server
-## holds selected), else what could be.
+## The panel's header: what is highlighted, else what could be.
 func header_text() -> String:
 	if highlight["kind"]:
 		return "highlighted: %s %s" % [Celestials.label_of(highlight["kind"]), highlight["name"]]
-	if controls.selected_kind and controls.selected_id:
-		return "selected: %s %s" % [Celestials.label_of(controls.selected_kind), controls.selected_name if controls.selected_name else controls.selected_id]
-	if controls.selected_node:
-		return "selected: %s %s" % [Celestials.label_of("moon"), controls.selected_node]
 	return NOTHING_HIGHLIGHTED
 
 
@@ -100,10 +106,25 @@ func facts() -> PackedStringArray:
 	return highlight["lines"]
 
 
+## The server's fleet selection, shown only once this console made it: "" otherwise.
+func selection_text() -> String:
+	if not client_selected or not (controls.selected_node or controls.selected_job):
+		return ""
+	return "fleet target: %s" % controls.selection_text()
+
+
+## Whether the jobs of the server's node belong on the panel: the highlighted host is that node.
+func shows_node_jobs() -> bool:
+	return active_kind() == "moon" and controls.selected_node != "" and controls.selected_node == highlight["id"]
+
+
 ## Whether a key means something on the desk: the ARMED toggle or an action's key of the active kind.
 func handles(key: String) -> bool:
 	var wanted := key.to_upper()
-	return wanted == Controls.KEY_ARMED or controls.by_key(wanted, active_kind()) != null
+	if wanted == Controls.KEY_ARMED:
+		return true
+	var kind := active_kind()
+	return kind != "" and controls.by_key(wanted, kind) != null
 
 
 ## A key press: `A` toggles ARMED; an action's key (of the active kind) fires it while its arm is
@@ -112,7 +133,8 @@ func press(key: String, now: float) -> Dictionary:
 	var wanted := key.to_upper()
 	if wanted == Controls.KEY_ARMED:
 		return toggle_armed()
-	var action := controls.by_key(wanted, active_kind())
+	var kind := active_kind()
+	var action := controls.by_key(wanted, kind) if kind else null
 	if action == null:
 		return {}
 	return activate(action.id, now)
@@ -223,6 +245,7 @@ func answer(path: String, ok: bool, answer_: Dictionary, now: float) -> Dictiona
 			_gate_armed()
 			_notify("ARMED on for %d s (%s)" % [int(controls.armed_for), controls.mode_text()] if controls.armed else "ARMED off", false, now)
 		PATH_SELECT:
+			client_selected = true
 			controls.selected_node = str(answer_.get("node", controls.selected_node))
 			controls.selected_job = str(answer_.get("job", controls.selected_job))
 			controls.selected_kind = str(answer_.get("kind", controls.selected_kind)).to_lower()

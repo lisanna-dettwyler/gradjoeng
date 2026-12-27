@@ -7,12 +7,16 @@ extends Suite
 const ARM := {"control": "drain", "target": "n1", "confirm": "lab: D drains n1 (dry-run)", "runs": "scontrol update nodename=n1 state=drain", "seconds": 10.0, "mode": "dry-run"}
 
 
-func desk(now: float = 100.0) -> ControlDesk:
+## A desk on the fixture state, with the fleet host n1 highlighted (the pointer or the camera on
+## its moon) unless `highlighted` is false.
+func desk(now: float = 100.0, highlighted: bool = true) -> ControlDesk:
 	var desk_ := ControlDesk.new()
 	var script: GDScript = load("res://tests/test_controls.gd")
 	var controls := Controls.parse(script.snapshot())
 	controls.received = now
 	desk_.update(controls)
+	if highlighted:
+		desk_.set_highlight("moon", "n1", "n1")
 	return desk_
 
 
@@ -137,10 +141,37 @@ func test_cancel_select_and_badges() -> void:
 	equal(desk_.status_text(0.0), "poll: no pod")
 
 
+func test_at_the_start_the_camera_rests_on_the_server_and_the_panel_says_so() -> void:
+	equal(ControlDesk.highlighted({}, {}, "", "", false), {"kind": "sun", "id": ""}, "no pointer, no list, no followed body: the server")
+	equal(ControlDesk.highlighted({}, {}, "evaluation", "e1", true), {"kind": "evaluation", "id": "e1"}, "the followed body")
+	equal(ControlDesk.highlighted({}, {"kind": "worker", "id": "w1"}, "evaluation", "e1", true), {"kind": "worker", "id": "w1"}, "the list's cursor row before the followed body")
+	equal(ControlDesk.highlighted({"kind": "moon", "id": "n2"}, {"kind": "worker", "id": "w1"}, "evaluation", "e1", true), {"kind": "moon", "id": "n2"}, "the pointer first")
+	var desk_ := desk(100.0, false)
+	equal([desk_.controls.selected_node, desk_.controls.selected_job], ["n1", "7"], "the server holds a node and a job selected")
+	equal(desk_.header_text(), ControlDesk.NOTHING_HIGHLIGHTED, "but that never stands in for the highlight")
+	equal([desk_.active_kind(), desk_.selection_text(), desk_.client_selected], ["", "", false], "nor is it shown: this console did not make it")
+	check(not desk_.handles("d"))
+	var start := ControlDesk.highlighted({}, {}, "", "", false)
+	desk_.set_highlight(start["kind"], start["id"], "the server", PackedStringArray(["server: the server"]))
+	equal(desk_.header_text(), "highlighted: server the server")
+	equal(desk_.groups().map(func(group: Controls.Group) -> String: return group.title), ["SERVER"])
+	check(not desk_.handles("d") and not desk_.handles("i"), "no fleet keys on the server")
+	desk_.set_highlight("worker", "w1", "worker one")
+	equal(desk_.header_text(), "highlighted: worker worker one", "another body under the pointer: that one, whatever the server selected")
+	check(not desk_.shows_node_jobs())
+	desk_.set_highlight("moon", "n2", "n2")
+	desk_.press("I", 100.0)
+	desk_.answer("/control/select", true, {"node": "n2", "job": ""}, 100.5)
+	equal([desk_.client_selected, desk_.selection_text()], [true, "fleet target: node n2 · no job selected"], "a selection this console made is shown")
+	check(desk_.shows_node_jobs(), "and its jobs belong on the panel")
+	desk_.set_highlight("moon", "n1", "n1")
+	check(not desk_.shows_node_jobs(), "another host highlighted: not its jobs")
+
+
 func test_the_highlight_picks_the_kind_and_the_header_names_it() -> void:
 	var desk_ := desk()
-	equal(desk_.active_kind(), "moon", "nothing under the pointer: the server's node")
-	equal(desk_.header_text(), "selected: slurm node n1")
+	equal(desk_.active_kind(), "moon")
+	equal(desk_.header_text(), "highlighted: slurm node n1")
 	equal(desk_.groups().map(func(group: Controls.Group) -> String: return group.id), ["fleet"])
 	desk_.set_highlight("evaluation", "e1", "gobgp.nix", PackedStringArray(["evaluation: gobgp.nix", "state: queued"]))
 	equal(desk_.active_kind(), "evaluation")
@@ -159,7 +190,7 @@ func test_the_highlight_picks_the_kind_and_the_header_names_it() -> void:
 	equal(desk_.groups()[0].id, "fleet", "a fleet host shows the fleet's controls")
 	check(desk_.handles("d"))
 	desk_.set_highlight("", "")
-	equal(desk_.header_text(), "selected: slurm node n1")
+	equal(desk_.header_text(), ControlDesk.NOTHING_HIGHLIGHTED)
 	var bare := ControlDesk.new()
 	equal([bare.active_kind(), bare.header_text(), bare.groups().size()], ["", ControlDesk.NOTHING_HIGHLIGHTED, 0])
 	bare.set_highlight("moon", "n1")

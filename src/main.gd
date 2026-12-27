@@ -283,8 +283,8 @@ func _on_control_answer(path: String, ok: bool, answer: Dictionary) -> void:
 
 
 ## What the controls follow: the body under the pointer (a moon or beacon from the overlay every
-## frame, a body of the view every few), else the followed body, else nothing. Its facts are
-## looked up when it changes and refreshed now and then.
+## frame, a body of the view every few), else the body the camera follows, else the server the
+## camera rests on. Its facts are looked up when it changes and refreshed now and then.
 func _update_highlight() -> void:
 	_hover_tick += 1
 	var hover: Dictionary = moon_overlay.hover if moon_overlay.visible else {}
@@ -294,8 +294,11 @@ func _update_highlight() -> void:
 			var spot := {} if moon_overlay.shielded(mouse) else Focus.nearest(_spots(world.build_count() <= HOVER_BUILD_LIMIT), mouse)
 			_hover = {"kind": spot["kind"], "id": spot["id"]} if not spot.is_empty() else {}
 		hover = _hover
-	var kind: String = hover["kind"] if not hover.is_empty() else (focus.kind if focus.active() else "")
-	var id: String = hover["id"] if not hover.is_empty() else (focus.id if focus.active() else "")
+	var row := celestial_list.current() if celestial_list.visible else null
+	var list_row := {"kind": row.kind, "id": row.id} if row else {}
+	var highlighted := ControlDesk.highlighted(hover, list_row, focus.kind, focus.id, focus.active())
+	var kind: String = highlighted["kind"]
+	var id: String = highlighted["id"]
 	var key := "%s:%s" % [kind, id]
 	if key == _highlight_key and _hover_tick % FACTS_EVERY != 0:
 		return

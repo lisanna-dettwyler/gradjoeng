@@ -228,13 +228,14 @@ func refresh(now: float, failing_for: float = 0.0) -> void:
 	var controls := desk.controls
 	_show_badges(desk.badges(now))
 	_cluster.text = controls.cluster if controls.cluster else "waiting for the control server"
-	_selection.text = controls.selection_text()
+	_selection.text = desk.selection_text()
+	_selection.visible = _selection.text != ""
 	highlight_label.text = desk.header_text()
 	var facts := desk.facts()
 	facts_label.text = "\n".join(facts)
 	facts_label.visible = not facts.is_empty()
 	_show_groups(desk.groups(), now)
-	_show_jobs(controls, desk.active_kind() == "moon")
+	_show_jobs(controls, desk.shows_node_jobs())
 	_show_confirm(now)
 	var notice := desk.notice_text(now)
 	notice_label.text = notice
@@ -330,7 +331,7 @@ func _show_jobs(controls: Controls, shown_kind: bool) -> void:
 	var jobs: Array[Dictionary] = []
 	if controls.selected_node and shown_kind:
 		jobs = controls.jobs_on(controls.selected_node)
-	_jobs_title.text = "jobs on %s" % controls.selected_node if controls.selected_node else "jobs: select a node"
+	_jobs_title.text = "jobs on %s" % controls.selected_node
 	_jobs_title.visible = controls.known() and shown_kind
 	while job_buttons.size() < mini(jobs.size(), JOB_ROWS):
 		var button := _button("", 10)
