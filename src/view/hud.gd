@@ -55,6 +55,7 @@ var _flash_until := 0.0
 var _inset := 0.0
 var _right_inset := 0.0
 var _left_inset := 0.0
+var _events: EventsPanel
 
 
 func _init(banner: bool, dect: String) -> void:
@@ -193,6 +194,13 @@ func attach_list(panel: CelestialList) -> void:
 	add_child(panel)
 
 
+## Shows the events panel along the bottom (its ticker too); the feeds move up while it is open.
+func attach_events(panel: EventsPanel) -> void:
+	_events = panel
+	add_child(panel)
+	add_child(panel.ticker)
+
+
 func _place_bottom_feeds() -> void:
 	_feed.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	_feed.position += Vector2(18 + _left_inset, -18 - _inset)
@@ -228,18 +236,21 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 	var legend := Header.legend(world)
 	if _legend.text != legend:
 		_legend.text = legend
-	var inset := _fleet.height() if _fleet and _fleet.visible else 0.0
+	var bottom := _fleet.height() if _fleet and _fleet.visible else 0.0
 	var right_inset := _controls.size.x + ControlsPanel.MARGIN if _controls and _controls.visible else 0.0
 	var left_inset := _list.size.x + CelestialList.MARGIN if _list and _list.visible else 0.0
+	if _events:
+		_events.set_insets(bottom, left_inset, right_inset)
+	var inset := bottom + (EventsPanel.HEIGHT + EventsPanel.MARGIN if _events and _events.visible else 0.0)
 	if inset != _inset or right_inset != _right_inset or left_inset != _left_inset:
 		_inset = inset
 		_right_inset = right_inset
 		_left_inset = left_inset
 		_place_bottom_feeds()
 	if _controls:
-		_controls.set_inset(inset)
+		_controls.set_inset(bottom)
 	if _list:
-		_list.set_inset(inset)
+		_list.set_inset(bottom)
 	if _flash.visible:
 		var left := _flash_until - Time.get_unix_time_from_system()
 		_flash.modulate.a = clampf(left / FLASH_SECONDS * 2.0, 0.0, 1.0)

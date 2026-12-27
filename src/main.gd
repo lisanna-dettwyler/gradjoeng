@@ -31,6 +31,13 @@ var controls := Controls.new()
 var control_state := {}
 var controls_panel: ControlsPanel
 var celestial_list: CelestialList
+var events_poll: EventsPoll
+var pebble_events := PebbleEvents.new()
+var effects := BodyEffects.new()
+var effects_overlay: EffectsOverlay
+var events_panel: EventsPanel
+## The first answer of the event stream fills the panel; only later lines play effects.
+var _events_primed := false
 var focus := Focus.new()
 ## The open panels in the order they opened: Esc closes the last.
 var panels := PanelStack.new()
@@ -82,6 +89,15 @@ func _ready() -> void:
 	celestial_list.escaped.connect(_escape)
 	hud.attach_list(celestial_list)
 	moon_overlay.shields.append(celestial_list)
+	effects_overlay = EffectsOverlay.new()
+	hud.attach_overlay(effects_overlay)
+	events_panel = EventsPanel.new()
+	events_panel.visible = false
+	events_panel.toggled.connect(_on_events_toggled)
+	hud.attach_events(events_panel)
+	moon_overlay.shields.append(events_panel)
+	if options.events_url:
+		_open_events(options)
 	if options.fleet_url:
 		_open_fleet(options)
 	if options.control_url:
@@ -108,6 +124,10 @@ func _process(delta: float) -> void:
 	if control_poll:
 		control_state = controls.header(ApiSource.now())
 	_update_highlight()
+	effects.tick(ApiSource.now())
+	effects_overlay.show_effects(effects, _locate, ApiSource.now())
+	if events_panel.visible or events_panel.ticker.visible or not pebble_events.events.is_empty():
+		events_panel.refresh(pebble_events, effects, events_poll.failing_for() if events_poll else 0.0, events_poll != null)
 	if controls_panel.visible:
 		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
 	if celestial_list.visible:
@@ -128,7 +148,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_escape()
 		get_viewport().set_input_as_handled()
 		return
-	if _list_key(event.keycode) or _control_key(event.keycode):
+	if _list_key(event.keycode) or _events_key(event.keycode) or _control_key(event.keycode):
 		get_viewport().set_input_as_handled()
 		return
 	match event.keycode:
@@ -165,6 +185,8 @@ func _escape() -> void:
 			celestial_list.close()
 		"controls":
 			controls_panel.toggle()
+		"events":
+			events_panel.toggle()
 		"fleet":
 			_show_fleet_panel(false)
 
@@ -175,9 +197,78 @@ func _panel_showing(name: String) -> bool:
 			return celestial_list.visible
 		"controls":
 			return controls_panel.visible
+		"events":
+			return events_panel.visible
 		"fleet":
 			return fleet_panel != null and fleet_panel.visible
 	return false
+
+
+func _on_events_toggled(open: bool) -> void:
+	if open:
+		panels.opened("events")
+	else:
+		panels.closed("events")
+	hud.flash("e: pebble events %s" % ("open (↑/↓ scroll, end: live, esc closes)" if open else "closed"))
+
+
+## The events panel's keys: `e` shows or hides it; while it shows (and the list does not), the
+## scroll keys go to it. True when the key was taken.
+func _events_key(keycode: int) -> bool:
+	if keycode == KEY_E:
+		events_panel.toggle()
+		return true
+	if not events_panel.visible or celestial_list.visible:
+		return false
+	return events_panel.key(keycode, pebble_events.events.size())
+
+
+func _open_events(options: Cli) -> void:
+	events_poll = EventsPoll.new(options.events_url, 1.0)
+	events_poll.events_ready.connect(_on_events)
+	add_child(events_poll)
+
+
+## An answer of the event stream: the new lines join the panel and, after the first answer (the
+## backlog), each plays its class's effect on every body it names that the view has.
+func _on_events(answer: Dictionary) -> void:
+	var fresh := pebble_events.ingest(answer)
+	if not _events_primed:
+		_events_primed = true
+		return
+	var now := ApiSource.now()
+	for event in fresh:
+		for ref in event.refs:
+			var body := PebbleEvents.resolve(ref, world, fleet_moons)
+			if not body.is_empty():
+				effects.play(event.cls, body["kind"], body["id"], now, event.seq)
+
+
+## Where a body is on screen for the effects: its centre and projected radius, {} when it is gone
+## or behind the camera.
+func _locate(kind: String, id: String) -> Dictionary:
+	var at: Variant = _position_of(kind, id)
+	if at == null or rig.is_position_behind(at):
+		return {}
+	var radius := 1.0
+	match kind:
+		"sun":
+			radius = World.SUN_RADIUS
+		"worker":
+			radius = WorldView.WORKER_RADIUS
+		"cache":
+			radius = WorldView.CACHE_RADIUS
+		"evaluation":
+			radius = WorldView.EVALUATION_RADIUS
+		"build":
+			radius = WorldView.BUILD_RADIUS
+		"moon":
+			radius = fleet_moons.moons[id].size if fleet_moons and fleet_moons.moons.has(id) else WorldView.MOON_RADIUS
+		"beacon":
+			radius = WorldView.SUBSTITUTER_RADIUS
+	var center := rig.unproject_position(at)
+	var edge := rig.unproject_position(at + rig.global_basis.x * radius)
+	return {"center": center, "radius": center.distance_to(edge)}
 
 
 func _show_fleet_panel(on: bool) -> void:
@@ -401,32 +492,40 @@ func _spot(spots: Array[Dictionary], kind: String, id: String, at: Vector3, radi
 ## Where the followed body is now; a body that left the world hands the lock to its parent or the
 ## central body (never empty space), and this frame keeps the last place it was seen.
 func _focused_position() -> Vector3:
-	match focus.kind:
-		"":
-			return Vector3.ZERO
+	if focus.kind == "":
+		return Vector3.ZERO
+	var at: Variant = _position_of(focus.kind, focus.id)
+	if at != null:
+		return at
+	_fall_back()
+	return focus.anchor
+
+
+## Where a body is in the world now; null when it is not there.
+func _position_of(kind: String, id: String) -> Variant:
+	match kind:
 		"sun":
 			return Vector3.ZERO
 		"worker":
-			if world.workers.has(focus.id):
-				return world.workers[focus.id].position
+			if world.workers.has(id):
+				return world.workers[id].position
 		"cache":
-			if world.caches.has(focus.id):
-				return world.caches[focus.id].position
+			if world.caches.has(id):
+				return world.caches[id].position
 		"evaluation":
-			if world.evaluations.has(focus.id):
-				return world.evaluations[focus.id].position
+			if world.evaluations.has(id):
+				return world.evaluations[id].position
 		"build":
-			var parts := focus.id.split("/", true, 1)
-			if world.evaluations.has(parts[0]) and world.evaluations[parts[0]].builds.has(parts[1]):
+			var parts := id.split("/", true, 1)
+			if parts.size() == 2 and world.evaluations.has(parts[0]) and world.evaluations[parts[0]].builds.has(parts[1]):
 				return world.evaluations[parts[0]].builds[parts[1]].position
 		"moon":
-			if fleet_moons and fleet_moons.moons.has(focus.id):
-				return fleet_moons.moons[focus.id].position
+			if fleet_moons and fleet_moons.moons.has(id):
+				return fleet_moons.moons[id].position
 		"beacon":
-			if world.substituters.entries.has(focus.id):
-				return world.substituters.entries[focus.id].position
-	_fall_back()
-	return focus.anchor
+			if world.substituters.entries.has(id):
+				return world.substituters.entries[id].position
+	return null
 
 
 ## The followed body is gone: follow its parent (a build's evaluation) when that is still here,
