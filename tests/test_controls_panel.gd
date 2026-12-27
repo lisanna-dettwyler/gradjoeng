@@ -58,6 +58,24 @@ func test_panel_shows_the_confirm_box_while_an_arm_is_pending() -> void:
 	panel_.free()
 
 
+func test_disarming_dims_the_buttons_in_the_same_refresh() -> void:
+	var panel_ := panel()
+	panel_.refresh(100.0)
+	check(not panel_.action_buttons["drain"].disabled)
+	panel_.desk.answer("/control/armed", true, {"armed": false, "armed_for": 0.0, "mode": "dry-run"}, 100.0)
+	panel_.refresh(100.0)
+	check(panel_.action_buttons["drain"].disabled and panel_.action_buttons["delete"].disabled, "held back at once")
+	equal(panel_.action_buttons["drain"].tooltip_text, "ARMED off")
+	check(not panel_.action_buttons["inspect"].disabled)
+	equal(panel_.badge_texts(), PackedStringArray(["DRY-RUN", "SAFE"]))
+	panel_.desk.answer("/control/armed", true, {"armed": true, "armed_for": 180.0, "mode": "dry-run"}, 100.0)
+	panel_.refresh(100.0)
+	check(not panel_.action_buttons["drain"].disabled)
+	equal(panel_.badge_texts(), PackedStringArray(["DRY-RUN", "ARMED 180s"]))
+	panel_.tab.free()
+	panel_.free()
+
+
 func test_panel_lists_the_jobs_on_the_selected_node() -> void:
 	var panel_ := panel()
 	panel_.desk.answer("/control/select", true, {"node": "n2", "job": "7"}, 100.0)

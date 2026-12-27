@@ -214,8 +214,12 @@ func _on_control_request(path: String, body: Dictionary) -> void:
 		controls_panel.desk.answer(path, false, {"error": "no control server: start with --control-url"}, ApiSource.now())
 
 
+## An answer lands on the desk and the panel redraws at once (the ARMED toggle must not wait for
+## the next poll).
 func _on_control_answer(path: String, ok: bool, answer: Dictionary) -> void:
 	controls_panel.desk.answer(path, ok, answer, ApiSource.now())
+	if controls_panel.visible:
+		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
 
 
 ## The celestial list's keys: `l` opens or closes it; while it shows, its navigation keys (and Esc)

@@ -17,6 +17,8 @@ const PATH_ARMED := "/control/armed"
 const PATH_SELECT := "/control/select"
 ## Seconds a notice stays on the panel.
 const NOTICE_SECONDS := 20.0
+## The server's own words for a control held back by the toggle.
+const HINT_ARMED_OFF := "ARMED off"
 
 var controls := Controls.new()
 var pending: Controls.Pending = null
@@ -141,18 +143,44 @@ func answer(path: String, ok: bool, answer_: Dictionary, now: float) -> void:
 			controls.armed = Controls._flag(answer_.get("armed", false))
 			controls.armed_for = Controls._number(answer_.get("armed_for"))
 			controls.received = now
+			_gate_armed()
 			_notify("ARMED on for %d s (%s)" % [int(controls.armed_for), controls.mode_text()] if controls.armed else "ARMED off", false, now)
 		PATH_SELECT:
 			controls.selected_node = str(answer_.get("node", controls.selected_node))
 			controls.selected_job = str(answer_.get("job", controls.selected_job))
 
 
-## Once a frame: a window that closed unnoticed says so.
+## Once a frame: a window that closed unnoticed says so; a toggle that ran out gates the controls.
 func tick(now: float) -> void:
 	if pending and not pending.open(now):
 		var lapsed := pending
 		pending = null
 		_notify("%s: the %d s window lapsed, press %s again" % [lapsed.id, int(lapsed.seconds), lapsed.key], true, now)
+	if controls.armed and controls.armed_left(now) <= 0.0:
+		controls.armed = false
+		_gate_armed()
+
+
+## The toggle's effect on the controls, applied here and now rather than on the next poll: off,
+## every control that changes something is held back (the server's words) and a pending arm of one
+## is dropped; on, the ones held back only by the toggle are free again (the server's other guards
+## return with its next state).
+func _gate_armed() -> void:
+	for action in controls.actions():
+		if not action.mutates:
+			continue
+		if not controls.armed:
+			if action.enabled:
+				action.enabled = false
+				action.hint = HINT_ARMED_OFF
+			action.armed_left = 0.0
+		elif action.hint == HINT_ARMED_OFF:
+			action.enabled = true
+			action.hint = ""
+	if not controls.armed and pending:
+		var dropped := controls.action_of(pending.id)
+		if dropped == null or dropped.mutates:
+			pending = null
 
 
 func notice_text(now: float) -> String:

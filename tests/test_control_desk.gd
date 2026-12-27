@@ -78,6 +78,27 @@ func test_the_armed_toggle_lands_in_the_state_at_once() -> void:
 	equal(desk_.controls.header(161.0)["armed_for"], 120.0, "the header counts from the answer")
 
 
+func test_disarming_gates_the_controls_at_once_and_arming_frees_them() -> void:
+	var desk_ := desk()
+	desk_.press("D", 100.0)
+	desk_.answer("/control/arm", true, ARM, 100.0)
+	check(desk_.pending != null and desk_.controls.action_of("drain").enabled)
+	desk_.press("A", 101.0)
+	desk_.answer("/control/armed", true, {"armed": false, "armed_for": 0.0, "mode": "dry-run"}, 101.0)
+	equal([desk_.controls.action_of("drain").enabled, desk_.controls.action_of("drain").hint], [false, "ARMED off"], "a mutating control is held back the moment the toggle is off")
+	equal([desk_.controls.action_of("delete").enabled, desk_.controls.action_of("delete").armed_left], [false, 0.0])
+	check(desk_.controls.action_of("inspect").enabled, "a read-only control stays free")
+	equal(desk_.pending, null, "the pending arm of a mutating control is dropped")
+	equal(desk_.badges(101.0)[1]["text"], "SAFE")
+	desk_.press("A", 102.0)
+	desk_.answer("/control/armed", true, {"armed": true, "armed_for": 180.0, "mode": "dry-run"}, 102.0)
+	equal([desk_.controls.action_of("drain").enabled, desk_.controls.action_of("drain").hint], [true, ""], "free again at once")
+	equal([desk_.controls.action_of("cancel").enabled, desk_.controls.action_of("cancel").hint], [false, "select a job"], "another guard keeps its own words")
+	equal(desk_.badges(102.0)[1]["text"], "ARMED 180s")
+	desk_.tick(102.0 + 180.0)
+	check(not desk_.controls.armed and not desk_.controls.action_of("drain").enabled, "the toggle running out gates them too")
+
+
 func test_refusals_become_the_notice_and_drop_the_arm() -> void:
 	var desk_ := desk()
 	desk_.press("X", 100.0)
