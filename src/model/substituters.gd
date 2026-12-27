@@ -16,6 +16,9 @@ extends RefCounted
 const PALETTE := [Color("ff9ee0"), Color("7fffb5"), Color("ffd27f"), Color("b5b5ff"), Color("ff9a7a"), Color("7fe7ff"), Color("f0ff7a"), Color("ff7ab8")]
 ## The source of a substitution nothing attributes.
 const UNKNOWN := "unknown source"
+## The unknown-source beacon is a notice, not a source: it leaves once every streak it had has
+## been named, or after this long without a new one while the feed counts none.
+const UNKNOWN_LINGER := 120.0
 ## Names a beacon's hover lists, newest first.
 const RECENT := 12
 ## Words a glyph skips: the part of a name that tells the sources apart comes first.
@@ -36,6 +39,7 @@ class Entry:
 	var total := 0
 	var recent: PackedStringArray = []
 	var born := 0.0
+	var last_streak := 0.0
 	## The id of the binary cache body this source is folded into ("" for a stack of its own).
 	var folded := ""
 
@@ -73,11 +77,48 @@ func streak(source: String, kind: String, name: String, now: float) -> Entry:
 	var entry := observe(source, kind, now)
 	entry.flash = 1.0
 	entry.count += 1
+	entry.last_streak = now
 	if name:
 		entry.recent.insert(0, name)
 		if entry.recent.size() > RECENT:
 			entry.recent.resize(RECENT)
 	return entry
+
+
+## A streak credited to the source turns out to be another's: its count drops (never below 0) and
+## the name, when given, leaves the recent list.
+func unstreak(source: String, name: String = "") -> void:
+	var id := source if source else UNKNOWN
+	if not entries.has(id):
+		return
+	var entry: Entry = entries[id]
+	entry.count = maxi(entry.count - 1, 0)
+	if name:
+		var at := entry.recent.find(name)
+		if at >= 0:
+			entry.recent.remove_at(at)
+
+
+## The source leaves the band (the others close ranks, every stack keeps its colour).
+func forget(source: String) -> void:
+	var id := source if source else UNKNOWN
+	if not entries.has(id):
+		return
+	entries.erase(id)
+	order.erase(id)
+	_place()
+
+
+## The unknown-source beacon leaves when it has no streak left, or none for UNKNOWN_LINGER
+## seconds, as long as the feed counts no unknown substitution of its own.
+func expire(now: float) -> void:
+	if not entries.has(UNKNOWN):
+		return
+	var entry: Entry = entries[UNKNOWN]
+	if entry.total > 0:
+		return
+	if entry.count <= 0 or now - entry.last_streak >= UNKNOWN_LINGER:
+		forget(UNKNOWN)
 
 
 ## The feed's count for a source over its window (the source appears if it is new).

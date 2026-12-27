@@ -17,7 +17,13 @@ const CACHE_SPACING := Bodies.CACHE_BAND_SPACING
 const SKY := 60.0
 ## Seconds a substituted build waits for the fleet feed to name its source before it streaks in from
 ## the unknown-source beacon; without a feed it never waits.
-const SUBSTITUTION_GRACE := 20.0
+## How long a substituted build waits for the feed to name its source before it streaks from the
+## unknown-source beacon: the bridge sweeps its database every 15 s and the feed is polled every
+## 5 s, so a row can take 20 s to arrive, more when a sweep is slow.
+const SUBSTITUTION_GRACE := 45.0
+## Builds that streaked from the unknown-source beacon, by substitution key: a row that names
+## one later moves its streak to the real source.
+const UNNAMED_REMEMBERED := 500
 ## Feed rows remembered by derivation build, so a substitution the feed named before the event streaks at once.
 const SUBSTITUTIONS_REMEMBERED := 4000
 const EVAL_LINGER := 10.0
@@ -66,6 +72,7 @@ var substitutions := {}
 var substitution_rows := {}
 var pending_substitutions := {}
 var substitutions_fed := false
+var unnamed_streaks := {}
 var core_flash := 0.0
 var calm := 0.0
 var drought := 0.0
@@ -154,6 +161,7 @@ func update(dt: float) -> void:
 	shake *= pow(0.02, dt)
 	core_flash *= pow(0.08, dt)
 	substituters.update(dt)
+	substituters.expire(time)
 	for entry in substituters.entries.values():
 		if entry.folded and caches.has(entry.folded):
 			entry.position = caches[entry.folded].position
@@ -498,6 +506,9 @@ func observe_substitutions(rows: Array, totals: Array = []) -> void:
 			var waiting: Dictionary = pending_substitutions[row.build]
 			pending_substitutions.erase(row.build)
 			_streak(waiting["evaluation"], waiting["build"], waiting["color"], row)
+		elif unnamed_streaks.has(row.build):
+			unnamed_streaks.erase(row.build)
+			_reattribute(row)
 	while substitution_rows.size() > SUBSTITUTIONS_REMEMBERED:
 		substitution_rows.erase(substitution_rows.keys()[0])
 	for total in totals:
@@ -506,13 +517,33 @@ func observe_substitutions(rows: Array, totals: Array = []) -> void:
 	_fold_sources()
 
 
-## A build the feed did not name within the grace streaks in from the unknown-source beacon.
+## A build the feed did not name within the grace streaks in from the unknown-source beacon, and
+## is remembered so a late row can still name it.
 func _expire_pending_substitutions() -> void:
 	for key in pending_substitutions.keys():
 		var waiting: Dictionary = pending_substitutions[key]
 		if time - waiting["since"] >= SUBSTITUTION_GRACE:
 			pending_substitutions.erase(key)
 			_streak(waiting["evaluation"], waiting["build"], waiting["color"], null, true)
+			unnamed_streaks[key] = true
+			while unnamed_streaks.size() > UNNAMED_REMEMBERED:
+				unnamed_streaks.erase(unnamed_streaks.keys()[0])
+
+
+## A late row for a build that streaked from the unknown-source beacon: the streak moves to the
+## row's source (the beacon or the cache body it is folded into lights), the unknown beacon loses
+## it, and the counts follow; the comet has flown, nothing flies again.
+func _reattribute(row: Fleet.Substitution) -> void:
+	substituters.unstreak(Substituters.UNKNOWN)
+	substitutions["unknown"] = int(substitutions.get("unknown", 0)) - 1
+	if substitutions["unknown"] <= 0:
+		substitutions.erase("unknown")
+	substitutions[row.kind] = int(substitutions.get(row.kind, 0)) + 1
+	substituters.streak(row.source, row.kind, row.name, time)
+	var cache := cache_for_source(row.source, row.cache_id if row.kind == "cache" else "")
+	if cache:
+		cache.flash = 1.0
+		substituters.fold(row.source, cache.id)
 
 
 ## The streak itself: from the cache body when the source is a binary cache the view knows (by the

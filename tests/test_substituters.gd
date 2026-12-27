@@ -56,6 +56,35 @@ func test_an_empty_source_is_the_unknown_source_and_the_palette_wraps() -> void:
 	equal(Substituters.color_of(Substituters.PALETTE.size()), Substituters.PALETTE[0], "the palette wraps")
 
 
+func test_the_unknown_beacon_leaves_once_named_or_long_quiet_unless_the_feed_counts_it() -> void:
+	var sources := Substituters.new()
+	sources.streak("FlakeHub", "upstream", "zlib-1.3", 10.0)
+	sources.streak("", "unknown", "", 10.0)
+	equal(sources.order, ["FlakeHub", Substituters.UNKNOWN])
+	sources.expire(10.0)
+	equal(sources.order, ["FlakeHub", Substituters.UNKNOWN], "a fresh streak keeps the beacon")
+	sources.unstreak(Substituters.UNKNOWN)
+	equal(sources.entries[Substituters.UNKNOWN].count, 0)
+	sources.unstreak(Substituters.UNKNOWN)
+	equal(sources.entries[Substituters.UNKNOWN].count, 0, "never below 0")
+	sources.expire(10.0)
+	equal(sources.order, ["FlakeHub"], "named: the beacon leaves and FlakeHub keeps its slot")
+	equal(sources.entries["FlakeHub"].position, Substituters.position_of(0, 1), "the stacks close ranks")
+	sources.streak("", "unknown", "", 20.0)
+	sources.expire(20.0 + Substituters.UNKNOWN_LINGER - 1.0)
+	equal(sources.order, ["FlakeHub", Substituters.UNKNOWN], "quiet, but not yet long enough")
+	sources.expire(20.0 + Substituters.UNKNOWN_LINGER)
+	equal(sources.order, ["FlakeHub"], "long quiet: the beacon leaves")
+	sources.streak("", "unknown", "", 30.0)
+	sources.set_total(Substituters.UNKNOWN, "unknown", 3, 30.0)
+	sources.expire(30.0 + Substituters.UNKNOWN_LINGER * 2.0)
+	equal(sources.order, ["FlakeHub", Substituters.UNKNOWN], "the feed counts unknown rows: the beacon stays")
+	sources.unstreak("FlakeHub", "zlib-1.3")
+	equal([sources.entries["FlakeHub"].count, Array(sources.entries["FlakeHub"].recent)], [0, []], "a named unstreak forgets the name")
+	sources.forget("nobody")
+	equal(sources.order.size(), 2, "forgetting a stranger is nothing")
+
+
 func test_glyphs_skip_generic_words() -> void:
 	equal(["cache.nixos.org", "FlakeHub", "our cache", "cache.flakehub.com", "binary cache", "a", ""].map(Substituters.glyph_of), ["Ni", "Fl", "Ou", "Fl", "Bi", "A", "?"])
 

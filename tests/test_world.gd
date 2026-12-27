@@ -618,6 +618,17 @@ func test_with_a_feed_a_build_waits_for_its_source_then_falls_back_to_unknown() 
 	check(world.pending_substitutions.is_empty(), "the grace runs out")
 	equal(world.substituters.order, ["FlakeHub", Substituters.UNKNOWN], "the unnamed build streaks from the unknown source")
 	equal(world.substitutions, {"upstream": 1, "unknown": 1})
+	equal(world.unnamed_streaks.keys(), ["d2"], "and is remembered for a late row")
+	world.fx.clear()
+	world.observe_substitutions([substitution("d2", "late-1.0", "FlakeHub", "upstream")])
+	check(fx_of(world, Comet).is_empty(), "a late row flies nothing")
+	var flakehub: Substituters.Entry = world.substituters.entries["FlakeHub"]
+	equal([flakehub.count, Array(flakehub.recent)], [2, ["late-1.0", "zlib-1.3"]], "the late row's streak moves to its source")
+	equal(world.substitutions, {"upstream": 2}, "the unknown count goes with it")
+	check(world.unnamed_streaks.is_empty())
+	world.update(0.1)
+	equal(world.substituters.order, ["FlakeHub"], "the unknown beacon leaves once its last streak is named")
+	check(World.SUBSTITUTION_GRACE >= 45.0, "the grace covers the bridge's 15 s sweep and the 5 s poll with room for a slow sweep")
 
 
 func test_feed_source_that_is_a_cache_of_the_instance_streaks_from_the_cache_body() -> void:
