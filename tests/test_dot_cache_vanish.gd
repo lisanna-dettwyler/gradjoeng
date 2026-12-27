@@ -5,10 +5,9 @@
 extends Suite
 
 
-## A world with every build drawn and one evaluation, awake for as long as the test runs.
+## A world with one evaluation, awake for as long as the test runs.
 func world_with_evaluation() -> World:
 	var world := World.new()
-	world.sampler.ratio = 1
 	world.apply(Effects.EvaluationChanged.new("e1", "building", "repo"))
 	return world
 

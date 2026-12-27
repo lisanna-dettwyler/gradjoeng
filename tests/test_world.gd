@@ -1202,13 +1202,12 @@ func test_a_building_evaluation_shows_an_indicator_instead_of_the_word() -> void
 	equal([evaluation.status_text(), evaluation.animated()], ["queued", false])
 	world.apply(Effects.EvaluationChanged.new("e1", "building"))
 	equal([evaluation.status_text(), evaluation.animated()], ["", true], "no word while building")
-	evaluation.dot_ratio = 100
 	for i in 3:
 		evaluation.build_states["b%d" % i] = "building"
-	equal(evaluation.status_text(), "3 builds", "only the shared-dot count remains")
+	equal(evaluation.status_text(), "", "no count either: every build has its dot")
 	check(not evaluation.status_text().contains("building"))
 	world.apply(Effects.EvaluationChanged.new("e1", "completed"))
-	equal([evaluation.status_text(), evaluation.animated()], ["completed · 3 builds", false])
+	equal([evaluation.status_text(), evaluation.animated()], ["completed", false])
 	var angles := WorldView.spark_angles(0.0, 3, 2.6)
 	equal(angles.size(), 3)
 	near(angles[1] - angles[0], TAU / 3.0, 1e-5, "spread evenly")

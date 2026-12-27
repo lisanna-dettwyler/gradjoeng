@@ -135,9 +135,9 @@ func test_rows_carry_glyphs_before_their_text() -> void:
 	equal(GlyphSegment.color_of("bad"), Header.TONES["bad"])
 
 
-func test_legend_carries_the_dot_ratio() -> void:
+func test_legend_explains_the_moons_and_the_keys() -> void:
 	var world := World.new()
-	check(Header.legend(world).begins_with(world.dot_label()), "the dot ratio moved into the legend")
+	check(Header.legend(world).begins_with("moon = "), "every build has its dot: the legend starts with the moons")
 	check(Header.legend(world).contains("moon"), "the moons are explained")
 	check(Header.legend(world).ends_with(Header.KEYS_HINT) and Header.KEYS_HINT.contains("c controls") and not Header.KEYS_HINT.contains("events"), "the keys are listed, the controls panel among them and no key without a panel")
 

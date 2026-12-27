@@ -59,7 +59,6 @@ const CACHED_FADE := 1.2
 ## Derivation builds the fleet feed named as cached, remembered at most this many.
 const CACHED_REMEMBERED := 5000
 
-var sampler := DotSampler.new()
 var time := 0.0
 ## The derivation builds (or build ids) the fleet feed reported as stored in a cache, oldest first,
 ## each with the name of the cache that holds it ("" when the feed did not say).
@@ -387,9 +386,6 @@ func _build_changed(change: Effects.BuildChanged) -> void:
 	var evaluation: Bodies.Evaluation = evaluations[evaluation_id]
 	evaluation.count(change.build_id, change.state)
 	build_owner[change.build_id] = evaluation.id
-	if not _sampled(evaluation, change.build_id):
-		evaluation.idle = 0.0
-		return
 	var build := _build(evaluation, change.build_id)
 	if change.derivation_build:
 		_link_derivation(build, change.derivation_build)
@@ -465,34 +461,12 @@ func _land(build: Bodies.Build) -> void:
 		spawn(Spark.burst(cache.position, Palette.STORE, 10, 3.0, 0.8))
 
 
-## Whether this build gets a dot; a ratio step in auto mode first thins the dots the evaluation already has.
-func _sampled(evaluation: Bodies.Evaluation, build_id: String) -> bool:
-	var ratio := sampler.ratio_for(evaluation.build_states.size())
-	if ratio != evaluation.dot_ratio:
-		evaluation.dot_ratio = ratio
-		for id in evaluation.builds.keys():
-			if not DotSampler.admits(id, ratio):
-				_unlink_derivation(evaluation.builds[id])
-				evaluation.builds.erase(id)
-	return DotSampler.admits(build_id, ratio)
-
-
-## "1 dot = N builds" for the HUD: the flag, or in auto mode the coarsest ratio in use.
 ## How many builds the evaluations hold now.
 func build_count() -> int:
 	var count := 0
 	for evaluation in evaluations.values():
 		count += evaluation.builds.size()
 	return count
-
-
-func dot_label() -> String:
-	var ratio := sampler.ratio
-	if ratio == DotSampler.AUTO:
-		ratio = 1
-		for evaluation in evaluations.values():
-			ratio = maxi(ratio, evaluation.dot_ratio)
-	return DotSampler.describe(ratio) + (" (auto)" if sampler.ratio == DotSampler.AUTO else "")
 
 
 ## A substituted build streaks in on a comet from its source. The API reports only the transition,

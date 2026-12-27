@@ -49,7 +49,6 @@ nix run .#gradjoeng -- --file events/1.log
 | `--control-url URL` | off | A control server for the fleet, whose ARMED state the header shows; see [Control server](#control-server) |
 | `--events-url URL` | off | The operator's event stream, merged into the headline feed and played as effects on the bodies it names; see [Event stream](#event-stream) |
 | `--control-poll SECONDS` | `5` | Interval for the control server's state |
-| `--dot-ratio N\|auto` | `auto` | Builds per dot in an evaluation, so huge evaluations don't flood the screen; `auto` shows every build up to 1,000 builds, 1 dot per 100 up to 50,000 and 1 per 1,000 beyond; see [Dots per build](#dots-per-build) |
 | `--flat` (or `--tree`) | remembered | Start in the tree view; see [Tree view](#tree-view) |
 
 ## Live Data
@@ -70,13 +69,13 @@ Gradjöng can display cache and protocol traffic only for the connected instance
 
 ## Dots per build
 
-Every build of an evaluation is a dot orbiting it. With `--dot-ratio N`, only one build in N gets a dot, chosen by a stable hash of the build id, so the same builds carry the dots on every run and a sampled dot still shows every state change. Counts stay exact: the evaluation label reads for example `building · 45210 builds`, and only the header shows the ratio as `1 dot = N builds`. `auto` (the default) steps the ratio with the builds seen so far: every build up to 1,000, 1 in 100 up to 50,000, 1 in 1,000 beyond. Each step only thins the dots already shown. `--dot-ratio 1` draws every build.
+Every build of an evaluation is a dot orbiting it.
 
 A dot is fully visible while its build is active (queued, building, retrying) and stays once the build has finished, until its output is stored: when the fleet feed reports the build's output in a binary cache of the instance (its `cached` rows, the Gradient database's own record of a signed cached path of the derivation's outputs, polled with the fleet state), the dot, once it has fallen into its evaluation, flies into the binary cache that holds it (the row names the cache; the cache lights up and sparks as it lands) and leaves the scene and the list, while the evaluation's counts stay exact; a substituted build's dot, or one stored in a cache the view does not show, fades out where it is instead. A finished dot whose output is not stored stays until its state changes; a build that becomes active again (a retry) gets its dot back at full strength.
 
 ## Header
 
-The header is a compact box in the top-left corner titled `Greydient`, with one short row per fact an operator needs at a glance, label and value in two aligned columns: `ops` (`ARMED Ns`, `HOLD`, `ALERT ×N`, shown while a control server reports one of them), the fleet per pool (one tile per host in its state's colour, then `arm  3 up · 2 busy · 1 drained`), `evals` in flight, the newest evaluation's `builds` (building, queued, failed), `mq` depth and `disk` worst node when a control server reports them, the `link` state and the clock. Hovering the box shows the legend (the dot ratio, what a moon shows).
+The header is a compact box in the top-left corner titled `Greydient`, with one short row per fact an operator needs at a glance, label and value in two aligned columns: `ops` (`ARMED Ns`, `HOLD`, `ALERT ×N`, shown while a control server reports one of them), the fleet per pool (one tile per host in its state's colour, then `arm  3 up · 2 busy · 1 drained`), `evals` in flight, the newest evaluation's `builds` (building, queued, failed), `mq` depth and `disk` worst node when a control server reports them, the `link` state and the clock. Hovering the box shows the legend (what a moon shows).
 
 ## Slurm fleet view
 

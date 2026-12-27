@@ -199,7 +199,7 @@ const FLAT_LEGEND := "tree view: every body in its row, f returns"
 ## The legend behind the box: what a dot and a moon mean, the substituters seen so far, the keys;
 ## in the tree view it says so first.
 static func legend(world: World, flat: bool = false) -> String:
-	var text := "%s · moon = fleet host (size cpus, lit building, phase allocated share, dark drained, cracked down, mote = running job)" % world.dot_label()
+	var text := "moon = fleet host (size cpus, lit building, phase allocated share, dark drained, cracked down, mote = running job)"
 	if flat:
 		text = FLAT_LEGEND + " · " + text
 	var sources := world.substituters.legend_text()

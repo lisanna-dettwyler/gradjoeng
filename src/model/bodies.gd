@@ -179,7 +179,6 @@ class Evaluation:
 	var builds := {}
 	var build_states := {}
 	var state_counts := {}
-	var dot_ratio := 1
 	var uploads := {}
 	var shards := {}
 	var ended_shards := {}
@@ -227,16 +226,12 @@ class Evaluation:
 		build_states[build_id] = state
 
 	func status_line() -> String:
-		if dot_ratio <= 1:
-			return phase
-		return "%s · %d builds" % [phase, build_states.size()]
+		return phase
 
 	## The status under the body: the phase, except that a building evaluation shows an animated
-	## indicator instead of the word, so only its build count (when dots are shared) remains.
+	## indicator instead of the word.
 	func status_text() -> String:
-		if not animated():
-			return status_line()
-		return "" if dot_ratio <= 1 else "%d builds" % build_states.size()
+		return "" if animated() else status_line()
 
 	func animated() -> bool:
 		return phase == "building"
