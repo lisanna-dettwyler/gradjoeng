@@ -191,3 +191,31 @@ func test_a_moon_orbits_the_worker_that_dispatches_into_its_partition() -> void:
 	equal(a0.parent, "w1", "a pool's dispatcher stands in when the partition has none")
 	moons.update(0.05, {})
 	equal(a0.parent, "", "no anchor, no orbit")
+
+
+func test_a_workers_orbit_is_wide_grows_with_its_moons_and_keeps_clear_of_the_next_worker() -> void:
+	near(FleetMoons.local_radius(1), FleetMoons.LOCAL_BASE + FleetMoons.LOCAL_GAP, 1e-6, "one moon: the base plus a gap")
+	near(FleetMoons.local_radius(12), FleetMoons.LOCAL_BASE + 12.0 * FleetMoons.LOCAL_GAP, 1e-6, "twelve moons: wider")
+	check(FleetMoons.local_radius(12) >= 14.0, "a twelve-node orbit is clearly larger than the old 5-unit one")
+	near(FleetMoons.local_radius(12, 20.0), 20.0 * FleetMoons.LOCAL_ROOM, 1e-6, "a neighbour 20 away caps the orbit at its share of the gap")
+	check(FleetMoons.local_radius(12, 20.0) < FleetMoons.local_radius(12), "the cap bites")
+	equal(FleetMoons.nearest_other({"w-a": Vector3(40, 0, 0), "w-b": Vector3(40, 0, 20), "w-c": Vector3(-40, 0, 0)}, "w-a"), 20.0)
+	equal(FleetMoons.nearest_other({"w-a": Vector3(40, 0, 0)}, "w-a"), INF, "alone: no cap")
+	var nodes := []
+	for index in 12:
+		nodes.append({"name": "a-%d" % index, "arch": "aarch64", "partition": "arm", "state": "idle", "cpus_total": 4})
+	var moons := FleetMoons.new()
+	moons.observe(Fleet.parse({"nodes": nodes}), 0.0)
+	moons.set_parents({"arm": "w-a"})
+	var anchors := {"w-a": Vector3(40, 0, 0), "w-b": Vector3(40, 0, 20)}
+	step_with(moons, FleetMoons.REPARENT + 2.0, anchors)
+	var expected := FleetMoons.local_radius(12, 20.0)
+	for index in 12:
+		var moon: FleetMoons.Moon = moons.moons["a-%d" % index]
+		equal([moon.parent, moon.siblings], ["w-a", 12])
+		near(moon.room, 20.0, 1e-6)
+		near(moon.position.distance_to(anchors["w-a"]), expected, 0.05, "a-%d on the capped orbit" % index)
+		check(moon.position.distance_to(anchors["w-b"]) > expected, "a-%d stays clear of the next worker" % index)
+	var family := moons.rings().filter(func(ring: Dictionary) -> bool: return ring["centre"] == anchors["w-a"])
+	equal(family.size(), 1)
+	near(family[0]["radius"], expected, 1e-6, "the drawn ring matches")

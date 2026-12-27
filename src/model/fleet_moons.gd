@@ -28,8 +28,11 @@ const SPARE_COLORS := [Color("ffd27f"), Color("7fffb5"), Color("ff9ad5"), Color(
 const UNKNOWN_COLOR := Color("9aa0b4")
 ## The orbit around a dispatching worker: its radius (growing with the moons on it), spin, tilt,
 ## and the seconds a moon takes to move between its pool ring and it.
-const LOCAL_BASE := 5.0
-const LOCAL_GAP := 0.35
+## A worker's orbit: wide at the base, wider per moon on it, and never more than LOCAL_ROOM of the
+## distance to the nearest other worker, so a twelve-node ring stays clear of its neighbours.
+const LOCAL_BASE := 9.0
+const LOCAL_GAP := 0.45
+const LOCAL_ROOM := 0.42
 const LOCAL_SPIN := 0.22
 const LOCAL_TILT := 0.42
 const REPARENT := 4.0
@@ -62,6 +65,8 @@ class Moon:
 	var siblings := 1
 	var blend := 0.0
 	var anchor := Vector3.ZERO
+	## The distance from the moon's worker to the nearest other worker (INF when there is none).
+	var room := INF
 
 
 var moons := {}
@@ -208,12 +213,23 @@ func update(dt: float, p_anchors: Dictionary = {}) -> void:
 			continue
 		if moon.parent:
 			moon.anchor = anchors[moon.parent]
+			moon.room = nearest_other(anchors, moon.parent)
 		moon.blend = move_toward(moon.blend, 1.0 if moon.parent else 0.0, dt / REPARENT)
 		var on_ring := place(moon.ring, moon.angle, time)
 		if moon.blend <= 0.0:
 			moon.position = on_ring
 		else:
-			moon.position = on_ring.lerp(place_local(moon.anchor, moon.slot, moon.siblings, time), smoothstep(0.0, 1.0, moon.blend))
+			moon.position = on_ring.lerp(place_local(moon.anchor, moon.slot, moon.siblings, time, moon.room), smoothstep(0.0, 1.0, moon.blend))
+
+
+## How far the worker `parent` is from the nearest other worker in `anchors` (INF when alone).
+static func nearest_other(anchors: Dictionary, parent: String) -> float:
+	var nearest := INF
+	var at: Vector3 = anchors[parent]
+	for other in anchors:
+		if other != parent:
+			nearest = minf(nearest, at.distance_to(anchors[other]))
+	return nearest
 
 
 ## Position of a moon on its ring: the inner ring spins fastest, every ring tilts a little more.
@@ -224,15 +240,18 @@ static func place(ring: int, angle: float, at: float) -> Vector3:
 	return Vector3(cos(spin) * radius, sin(spin) * radius * sin(tilt), sin(spin) * radius * cos(tilt))
 
 
-## Position of a moon on its worker's orbit: `count` moons share it evenly, spinning together.
-static func place_local(centre: Vector3, slot: int, count: int, at: float) -> Vector3:
-	var radius := local_radius(count)
+## Position of a moon on its worker's orbit: `count` moons share it evenly, spinning together,
+## the orbit kept inside the worker's `room`.
+static func place_local(centre: Vector3, slot: int, count: int, at: float, room: float = INF) -> Vector3:
+	var radius := local_radius(count, room)
 	var a := slot * TAU / maxi(count, 1) + at * LOCAL_SPIN
 	return centre + Vector3(cos(a) * radius, sin(a) * radius * sin(LOCAL_TILT), sin(a) * radius * cos(LOCAL_TILT))
 
 
-static func local_radius(count: int) -> float:
-	return LOCAL_BASE + LOCAL_GAP * count
+## The radius of a worker's orbit with `count` moons: LOCAL_BASE plus LOCAL_GAP per moon, capped at
+## LOCAL_ROOM of the distance to the nearest other worker.
+static func local_radius(count: int, room: float = INF) -> float:
+	return minf(LOCAL_BASE + LOCAL_GAP * count, room * LOCAL_ROOM)
 
 
 ## The rings to draw: one per pool at the centre (fading as its moons leave for their workers) and
@@ -251,7 +270,7 @@ func rings() -> Array[Dictionary]:
 			away += moon.blend
 			if moon.parent:
 				if not families.has(moon.parent):
-					families[moon.parent] = {"centre": moon.anchor, "radius": local_radius(moon.siblings), "tilt": LOCAL_TILT, "color": pool_color(pool, ring), "alpha": 0.0, "count": 0}
+					families[moon.parent] = {"centre": moon.anchor, "radius": local_radius(moon.siblings, moon.room), "tilt": LOCAL_TILT, "color": pool_color(pool, ring), "alpha": 0.0, "count": 0}
 				families[moon.parent]["alpha"] += moon.blend
 				families[moon.parent]["count"] += 1
 		var alpha := 1.0 - away / count if count > 0 else 1.0
