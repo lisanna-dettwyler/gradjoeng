@@ -368,6 +368,8 @@ func _card_of(controls: Controls) -> Dictionary:
 			return HostFacts.card(card_data, controls.inspection_of(id), controls.selected_node == id)
 		"worker":
 			return WorkerFacts.card(card_data, controls.selected_kind == "worker" and controls.selected_id == id)
+		"sun":
+			return ServerFacts.card(card_data)
 	return {}
 
 

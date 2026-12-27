@@ -53,6 +53,14 @@ static func uuid_of(body_id: String) -> String:
 	return last if RegEx.create_from_string(UUID).search(last) else ""
 
 
+## A tail's error in the operator's words: a 404 or 403 means the account the bridge reads with
+## cannot see the build (it is not gone), anything else as the bridge said it.
+static func error_text(error: String) -> String:
+	if error.begins_with("HTTP 404") or error.begins_with("HTTP 403"):
+		return "log not visible to the reading account (%s)" % error.substr(0, 8)
+	return error
+
+
 static func path_of(kind_: String, id_: String, cursor: int) -> String:
 	return "/log/%s/%s?since=%d" % [kind_, id_, cursor]
 

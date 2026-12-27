@@ -14,6 +14,10 @@ func test_the_bridge_base_and_the_uuid_come_from_the_feed_url_and_the_body_id() 
 	equal(LogTail.uuid_of("eval/build-7"), "", "a replay's made-up ids have no log")
 	equal(LogTail.uuid_of(""), "")
 	equal(LogTail.path_of("build", "u", 40), "/log/build/u?since=40")
+	equal(LogTail.error_text("HTTP 404: Build not found"), "log not visible to the reading account (HTTP 404)", "a 404 is the account's sight, not a lost build")
+	equal(LogTail.error_text("HTTP 403"), "log not visible to the reading account (HTTP 403)")
+	equal(LogTail.error_text("HTTP 500: boom"), "HTTP 500: boom")
+	equal(LogTail.error_text(""), "")
 
 
 func test_documents_land_at_the_cursor_and_a_dropped_start_or_a_restart_is_told() -> void:

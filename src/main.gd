@@ -523,7 +523,7 @@ func _log_caption() -> String:
 
 
 func _on_log(state: Dictionary) -> void:
-	var error: String = state["error"]
+	var error: String = LogTail.error_text(state["error"])
 	var done: bool = state["done"]
 	var note := error if error else ("oldest cut" if state["truncated"] else "")
 	controls_panel.show_output(_log_caption(), state["text"], "error" if error else ("done" if done else "live"), note)
@@ -566,6 +566,8 @@ func _update_highlight() -> void:
 			controls_panel.show_card("moon", HostFacts.of(world, fleet, fleet_moons, id))
 		"worker":
 			controls_panel.show_card("worker", WorkerFacts.of(world, fleet, id))
+		"sun":
+			controls_panel.show_card("sun", ServerFacts.of(world, transmission))
 		_:
 			controls_panel.show_card("", {})
 	if moved:
