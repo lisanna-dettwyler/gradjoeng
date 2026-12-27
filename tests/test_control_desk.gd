@@ -248,6 +248,45 @@ func test_a_dispatching_worker_shows_its_role_groups_and_is_selected_before_the_
 	equal([shown.size(), shown[0].title, shown[0].lines], [1, "WORKER", PackedStringArray([ControlDesk.NO_ACTIONS])], "a worker with no role has no controls yet")
 
 
+func test_an_evaluation_a_build_or_a_plain_worker_is_selected_on_the_server_before_its_control_arms() -> void:
+	var desk_ := desk(100.0, false)
+	var script: GDScript = load("res://tests/test_controls.gd")
+	var snapshot: Dictionary = script.snapshot()
+	snapshot["groups"] = snapshot["groups"] + [
+		{"id": "evaluation", "title": "EVALUATION", "kind": "evaluation", "lines": ["gradient cli: gradient"], "controls": [
+			{"id": "eval_summary", "key": "I", "label": "summary (failed builds)", "needs": "evaluation", "two_press": false, "mutates": false, "enabled": false, "hint": "select an evaluation"},
+			{"id": "eval_abort", "key": "K", "label": "abort", "needs": "evaluation", "two_press": false, "mutates": true, "enabled": false, "hint": "ARMED off"}]},
+		{"id": "build", "title": "BUILD", "kind": "build", "lines": ["gradient cli: gradient"], "controls": [
+			{"id": "build_log", "key": "I", "label": "log (last lines)", "needs": "build", "two_press": false, "mutates": false, "enabled": false, "hint": "select a build"}]},
+		{"id": "worker", "title": "WORKER", "kind": "worker", "lines": ["gradient cli: gradient"], "controls": [
+			{"id": "worker_check", "key": "V", "label": "check connection", "needs": "worker", "two_press": false, "mutates": false, "enabled": false, "hint": "select a worker"}]}]
+	var controls := Controls.parse(snapshot)
+	controls.received = 100.0
+	desk_.update(controls)
+	desk_.set_highlight("evaluation", "e1", "proj/task@abc")
+	equal(desk_.groups().map(func(group: Controls.Group) -> String: return group.id), ["evaluation"])
+	check(desk_.handles("i") and desk_.handles("K") and not desk_.handles("D"), "the evaluation's keys only")
+	equal(desk_.press("i", 100.0), {"path": "/control/select", "body": {"kind": "evaluation", "id": "e1", "name": "proj/task@abc"}}, "the server takes the evaluation first, disabled as the control reads before that")
+	var next := desk_.answer("/control/select", true, {"node": "n1", "job": "7", "kind": "evaluation", "id": "e1", "name": "proj/task@abc", "role": ""}, 100.5)
+	equal(next, {"path": "/control/arm", "body": {"control": "eval_summary"}}, "then the arm goes out")
+	equal([desk_.controls.selected_kind, desk_.controls.selected_id], ["evaluation", "e1"])
+	desk_.answer("/control/arm", true, {"control": "eval_summary", "target": "e1", "confirm": "lab: I summary e1", "runs": "gradient --json evaluation summary e1", "seconds": 10.0}, 101.0)
+	equal(desk_.pending.runs, "gradient --json evaluation summary e1")
+	equal(desk_.press("I", 102.0), {"path": "/control/fire", "body": {"control": "eval_summary"}}, "the same key fires")
+	desk_.answer("/control/fire", true, {"control": "eval_summary", "target": "e1", "started": true}, 102.5)
+	desk_.set_highlight("build", "e1/b1", "pkg-a")
+	equal(desk_.groups().map(func(group: Controls.Group) -> String: return group.id), ["build"])
+	equal(desk_.press("i", 103.0), {"path": "/control/select", "body": {"kind": "build", "id": "e1/b1", "name": "pkg-a"}}, "a build is selected by its console id")
+	equal(desk_.answer("/control/select", true, {"node": "n1", "job": "7", "kind": "build", "id": "e1/b1", "name": "pkg-a", "role": ""}, 103.5), {"path": "/control/arm", "body": {"control": "build_log"}})
+	desk_.answer("/control/arm", true, {"control": "build_log", "target": "b1", "confirm": "lab: I log b1", "runs": "gradient --json builds log b1", "seconds": 10.0}, 103.6)
+	desk_.set_highlight("worker", "w7", "plain", PackedStringArray(), "")
+	equal(desk_.groups().map(func(group: Controls.Group) -> String: return group.id), ["worker"], "a plain worker gets the worker group alone")
+	equal(desk_.press("v", 104.0), {"path": "/control/select", "body": {"kind": "worker", "id": "w7", "name": "plain"}})
+	desk_.answer("/control/select", true, {"node": "n1", "job": "7", "kind": "worker", "id": "w7", "name": "plain", "role": ""}, 104.5)
+	desk_.set_highlight("worker", "w9", "builder-a-0", PackedStringArray(), "dispatcher")
+	equal(desk_.groups().map(func(group: Controls.Group) -> String: return group.id), ["scale", "worker"], "a dispatching worker gets its gate group and the worker group")
+
+
 func test_the_fired_controls_outcome_shows_under_it_and_reaches_the_feed() -> void:
 	var desk_ := desk()
 	desk_.controls.log_seq = 5

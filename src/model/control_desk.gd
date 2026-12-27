@@ -24,6 +24,8 @@ const NOTICE_SECONDS := 20.0
 const HINT_ARMED_OFF := "ARMED off"
 ## The line of a kind the server has no controls for yet.
 const NO_ACTIONS := "no actions yet"
+## What a control may need that the server takes as a selection of the highlighted body itself.
+const BODY_NEEDS := ["evaluation", "build", "worker"]
 const NO_SERVER := "controls: no server answer yet"
 const NOTHING_HIGHLIGHTED := "nothing highlighted: hover or select a server, worker, slurm node, evaluation, cache, substituter or build (l lists them)"
 
@@ -258,7 +260,8 @@ func activate(id: String, now: float) -> Dictionary:
 
 ## The select the server needs before the action can target the highlighted body: a fleet host
 ## under the pointer that is not the server's node yet, a dispatching worker or exec host it does
-## not hold selected yet ({} when none is needed).
+## not hold selected yet, an evaluation, a build or a plain worker it does not hold yet ({} when
+## none is needed).
 func _selection_for(action: Controls.Action) -> Dictionary:
 	var kind := controls.kind_of(action.id)
 	if kind != highlight["kind"] or highlight["id"] == "":
@@ -267,6 +270,8 @@ func _selection_for(action: Controls.Action) -> Dictionary:
 		return select_node(highlight["id"])
 	if kind == "worker" and action.needs in ["partition", "exec_host"] and controls.selected_id != highlight["id"]:
 		return select_worker(highlight["id"], highlight["name"])
+	if action.needs in BODY_NEEDS and controls.selected_id != highlight["id"]:
+		return select_body(kind, highlight["id"], highlight["name"])
 	return {}
 
 
@@ -313,7 +318,12 @@ func select_job(id: String) -> Dictionary:
 
 ## A worker as the server's target for the scaling and exec host controls.
 func select_worker(id: String, name: String) -> Dictionary:
-	return {"path": PATH_SELECT, "body": {"kind": "worker", "id": id, "name": name}}
+	return select_body("worker", id, name)
+
+
+## A body of any kind the server has controls for (an evaluation, a build, a worker) as its target.
+func select_body(kind: String, id: String, name: String) -> Dictionary:
+	return {"path": PATH_SELECT, "body": {"kind": kind, "id": id, "name": name}}
 
 
 ## The server's answer to a request: an arm opens the pending window with the server's words, a fire
