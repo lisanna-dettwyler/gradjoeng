@@ -18,7 +18,7 @@ signal toggled(open: bool)
 const WIDTH := 332.0
 const MARGIN := 10.0
 ## The tab at the panel's edge: always drawn, it names the keys and opens or closes the panel.
-const TAB_SIZE := Vector2(132.0, 24.0)
+const TAB_SIZE := Vector2(172.0, 24.0)
 const TAB_CLOSED := "◂ c controls · l list"
 const TAB_OPEN := "▸ c close"
 const TITLE := "CONTROLS"
@@ -153,6 +153,7 @@ func _build_tab() -> void:
 	tab.name = "ControlsTab"
 	tab.focus_mode = Control.FOCUS_NONE
 	tab.custom_minimum_size = TAB_SIZE
+	tab.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	tab.add_theme_font_override("font", Hud.monospace(true))
 	tab.add_theme_font_size_override("font_size", 11)
 	tab.add_theme_color_override("font_color", DetectionOverlay.ACCENT)
