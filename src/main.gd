@@ -498,8 +498,11 @@ func _update_highlight() -> void:
 
 
 ## The highlighted body on screen for the selection marker ({center, radius}); {} when nothing is
-## picked or the body is off screen.
+## picked, the body is off screen, or neither the controls panel nor the list is open (the marker
+## shows what those two are about; the bare view stays clean).
 func _selection_spot() -> Dictionary:
+	if not (controls_panel.visible or celestial_list.visible):
+		return {}
 	if not _highlight_picked or _highlight_key.is_empty():
 		return {}
 	var kind := _highlight_key.get_slice(":", 0)
