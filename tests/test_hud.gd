@@ -16,6 +16,16 @@ func test_quiet_text_counts_seconds_minutes_and_hours() -> void:
 	equal(Hud.quiet_text(3600.0 * 2 + 65.0), "2h01m")
 
 
+func test_fit_line_cuts_a_long_line_with_an_ellipsis_and_leaves_a_short_one() -> void:
+	equal(Hud.fit_line("short", 10.0), "short")
+	equal(Hud.fit_line("short", 0.0), "short", "no width, no cut")
+	equal(Hud.fit_line("a long line of text", 10.0), "a long li…", "cut to the width, the ellipsis counted")
+	equal(Hud.fit_line("a long line of text", 8.0), "a long…", "a cut at a space drops the space")
+	var wide := func(text: String) -> float: return text.length() * 2.0
+	equal(Hud.fit_line("a long line of text", 20.0, wide), "a long li…", "measured, not counted")
+	equal(Hud.fit_line("abcdef", 1.0), "…")
+
+
 func test_bottom_offsets_frame_the_minimum_size_at_the_bottom_edge() -> void:
 	equal(Hud.bottom_offsets(Vector2(300.0, 80.0), -14.0, 20.0, false), {"top": -94.0, "bottom": -14.0, "left": 20.0, "right": 320.0}, "a left feed")
 	equal(Hud.bottom_offsets(Vector2(120.0, 40.0), -50.0, -14.0, true), {"top": -90.0, "bottom": -50.0, "left": -134.0, "right": -14.0}, "a right feed hangs from its right edge")

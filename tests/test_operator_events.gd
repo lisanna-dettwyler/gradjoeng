@@ -19,11 +19,15 @@ func test_ingest_keeps_the_new_lines_in_order_and_moves_the_cursor() -> void:
 	equal(fresh.size(), 2)
 	equal([events.cursor, events.events.size(), events.latest().text], [2, 2, "node-1 drained"])
 	equal(fresh[0].line(), "12-27 1:05AM [watch] build 123 retried")
-	equal(fresh[0].row(), "12-27 1:05AM  watch    build 123 retried", "the feed row: timestamp and bare tag in tight fixed columns")
-	equal(fresh[0].indent(), 23, "wrapped lines hang under the text column")
+	equal(fresh[0].row(), "1:05AM  watch    build 123 retried", "the feed row: the clock and the bare tag in tight fixed columns, no date")
+	equal(fresh[0].clock(), "1:05AM")
+	equal(fresh[0].indent(), 17, "wrapped lines hang under the text column")
 	var long_tag := OperatorEvents.parse_event(row(7, "x", "ok"))
 	long_tag.tag = "slurm-autoscale"
-	equal(long_tag.indent(), 13 + 1 + 15 + 1, "a tag wider than its column pushes the text")
+	equal(long_tag.indent(), 7 + 1 + 15 + 1, "a tag wider than its column pushes the text")
+	var bare := OperatorEvents.parse_event(row(8, "y", "ok"))
+	bare.ts = ""
+	equal(bare.row(), "        watch    y", "no timestamp: an empty clock column")
 	equal([fresh[0].cls, fresh[0].refs], ["retry", [{"kind": "build", "id": "123"}]])
 	fresh = events.ingest(answer([row(2, "node-1 drained", "drain"), row(3, "all ok", "ok")], 3))
 	equal([fresh.size(), fresh[0].seq, events.events.size()], [1, 3, 3], "a line seen already is not kept twice")

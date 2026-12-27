@@ -28,6 +28,14 @@ func test_fleet_states_have_distinct_colors() -> void:
 	equal(Palette.fleet("bogus"), Palette.FLEET["other"])
 
 
+func test_a_marker_glyph_per_tone_and_event_class() -> void:
+	equal([Palette.marker("good"), Palette.marker("ok"), Palette.marker("bad"), Palette.marker("fail")], ["✓", "✓", "✗", "✗"])
+	equal([Palette.marker("drain"), Palette.marker("resume"), Palette.marker("scale-in"), Palette.marker("scale-out")], ["▼", "▲", "−", "+"])
+	equal([Palette.marker("retry"), Palette.marker("reload"), Palette.marker("info"), Palette.marker("nonsense")], ["↻", "↺", "·", "·"])
+	for cls in OperatorEvents.CLASSES:
+		check(Palette.MARKERS.has(cls), "every event class has its glyph: " + cls)
+
+
 func test_a_muted_color_keeps_its_hue_and_loses_saturation() -> void:
 	for name in Palette.KINDS:
 		var color: Color = Palette.KINDS[name]

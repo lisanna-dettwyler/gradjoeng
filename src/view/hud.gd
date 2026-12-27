@@ -61,8 +61,11 @@ var _right_inset := 0.0
 var _left_inset := 0.0
 ## Whether the flat view is on (the legend says so).
 var flat := false
-## Share of the window the headline feed may use before its lines wrap.
+## Share of the window the headline feed may use before its lines are cut.
 const FEED_SHARE := 0.55
+## The columns a headline's marker glyph and its space take before the text.
+const MARKER_WIDTH := 2
+const ELLIPSIS := "…"
 
 
 func _init(banner: bool, dect: String) -> void:
@@ -320,7 +323,7 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 		var left := _flash_until - Time.get_unix_time_from_system()
 		_flash.modulate.a = clampf(left / FLASH_SECONDS * 2.0, 0.0, 1.0)
 		_flash.visible = left > 0.0
-	_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe, feed_width())
+	_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe, feed_width(), true)
 	_show_quiet(world)
 	_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe)
 	place_feeds()
@@ -380,12 +383,16 @@ func feed_width() -> float:
 	return maxf(240.0, (window - _left_inset - _right_inset) * FEED_SHARE - FEED_MARGIN)
 
 
-func _fill(labels: Array[Label], lines: Array[Bodies.Headline], now: float, fade_time: float, color_of: Callable, describe: Callable, width: float = 0.0) -> void:
+## The feed's labels, one per line, newest first. With a width each line is cut to one line of
+## it with an ellipsis, except the line under the pointer, which shows its whole text wrapped under
+## its text column. With `markers` each line is led by its tone's glyph (Palette.marker).
+func _fill(labels: Array[Label], lines: Array[Bodies.Headline], now: float, fade_time: float, color_of: Callable, describe: Callable, width: float = 0.0, markers: bool = false) -> void:
 	var measure := Callable()
 	if width > 0.0 and not labels.is_empty():
 		var font := labels[0].get_theme_font("font")
 		var size := labels[0].get_theme_font_size("font_size")
 		measure = func(text: String) -> float: return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var hovered := _hovered_row(labels) if width > 0.0 else -1
 	for row in labels.size():
 		var label := labels[row]
 		if row >= lines.size():
@@ -393,9 +400,43 @@ func _fill(labels: Array[Label], lines: Array[Bodies.Headline], now: float, fade
 			continue
 		var line := lines[row]
 		var text: String = describe.call(line)
-		label.text = TextWrap.join(TextWrap.wrap(text, width, line.indent, measure)) if width > 0.0 else text
+		var indent := line.indent
+		if markers:
+			text = Palette.marker(line.tone) + " " + text
+			indent += MARKER_WIDTH
+		if width > 0.0:
+			text = TextWrap.join(TextWrap.wrap(text, width, indent, measure)) if row == hovered else fit_line(text, width, measure)
+		label.text = text
 		var fade := maxf(1.0 - (now - line.born) / fade_time, 0.15) * (1.0 - row * 0.05)
 		label.modulate = Color(color_of.call(line.tone), fade)
+
+
+## The feed row under the pointer, -1 when none.
+func _hovered_row(labels: Array[Label]) -> int:
+	var viewport := get_viewport()
+	if viewport == null:
+		return -1
+	var mouse := viewport.get_mouse_position()
+	for row in labels.size():
+		var label := labels[row]
+		if label.visible and not label.text.is_empty() and label.get_global_rect().has_point(mouse):
+			return row
+	return -1
+
+
+## The text on one line: cut with an ellipsis where it would pass `width`. The cut is estimated
+## from the text's measured length and nudged, so a long line costs a few measurements, not one
+## per character.
+static func fit_line(text: String, width: float, measure: Callable = TextWrap.length) -> String:
+	var full: float = measure.call(text)
+	if width <= 0.0 or full <= width:
+		return text
+	var kept := clampi(int(text.length() * width / full), 0, text.length() - 1)
+	while kept > 0 and measure.call(text.left(kept) + ELLIPSIS) > width:
+		kept -= 1
+	while kept < text.length() - 1 and measure.call(text.left(kept + 1) + ELLIPSIS) <= width:
+		kept += 1
+	return text.left(kept).rstrip(" ") + ELLIPSIS
 
 
 ## The bottom line of the feed says so when no headline has come yet or every one has long faded,

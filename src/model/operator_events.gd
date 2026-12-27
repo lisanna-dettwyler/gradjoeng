@@ -13,7 +13,7 @@ const KEEP := 300
 ## The classes a line can have (the bridge's set); `info` is everything else.
 const CLASSES := ["drain", "resume", "scale-in", "scale-out", "retry", "reload", "fail", "ok", "info"]
 ## The feed's timestamp and tag columns (the tag bare, no brackets: the tight form).
-const TS_WIDTH := 13
+const CLOCK_WIDTH := 7
 const TAG_WIDTH := 8
 
 
@@ -28,13 +28,19 @@ class Event:
 	func line() -> String:
 		return "%s [%s] %s" % [ts, tag, text]
 
-	## The line as the headline feed shows it: the timestamp and tag in fixed columns, the text
-	## after them; `indent()` is the text's column, where wrapped lines hang.
+	## The line as the headline feed shows it: the clock (the timestamp's time of day) and the tag
+	## in fixed columns, the text after them; `indent()` is the text's column, where the wrapped
+	## lines of the whole text hang.
 	func row() -> String:
-		return "%s %s %s" % [ts.rpad(TS_WIDTH), tag.rpad(TAG_WIDTH), text]
+		return "%s %s %s" % [clock().rpad(CLOCK_WIDTH), tag.rpad(TAG_WIDTH), text]
+
+	## The time of day of the timestamp (`12-27 1:05AM` -> `1:05AM`).
+	func clock() -> String:
+		var parts := ts.split(" ", false)
+		return parts[parts.size() - 1] if parts.size() > 0 else ""
 
 	func indent() -> int:
-		return TS_WIDTH + 1 + maxi(TAG_WIDTH, tag.length()) + 1
+		return CLOCK_WIDTH + 1 + maxi(TAG_WIDTH, tag.length()) + 1
 
 
 var events: Array[Event] = []

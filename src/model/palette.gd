@@ -94,6 +94,16 @@ static func tone(name: String) -> Color:
 	return TONES["info"]
 
 
+## The glyph that leads a headline, for its tone or event class: a tick, a cross, an arrow for a
+## drain or a resume, minus and plus for the scaling, a loop for a retry or a reload, a dot
+## otherwise.
+const MARKERS := {"good": "✓", "ok": "✓", "bad": "✗", "fail": "✗", "drain": "▼", "resume": "▲", "scale-in": "−", "scale-out": "+", "retry": "↻", "reload": "↺", "info": "·"}
+
+
+static func marker(tone: String) -> String:
+	return MARKERS.get(tone, "·")
+
+
 static func fleet(state: String) -> Color:
 	return FLEET.get(state, FLEET["other"])
 
