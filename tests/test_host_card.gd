@@ -53,7 +53,7 @@ func test_the_panel_draws_the_card_in_place_of_the_fact_lines() -> void:
 	panel_.show_card("moon", {"name": "n1", "state": "idle", "partition": "p", "cpus_alloc": 0, "cpus_total": 8, "jobs": 0, "disk_pct": -1, "pool": ["idle", "allocated"], "own": 0, "gate": {}, "gate_status": "", "activity": "", "building": []})
 	panel_.refresh(100.0)
 	check(panel_.card.visible, "the card")
-	check(not panel_.facts_label.visible and not panel_.highlight_label.visible and not panel_._selection.visible and not panel_._jobs_title.visible, "the lines give way")
+	check(not panel_.facts_label.visible and not panel_.highlight_label.visible and not panel_._jobs_title.visible, "the lines give way")
 	check(not panel_._group_lines[0].visible, "the fleet group's lines too; its buttons stay")
 	equal(panel_.button_captions().size(), 6)
 	equal(panel_.card.card["caption"]["badge"], "SELECTED", "the server holds n1 selected: the caption says so")

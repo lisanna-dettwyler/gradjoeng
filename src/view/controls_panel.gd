@@ -62,7 +62,6 @@ var tab: Button
 var _title_row := HBoxContainer.new()
 var _badges: Array[Label] = []
 var _cluster := Label.new()
-var _selection := Label.new()
 ## What is highlighted and its read-only facts; the groups below are that kind's.
 var highlight_label := Label.new()
 var facts_label := Label.new()
@@ -119,14 +118,11 @@ func _init() -> void:
 	column.add_child(hints)
 	_style(_cluster, 9, DIM)
 	_cluster.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style(_selection, 10, TEXT)
-	_selection.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style(highlight_label, 10, DetectionOverlay.ACCENT, true)
 	highlight_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style(facts_label, 9, DIM)
 	facts_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_cluster)
-	column.add_child(_selection)
 	column.add_child(highlight_label)
 	column.add_child(facts_label)
 	column.add_child(card)
@@ -304,8 +300,6 @@ func refresh(now: float, failing_for: float = 0.0) -> void:
 	_show_badges(desk.badges(now))
 	_cluster.text = controls.cluster if controls.cluster else "waiting for the control server"
 	var card_ := card_shown()
-	_selection.text = desk.selection_text()
-	_selection.visible = _selection.text != "" and not card_
 	highlight_label.text = desk.header_text()
 	highlight_label.visible = not card_
 	var facts := desk.facts()
@@ -463,13 +457,14 @@ func _rebuild_groups(groups: Array[Controls.Group]) -> void:
 			_groups.add_child(outcome)
 
 
-## The jobs on the selected node, a flat button each: a click selects the job. Shown while the
-## panel is on a fleet host.
+## The jobs on the highlighted host, a flat button each (the server's selected job marked): a click
+## selects the job. Shown while the panel is on a fleet host.
 func _show_jobs(controls: Controls, shown_kind: bool) -> void:
 	var jobs: Array[Dictionary] = []
-	if controls.selected_node and shown_kind:
-		jobs = controls.jobs_on(controls.selected_node)
-	_jobs_title.text = "jobs on %s" % controls.selected_node
+	var node: String = desk.highlight["id"] if shown_kind else ""
+	if node:
+		jobs = controls.jobs_on(node)
+	_jobs_title.text = "jobs on %s" % node
 	_jobs_title.visible = controls.known() and shown_kind and not card_shown()
 	while job_buttons.size() < mini(jobs.size(), JOB_ROWS):
 		var button := _button("", 9)

@@ -14,7 +14,6 @@ func panel() -> ControlsPanel:
 	controls.received = 100.0
 	panel_.desk.update(controls)
 	panel_.desk.set_highlight("moon", "n1", "n1")
-	panel_.desk.client_selected = true
 	return panel_
 
 
@@ -82,19 +81,16 @@ func test_disarming_dims_the_buttons_in_the_same_refresh() -> void:
 func test_panel_shows_only_the_highlighted_kind() -> void:
 	var panel_ := panel()
 	panel_.desk.set_highlight("", "")
-	panel_.desk.client_selected = false
 	panel_.refresh(100.0)
 	equal(panel_.button_captions().size(), 0, "nothing highlighted: no controls, whatever the server holds selected")
 	equal(panel_.highlight_label.text, ControlDesk.NOTHING_HIGHLIGHTED)
-	check(not panel_.facts_label.visible and not panel_._jobs_title.visible and not panel_._selection.visible, "the server's own selection is not shown")
+	check(not panel_.facts_label.visible and not panel_._jobs_title.visible, "the server's own selection is not shown")
 	panel_.desk.set_highlight("moon", "n1", "n1")
 	panel_.refresh(100.0)
 	equal(panel_.button_captions().size(), 6, "a fleet host: the fleet's six")
 	equal(panel_.highlight_label.text, "highlighted: slurm node n1")
-	check(panel_._jobs_title.visible, "the highlighted host is the server's node: its jobs")
-	panel_.desk.client_selected = true
-	panel_.refresh(100.0)
-	equal([panel_._selection.visible, panel_._selection.text], [true, "fleet target: node n1 · job 7"])
+	check(panel_._jobs_title.visible, "a fleet host: its jobs")
+	equal(panel_._jobs_title.text, "jobs on n1")
 	panel_.desk.set_highlight("evaluation", "e1", "gobgp.nix", PackedStringArray(["evaluation: gobgp.nix", "state: queued", "3 builds · 1 building"]))
 	panel_.refresh(100.0)
 	equal(panel_.button_captions(), PackedStringArray(), "no fleet buttons on an evaluation")
@@ -106,19 +102,22 @@ func test_panel_shows_only_the_highlighted_kind() -> void:
 	panel_.refresh(100.0)
 	equal(panel_.button_captions().size(), 6)
 	equal(panel_.highlight_label.text, "highlighted: slurm node n2")
-	check(not panel_._jobs_title.visible, "the server's node is n1: its jobs are not n2's")
+	equal([panel_._jobs_title.visible, panel_._jobs_title.text], [true, "jobs on n2"], "the highlighted host's own jobs, whatever the server holds")
 	panel_.tab.free()
 	panel_.free()
 
 
-func test_panel_lists_the_jobs_on_the_selected_node() -> void:
+func test_panel_lists_the_jobs_on_the_highlighted_host_and_marks_the_servers_job() -> void:
 	var panel_ := panel()
-	panel_.desk.answer("/control/select", true, {"node": "n2", "job": "7"}, 100.0)
 	panel_.desk.set_highlight("moon", "n2", "n2")
 	panel_.refresh(100.0)
 	equal(panel_.job_buttons.size(), 1)
-	equal(panel_.job_buttons[0].text, "▸ 7 running 1:00 job7")
+	equal(panel_.job_buttons[0].text, "▸ 7 running 1:00 job7", "the server holds job 7")
 	equal(panel_.job_buttons[0].get_meta("job"), "7")
+	panel_.desk.answer("/control/select", true, {"node": "n2", "job": "", "kind": "node", "id": "n2", "name": "n2", "role": ""}, 100.0)
+	panel_.refresh(100.0)
+	equal(panel_.job_buttons[0].text, "  7 running 1:00 job7", "the node replaced the job: no marker, the list stays")
+	check(panel_.job_buttons[0].visible)
 	panel_.tab.free()
 	panel_.free()
 

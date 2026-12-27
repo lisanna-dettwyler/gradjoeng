@@ -123,8 +123,8 @@ func test_cancel_select_and_badges() -> void:
 	equal([desk_.pending, desk_.notice_text(101.0), desk_.notice_error], [null, "drain cancelled", false])
 	equal(desk_.select_job("8"), {"path": "/control/select", "body": {"job": "8"}})
 	equal(desk_.select_node("n2"), {"path": "/control/select", "body": {"node": "n2"}})
-	desk_.answer("/control/select", true, {"node": "n2", "job": "8"}, 101.0)
-	equal(desk_.controls.selection_text(), "node n2 · job 8")
+	desk_.answer("/control/select", true, {"node": "", "job": "8", "kind": "job", "id": "8", "name": "8", "role": ""}, 101.0)
+	equal([desk_.controls.selection_text(), desk_.controls.selected_node], ["job 8", ""], "the server holds one body: the job replaced the node")
 	equal(desk_.badges(100.0), [{"text": "ARMED 170s", "tone": "armed"}])
 	desk_.controls.armed = false
 	desk_.controls.hold = true
@@ -145,9 +145,9 @@ func test_at_the_start_the_camera_rests_on_the_server_and_the_panel_says_so() ->
 	equal(ControlDesk.highlighted({}, {"kind": "worker", "id": "w1"}, "evaluation", "e1", true), {"kind": "worker", "id": "w1"}, "the list's cursor row before the followed body")
 	equal(ControlDesk.highlighted({"kind": "moon", "id": "n2"}, {"kind": "worker", "id": "w1"}, "evaluation", "e1", true), {"kind": "moon", "id": "n2"}, "the pointer first")
 	var desk_ := desk(100.0, false)
-	equal([desk_.controls.selected_node, desk_.controls.selected_job], ["n1", "7"], "the server holds a node and a job selected")
+	equal([desk_.controls.selected_node, desk_.controls.selected_job], ["n1", "7"], "an old server naming a node and a job")
 	equal(desk_.header_text(), ControlDesk.NOTHING_HIGHLIGHTED, "but that never stands in for the highlight")
-	equal([desk_.active_kind(), desk_.selection_text(), desk_.client_selected], ["", "", false], "nor is it shown: this console did not make it")
+	equal(desk_.active_kind(), "")
 	check(not desk_.handles("d"))
 	var start := ControlDesk.highlighted({}, {}, "", "", false)
 	desk_.set_highlight(start["kind"], start["id"], "the server", PackedStringArray(["server"]))
@@ -162,10 +162,12 @@ func test_at_the_start_the_camera_rests_on_the_server_and_the_panel_says_so() ->
 	desk_.set_highlight("moon", "n2", "n2")
 	desk_.press("I", 100.0)
 	desk_.answer("/control/select", true, {"node": "n2", "job": ""}, 100.5)
-	equal([desk_.client_selected, desk_.selection_text()], [true, "fleet target: node n2 · no job selected"], "a selection this console made is shown")
-	check(desk_.shows_node_jobs(), "and its jobs belong on the panel")
+	equal(desk_.controls.selection_text(), "node n2")
+	check(desk_.shows_node_jobs(), "its jobs belong on the panel")
 	desk_.set_highlight("moon", "n1", "n1")
-	check(not desk_.shows_node_jobs(), "another host highlighted: not its jobs")
+	check(desk_.shows_node_jobs(), "another host highlighted: that one's jobs, whatever the server holds")
+	desk_.set_highlight("worker", "w1", "worker one")
+	check(not desk_.shows_node_jobs(), "no host: no jobs")
 
 
 func test_the_highlight_picks_the_kind_and_the_header_names_it() -> void:

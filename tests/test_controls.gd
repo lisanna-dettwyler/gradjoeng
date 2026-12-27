@@ -85,7 +85,7 @@ func test_groups_carry_a_kind_and_keys_are_looked_up_per_kind() -> void:
 			{"id": "eval_abort", "key": "X", "label": "abort evaluation", "needs": "evaluation", "mutates": true}]}]})
 	equal([controls.groups[0].kind, controls.groups[1].kind], ["moon", "evaluation"], "a group without a kind is the fleet's")
 	equal([controls.selected_kind, controls.selected_id, controls.selected_name], ["evaluation", "e1", "gobgp.nix"])
-	equal(controls.selection_text(), "no node selected · no job selected · evaluation gobgp.nix")
+	equal(controls.selection_text(), "evaluation gobgp.nix")
 	equal(controls.groups_of("evaluation").size(), 1)
 	equal(controls.groups_of("build").size(), 0)
 	equal([controls.kind_of("eval_abort"), controls.kind_of("inspect"), controls.kind_of("nope")], ["evaluation", "moon", ""])
@@ -127,11 +127,11 @@ func test_jobs_on_a_node_and_the_selection_line() -> void:
 	var controls := Controls.parse(snapshot())
 	equal(controls.jobs_on("n2").map(func(job: Dictionary) -> String: return job["id"]), ["7"])
 	equal(controls.jobs_on("n1"), [])
-	equal(controls.selection_text(), "node n1 · job 7")
-	controls.selected_job = ""
-	equal(controls.selection_text(), "node n1 · no job selected")
+	equal(controls.selection_text(), "node n1", "the one selection (an old server naming both: the node)")
 	controls.selected_node = ""
-	equal(controls.selection_text(), "no node selected · no job selected")
+	equal(controls.selection_text(), "job 7")
+	controls.selected_job = ""
+	equal(controls.selection_text(), "nothing selected")
 
 
 func test_a_pending_arm_counts_its_window_down() -> void:

@@ -47,7 +47,6 @@ var highlight := {"kind": "", "id": "", "name": "", "lines": PackedStringArray()
 var _arm_after_select := ""
 ## Whether this console made the server's selection (a select it sent was taken): only then is
 ## that selection shown, as the fleet controls' target.
-var client_selected := false
 ## The control fired (or refused) last: its id and target, the server's log position at the fire,
 ## when, and its outcome: "" while the server's RESULT line is awaited, then that line's text; a
 ## refusal or a held-back control lands here at once with `ok` false.
@@ -189,16 +188,10 @@ func _take_outcome() -> void:
 			return
 
 
-## The server's fleet selection, shown only once this console made it: "" otherwise.
-func selection_text() -> String:
-	if not client_selected or not (controls.selected_node or controls.selected_job):
-		return ""
-	return "fleet target: %s" % controls.selection_text()
-
-
-## Whether the jobs of the server's node belong on the panel: the highlighted host is that node.
+## Whether a host's jobs belong on the panel: a fleet host is highlighted (its own jobs, whatever the
+## server holds selected).
 func shows_node_jobs() -> bool:
-	return active_kind() == "moon" and controls.selected_node != "" and controls.selected_node == highlight["id"]
+	return active_kind() == "moon"
 
 
 ## Whether a key means something on the desk: the ARMED toggle or an action's key among the shown groups.
@@ -389,7 +382,6 @@ func answer(path: String, ok: bool, answer_: Dictionary, now: float) -> Dictiona
 			_gate_armed()
 			_notify("ARMED on for %d s" % int(controls.armed_for) if controls.armed else "ARMED off", false, now)
 		PATH_SELECT:
-			client_selected = true
 			controls.selected_node = str(answer_.get("node", controls.selected_node))
 			controls.selected_job = str(answer_.get("job", controls.selected_job))
 			controls.selected_kind = str(answer_.get("kind", controls.selected_kind)).to_lower()

@@ -84,9 +84,10 @@ var hold_mismatch := false
 var busy := ""
 var action := ""
 var result := ""
+## The one body the server holds selected: a node or a job by name, any other by kind, id and name
+## ("" without one). The server replaces the whole selection on every select.
 var selected_node := ""
 var selected_job := ""
-## A body of another kind the server holds selected: its kind, id and name ("" without one).
 var selected_kind := ""
 var selected_id := ""
 var selected_name := ""
@@ -243,14 +244,16 @@ func jobs_on(node: String) -> Array[Dictionary]:
 	return jobs.filter(func(job: Dictionary) -> bool: return job["node"] == node)
 
 
-## The selection as one line: `node x86-3 · job 42`, or what is missing.
+## The server's one selection in a few words: `node x86-3`, `job 42`, `evaluation gobgp.nix`, or that
+## there is none.
 func selection_text() -> String:
-	var parts := PackedStringArray()
-	parts.append("node %s" % selected_node if selected_node else "no node selected")
-	parts.append("job %s" % selected_job if selected_job else "no job selected")
+	if selected_node:
+		return "node %s" % selected_node
+	if selected_job:
+		return "job %s" % selected_job
 	if selected_kind and selected_id:
-		parts.append("%s %s" % [selected_kind, selected_name if selected_name else selected_id.substr(0, 8)])
-	return " · ".join(parts)
+		return "%s %s" % [selected_kind, selected_name if selected_name else selected_id.substr(0, 8)]
+	return "nothing selected"
 
 
 ## The pending arm from the server's answer to `POST /control/arm`, its window counted from `now`.
