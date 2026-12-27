@@ -8,27 +8,29 @@ extends RefCounted
 ## numbers that matter) and their placement on screen as tidy columns. The bodies come in
 ## families (the server with the workers, the cache band, the evaluations, each worker's fleet
 ## nodes, the dots); a family's labels stack in one column at a shared x with a fixed row pitch,
-## the same width each, in the order the bodies sit top to bottom, a straight leader line from
-## each row to its body. Columns go right of their family (else left, else wherever the window
-## has room), never over a body, a HUD box or another column, and keep their place between
-## frames while it stays free. A family taller than the window continues in the next column; a
-## column that finds no room at full size takes its first lines alone.
+## the same width each, in the order the bodies sit top to bottom, a leader line from each row
+## to its body (the view bends it). Columns go beside their family on the side of the window
+## that carries the less label height so far (else the other side; on a side, outward from the
+## family and inward from the window's edge), never over a body, a HUD box or another column,
+## and keep their place between frames while it stays free. A family taller than the window
+## continues in the next column; a column that finds no room at full size takes its first lines
+## alone.
 
 ## At most this many labels a frame; the families come in rank order (the server and workers,
 ## the cache band, the evaluations, the fleet nodes, the dots), so the dots lose theirs first.
 const MAX_LABELS := 160
 ## Pixels between a label and anything else, between rows of a column, between a family's bodies
 ## and its column, and between the candidate positions of a column.
-const PAD := 3.0
-const ROW_GAP := 2.0
-const COLUMN_GAP := 12.0
-const STEP := 24.0
+const PAD := 2.0
+const ROW_GAP := 1.0
+const COLUMN_GAP := 10.0
+const STEP := 16.0
 ## Candidate columns tried outward on each side of a family and inward from the window's edges,
 ## and the vertical shifts (of SHIFT pixels) tried around the family's centre. A family wider
 ## than WIDE of the window (the server with its ring of workers) prefers the window's edge.
-const REACH := 16
-const SHIFTS := 17
-const SHIFT := 48.0
+const REACH := 20
+const SHIFTS := 25
+const SHIFT := 32.0
 const WIDE := 0.5
 const CELL := 64.0
 const RANKS := {"sun": 0, "worker": 1, "cache": 2, "beacon": 3, "evaluation": 4, "moon": 5, "vm": 6, "build": 7}
@@ -121,12 +123,13 @@ static func place(items: Array, viewport: Rect2, memory: Dictionary = {}, blocke
 	keys.sort_custom(func(a: String, b: String) -> bool: return family_before(families[a], a, families[b], b))
 	var result: Array[Dictionary] = []
 	var seen := {}
+	var sides := {"left": 0.0, "right": 0.0}
 	for key in keys:
 		if result.size() >= MAX_LABELS:
 			break
 		var members: Array = families[key]
 		members.sort_custom(FlatLabels.before_in_column)
-		result.append_array(_place_family(key, members.slice(0, MAX_LABELS - result.size()), viewport, taken, memory, seen))
+		result.append_array(_place_family(key, members.slice(0, MAX_LABELS - result.size()), viewport, taken, memory, seen, sides))
 	for key in memory.keys():
 		if not seen.has(key):
 			memory.erase(key)
@@ -166,8 +169,10 @@ static func before_in_column(a: Dictionary, b: Dictionary) -> bool:
 
 
 ## A family's labels, in as many columns as the window's height takes (each chunk a column of
-## its own), each column at full size when it finds room, else with the first lines alone.
-static func _place_family(key: String, members: Array, viewport: Rect2, taken: Grid, memory: Dictionary, seen: Dictionary) -> Array[Dictionary]:
+## its own), each column at full size when it finds room, else with the first lines alone; each
+## column goes to the side of the window with the less label height so far (`sides`, which it
+## then adds its own height to).
+static func _place_family(key: String, members: Array, viewport: Rect2, taken: Grid, memory: Dictionary, seen: Dictionary, sides: Dictionary = {"left": 0.0, "right": 0.0}) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var line := 0.0
 	for item in members:
@@ -180,13 +185,15 @@ static func _place_family(key: String, members: Array, viewport: Rect2, taken: G
 		var part: Array = members.slice(start, start + rows)
 		var column_key := "%s#%d" % [key, chunk]
 		seen[column_key] = true
-		var placed := _place_column(column_key, part, viewport, taken, memory, false, previous)
+		var side := emptier_side(sides)
+		var placed := _place_column(column_key, part, viewport, taken, memory, false, previous, side)
 		if placed.is_empty():
-			placed = _place_column(column_key, part, viewport, taken, memory, true, previous)
+			placed = _place_column(column_key, part, viewport, taken, memory, true, previous, side)
 		if placed.is_empty():
 			memory.erase(column_key)
 		else:
 			previous = placed[0]["rect"].merge(placed[placed.size() - 1]["rect"])
+			sides[side_of(previous, viewport)] += previous.size.y + COLUMN_GAP
 		result.append_array(placed)
 		start += rows
 		chunk += 1
@@ -194,9 +201,9 @@ static func _place_family(key: String, members: Array, viewport: Rect2, taken: G
 
 
 ## One column: the widest label sets the width, the tallest the pitch; the remembered position
-## first, then under or beside the family's previous column, then the candidates; the first that
-## is inside the window and clear of everything wins.
-static func _place_column(key: String, members: Array, viewport: Rect2, taken: Grid, memory: Dictionary, short: bool, previous: Rect2 = Rect2()) -> Array[Dictionary]:
+## first, then under the family's previous column, then the candidates (`side` first); the first
+## that is inside the window and clear of everything wins.
+static func _place_column(key: String, members: Array, viewport: Rect2, taken: Grid, memory: Dictionary, short: bool, previous: Rect2 = Rect2(), side: String = "right") -> Array[Dictionary]:
 	var width := 0.0
 	var line := 0.0
 	for item in members:
@@ -205,9 +212,8 @@ static func _place_column(key: String, members: Array, viewport: Rect2, taken: G
 		line = maxf(line, size.y)
 	var pitch := line + ROW_GAP
 	var size := Vector2(width, pitch * members.size() - ROW_GAP)
-	var candidates := column_candidates(bounds_of(members), size, viewport)
+	var candidates := column_candidates(bounds_of(members), size, viewport, side)
 	if previous.has_area():
-		candidates.push_front(Vector2(previous.end.x + COLUMN_GAP, previous.position.y))
 		candidates.push_front(Vector2(previous.position.x, previous.end.y + COLUMN_GAP))
 	if memory.has(key):
 		candidates.push_front(memory[key])
@@ -238,28 +244,13 @@ static func bounds_of(members: Array) -> Rect2:
 	return bounds
 
 
-## Where a column of `size` may go for a family inside `bounds`: right of it stepping outward,
-## left of it, then from the window's right edge inward and from its left edge (a family wider
-## than half the window takes the window's edges first); at each x the column centred on the
+## Where a column of `size` may go for a family inside `bounds`: on `side` first, then the other;
+## on a side, beside the family stepping outward, then from the window's edge stepping inward (a
+## family wider than half the window takes the edge first); at each x the column centred on the
 ## family, then shifted up and down (kept inside the window).
-static func column_candidates(bounds: Rect2, size: Vector2, viewport: Rect2) -> Array[Vector2]:
-	var beside := PackedFloat32Array()
-	for step in REACH:
-		beside.append(bounds.end.x + COLUMN_GAP + step * STEP)
-	for step in REACH:
-		beside.append(bounds.position.x - COLUMN_GAP - size.x - step * STEP)
-	var edges := PackedFloat32Array()
-	for step in REACH:
-		edges.append(viewport.end.x - COLUMN_GAP - size.x - step * STEP)
-	for step in REACH:
-		edges.append(viewport.position.x + COLUMN_GAP + step * STEP)
-	var xs := PackedFloat32Array()
-	if bounds.size.x > viewport.size.x * WIDE:
-		xs.append_array(edges)
-		xs.append_array(beside)
-	else:
-		xs.append_array(beside)
-		xs.append_array(edges)
+static func column_candidates(bounds: Rect2, size: Vector2, viewport: Rect2, side: String = "right") -> Array[Vector2]:
+	var xs := side_xs(bounds, size, viewport, side)
+	xs.append_array(side_xs(bounds, size, viewport, "left" if side == "right" else "right"))
 	var top := viewport.position.y + COLUMN_GAP
 	var bottom := viewport.end.y - COLUMN_GAP - size.y
 	var centred := clampf(bounds.get_center().y - size.y * 0.5, top, maxf(top, bottom))
@@ -274,6 +265,39 @@ static func column_candidates(bounds: Rect2, size: Vector2, viewport: Rect2) -> 
 		for y in ys:
 			result.append(Vector2(x, y))
 	return result
+
+
+## The xs a column of `size` may take on one side of its family: beside the family stepping
+## outward, then from the window's edge on that side stepping inward (the edge first for a family
+## wider than half the window).
+static func side_xs(bounds: Rect2, size: Vector2, viewport: Rect2, side: String) -> PackedFloat32Array:
+	var beside := PackedFloat32Array()
+	var edge := PackedFloat32Array()
+	for step in REACH:
+		if side == "right":
+			beside.append(bounds.end.x + COLUMN_GAP + step * STEP)
+			edge.append(viewport.end.x - COLUMN_GAP - size.x - step * STEP)
+		else:
+			beside.append(bounds.position.x - COLUMN_GAP - size.x - step * STEP)
+			edge.append(viewport.position.x + COLUMN_GAP + step * STEP)
+	var xs := PackedFloat32Array()
+	if bounds.size.x > viewport.size.x * WIDE:
+		xs.append_array(edge)
+		xs.append_array(beside)
+	else:
+		xs.append_array(beside)
+		xs.append_array(edge)
+	return xs
+
+
+## The side of the window with the less label height so far (the right at a tie).
+static func emptier_side(sides: Dictionary) -> String:
+	return "left" if sides["left"] < sides["right"] else "right"
+
+
+## The side of the window a column's centre lies on.
+static func side_of(rect: Rect2, viewport: Rect2) -> String:
+	return "left" if rect.get_center().x < viewport.get_center().x else "right"
 
 
 ## The rectangles taken so far, bucketed by CELL-sized squares so a candidate is checked

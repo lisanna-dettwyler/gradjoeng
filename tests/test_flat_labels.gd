@@ -14,7 +14,7 @@ static func size_of(text: String) -> Vector2:
 	var lines := text.split("\n")
 	for line in lines:
 		longest = maxi(longest, line.length())
-	return Vector2(7.0 * longest + 16.0, 14.0 * lines.size() + 6.0)
+	return Vector2(5.5 * longest + 12.0, 11.0 * lines.size() + 3.0)
 
 
 static func item(kind: String, id: String, family: String, anchor: Vector2, radius: float, text: String) -> Dictionary:
@@ -160,7 +160,7 @@ func test_a_tall_family_continues_in_the_next_column_the_cap_holds_and_a_cramped
 	check(xs.size() >= 4, "a family taller than the window takes several columns (%d)" % xs.size())
 	var first_column: Array = placed.filter(func(p: Dictionary) -> bool: return p["rect"].position.x == placed[0]["rect"].position.x)
 	check(first_column.size() >= 15, "a column runs the window's height (%d rows)" % first_column.size())
-	var cramped := Rect2(0, 0, 170, 200)
+	var cramped := Rect2(0, 0, 125, 200)
 	var crowd := []
 	for index in 3:
 		crowd.append(item("evaluation", "e%d" % index, "evaluations", Vector2(20, 40 + index * 50), 6.0, "evaluation e%d\nbuilding · 3 builds" % index))
@@ -169,3 +169,49 @@ func test_a_tall_family_continues_in_the_next_column_the_cap_holds_and_a_cramped
 	for row in rows:
 		equal([row["short"], row["text"]], [true, "evaluation %s" % row["id"]], "no room for the whole labels: the first lines alone")
 		check(cramped.encloses(row["rect"]), "inside the small window")
+
+
+func test_the_labels_are_small_and_the_columns_take_both_sides_of_the_window() -> void:
+	var overlay := FlatOverlay.new()
+	var two := overlay.measure("node arm-3\nidle · 0 jobs")
+	var three := overlay.measure("worker disp\ndispatches to x86\nconnected · 3 jobs · cpu 42%")
+	overlay.free()
+	print("flat label boxes: two lines %s, three lines %s" % [two, three])
+	check(two.y + FlatLabels.ROW_GAP <= 28.0, "a two-line row's pitch stays small (%s)" % two.y)
+	check(two.x <= 80.0, "a two-line label stays narrow (%s)" % two.x)
+	check(three.y <= 38.0, "a three-line label stays low (%s)" % three.y)
+	equal(FlatLabels.emptier_side({"left": 0.0, "right": 0.0}), "right", "the right side first")
+	equal(FlatLabels.emptier_side({"left": 120.0, "right": 90.0}), "right")
+	equal(FlatLabels.emptier_side({"left": 20.0, "right": 90.0}), "left")
+	var right_first := FlatLabels.column_candidates(Rect2(600, 380, 80, 40), Vector2(60, 100), VIEWPORT, "right")
+	var left_first := FlatLabels.column_candidates(Rect2(600, 380, 80, 40), Vector2(60, 100), VIEWPORT, "left")
+	check(right_first[0].x > 680.0 and left_first[0].x < 600.0, "the side asked for comes first")
+	equal(right_first.size(), left_first.size(), "both sides are always on offer")
+	var placed := FlatLabels.place(live_fleet(), VIEWPORT)
+	var sides := {"left": 0, "right": 0}
+	var columns := {}
+	for row in placed:
+		columns["%s@%s" % [row["family"], row["rect"].position.x]] = row["rect"]
+	for key in columns:
+		sides[FlatLabels.side_of(columns[key], VIEWPORT)] += 1
+	print("flat labels: columns per side %s" % sides)
+	check(sides["left"] >= 2 and sides["right"] >= 2, "columns on both sides of the window (%s)" % sides)
+
+
+func test_leaders_bend_on_the_columns_rail_at_45_degrees_and_line_up() -> void:
+	var rect := Rect2(400, 100, 80, 20)
+	var far := FlatOverlay.leader_points(rect, Vector2(300, 150), 5.0)
+	equal(Array(far), [Vector2(400, 110), Vector2(394, 110), Vector2(354, 150), Vector2(305, 150)], "level to the rail, 45° to the body's height, level into its edge")
+	var near := FlatOverlay.leader_points(rect, Vector2(380, 150), 5.0)
+	equal(Array(near), [Vector2(400, 110), Vector2(394, 110), Vector2(394, 150), Vector2(385, 150)], "too near for the diagonal: a right angle along the rail")
+	var right := FlatOverlay.leader_points(rect, Vector2(600, 90), 5.0)
+	equal(Array(right), [Vector2(480, 110), Vector2(486, 110), Vector2(506, 90), Vector2(595, 90)], "mirrored for a body right of the column")
+	var other := FlatOverlay.leader_points(Rect2(400, 130, 80, 20), Vector2(200, 300), 5.0)
+	equal(other[1].x, far[1].x, "every row of the column bends on the same rail")
+	equal(other[2] - other[1], Vector2(-160, 160), "the diagonal runs at 45°")
+	var under := FlatOverlay.leader_points(rect, Vector2(440, 200), 5.0)
+	equal(Array(under), [Vector2(440, 120), Vector2(440, 195)], "a body under the column gets a straight drop")
+	var level := FlatOverlay.leader_points(rect, Vector2(300, 110), 5.0)
+	equal(Array(level), [Vector2(400, 110), Vector2(394, 110), Vector2(305, 110)], "a body at the row's height: one level line, no doubled point")
+	var in_gap := FlatOverlay.leader_points(rect, Vector2(397, 140), 1.0)
+	equal(in_gap.size(), 3, "a body in the gap gets a straight line from the rail")
