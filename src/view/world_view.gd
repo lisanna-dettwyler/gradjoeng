@@ -79,6 +79,16 @@ var lens := ColorRect.new()
 var satellites := {}
 var stacks := {}
 var eye := Vector3.ZERO
+## The flat view: the same layout and bodies without the flash (no glow, comets, trails, sparks,
+## prominences, sky or lens), two-tone discs in muted colours, no labels of its own (the
+## FlatOverlay carries them).
+var flat := false
+var _built := false
+var _environment_node: WorldEnvironment
+var _show_environment: Environment
+var _flat_environment: Environment
+var _sun_material: ShaderMaterial
+var _flat_sun_material: StandardMaterial3D
 
 
 func _ready() -> void:
@@ -86,6 +96,31 @@ func _ready() -> void:
 	links.material_override.set_shader_parameter("spacing", LINK_DOT_SPACING)
 	for child in [_environment(), _lens(), _sun(), _sunlight(), _chromosphere(), prominences, orbits, links, ribbons, comets, comet_heads, glows, bodies, planets, fleet_moons, labels]:
 		add_child(child)
+	_built = true
+	_apply_flat()
+
+
+## Turns the flat view on or off; nothing else (the camera, the selection) changes.
+func set_flat(on: bool) -> void:
+	flat = on
+	_apply_flat()
+
+
+func _apply_flat() -> void:
+	if not _built:
+		return
+	_environment_node.environment = _flat_environment if flat else _show_environment
+	sun.material_override = _flat_sun_material if flat else _sun_material
+	chromosphere.visible = not flat
+	lens.visible = not flat
+	for batch in [glows, planets, fleet_moons, ribbons, comets, comet_heads, prominences, labels]:
+		batch.visible = not flat
+	bodies.material_override.set_shader_parameter("flatness", 1.0 if flat else 0.0)
+
+
+## A body's colour as the view shows it: muted in the flat view.
+func tint(color: Color) -> Color:
+	return Palette.muted(color) if flat else color
 
 
 func transmit(transmission: Transmission) -> void:
@@ -108,7 +143,8 @@ func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	_links(world)
 	_orbits(world)
 	_ripples(world)
-	_shockwaves(world)
+	if not flat:
+		_shockwaves(world)
 	_comets(world)
 	_echoes(world)
 	_server(world)
@@ -158,9 +194,24 @@ func _environment() -> WorldEnvironment:
 	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	for level in GLOW_LEVELS.size():
 		environment.set_glow_level(level, GLOW_LEVELS[level])
-	var node := WorldEnvironment.new()
-	node.environment = environment
-	return node
+	_show_environment = environment
+	_flat_environment = _flat_sky()
+	_environment_node = WorldEnvironment.new()
+	_environment_node.environment = environment
+	return _environment_node
+
+
+## The flat view's surroundings: a plain dark background, even light, no glow, no grading.
+func _flat_sky() -> Environment:
+	var environment := Environment.new()
+	environment.background_mode = Environment.BG_COLOR
+	environment.background_color = Palette.FLAT_BACKGROUND
+	environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Palette.FLAT_AMBIENT
+	environment.ambient_light_energy = 1.0
+	environment.glow_enabled = false
+	return environment
 
 
 func _lens() -> CanvasLayer:
@@ -180,7 +231,11 @@ func _sun() -> MeshInstance3D:
 	sphere.radial_segments = 96
 	sphere.rings = 48
 	sun.mesh = sphere
-	sun.material_override = _material(SUN_SHADER)
+	_sun_material = _material(SUN_SHADER)
+	sun.material_override = _sun_material
+	_flat_sun_material = StandardMaterial3D.new()
+	_flat_sun_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_flat_sun_material.albedo_color = Palette.muted(Palette.KINDS["sun"])
 	return sun
 
 
@@ -332,7 +387,7 @@ func _caches(world: World) -> void:
 	for cache in world.caches.values():
 		var link := Palette.shade(Palette.CACHE, 0.25 + cache.flash * 0.5)
 		ribbons.dashed(World.server_position(), cache.position, link, 0.025, CACHE_DASH, CACHE_GAP)
-		_satellite(cache.id).place(cache.position, world.time, cache.flash)
+		_satellite(cache.id).place(cache.position, world.time, 0.0 if flat else cache.flash)
 		var age: float = world.time - cache.born
 		labels.show_text(Detection.decoded(world.cache_label(cache), age, hash(cache.id)), cache.position + Vector3.DOWN * 2.0, Palette.CACHE.lightened(0.3), CACHE_TEXT)
 
@@ -350,18 +405,22 @@ func _workers(world: World) -> void:
 		var at: Vector3 = worker.position
 		var heat: float = worker.heat
 		var offline: float = 1.0 - worker.link
-		if worker.unstable:
+		if worker.unstable and not flat:
 			at += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 0.07
 			heat = maxf(heat, randf())
 		if offline > 0.0:
 			var luma := color.get_luminance()
 			color = color.lerp(Color(luma, luma, luma), offline)
-			at += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * OFFLINE_JITTER * offline
+			if not flat:
+				at += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * OFFLINE_JITTER * offline
 			heat *= worker.link
 		var pulse := 0.5 + 0.5 * sin(world.time * 3.0 + at.x)
 		var behind := at + (at - eye).normalized() * WORKER_RADIUS
 		glows.add(behind, 1.9 + heat * 0.85 + pulse * 0.14, Palette.shade(color.lerp(Palette.ATMOSPHERE, 0.5), (0.7 + heat * 0.6) * 0.3))
-		planets.add(at, WORKER_RADIUS, color, Color(planet_seed(worker.id), heat, offline, -1.0 if worker.cpu == null else worker.smoothed_cpu))
+		if flat:
+			bodies.add(at, WORKER_RADIUS, tint(color), Color(0.3, 0, 0, 0))
+		else:
+			planets.add(at, WORKER_RADIUS, color, Color(planet_seed(worker.id), heat, offline, -1.0 if worker.cpu == null else worker.smoothed_cpu))
 		var label := world.worker_label(worker)
 		if worker.cpu != null and worker.connected:
 			label += "  %d%%" % roundi(worker.cpu)
@@ -385,7 +444,7 @@ func _evaluations(world: World) -> void:
 		var at: Vector3 = evaluation.position
 		ribbons.trail(evaluation.electron.trail, Color(color, alpha), 0.15)
 		glows.add(at, 0.48 + evaluation.flash * 0.68, Palette.shade(color, alpha * (0.6 + evaluation.flash * 0.8)))
-		bodies.add(at, EVALUATION_RADIUS, Color(color, alpha), Color(0.28, 0, 0, 0))
+		bodies.add(at, EVALUATION_RADIUS, Color(tint(color), alpha), Color(0.28, 0, 0, 0))
 		var age: float = world.time - evaluation.born
 		_evaluation_text(evaluation, at, color, alpha, age, world.time)
 		for build in evaluation.visible_builds():
@@ -395,7 +454,7 @@ func _evaluations(world: World) -> void:
 		for shard in evaluation.shards.values():
 			ribbons.trail(shard.electron.trail, Color(color, alpha * 0.8), 0.1)
 			glows.add(shard.electron.position, 0.4 + evaluation.flash * 0.5, Palette.shade(color, alpha * 0.6))
-			bodies.add(shard.electron.position, SHARD_RADIUS, Color(color, alpha), Color(0.28, 0, 0, 0))
+			bodies.add(shard.electron.position, SHARD_RADIUS, Color(tint(color), alpha), Color(0.28, 0, 0, 0))
 			if not shard.merging:
 				_evaluation_text(evaluation, shard.electron.position, color, alpha, age, world.time)
 
@@ -436,7 +495,7 @@ func _substituters(world: World) -> void:
 		var flash: float = entry.flash
 		var color: Color = entry.color
 		glows.add(at, 1.2 + flash * 1.8, Palette.shade(color, 0.25 + flash * 0.7))
-		_stack(entry.id).place(at, world.time, flash, color)
+		_stack(entry.id).place(at, world.time, 0.0 if flat else flash, tint(color))
 		labels.show_text(entry.glyph, at + Vector3.UP * 1.7, Color(color, 0.6 + flash * 0.4), SUBSTITUTER_TEXT * 0.9)
 		labels.show_text(entry.display, at + Vector3.DOWN * 1.7, Color(color, 0.45 + flash * 0.55), SUBSTITUTER_TEXT)
 
@@ -457,7 +516,7 @@ func _vms(world: World) -> void:
 		var color := _moon_color(moon)
 		if moon.lit:
 			glows.add(moon.position, 0.45 + moon.flash * 0.6, Palette.shade(color, moon.alpha * (0.6 + moon.flash * 0.8)))
-		bodies.add(moon.position, MOON_RADIUS, Color(color, moon.alpha), Color(0.3, 0, 0, 0))
+		bodies.add(moon.position, MOON_RADIUS, Color(tint(color), moon.alpha), Color(0.3, 0, 0, 0))
 		if moon.lit and world.names.has(moon.job_id):
 			labels.show_text(world.names[moon.job_id], moon.position + Vector3.UP * 0.8, Color(LABEL, moon.alpha), EVALUATION_TEXT * 0.8)
 
@@ -479,8 +538,11 @@ func _fleet_moons(moons: FleetMoons) -> void:
 		glows.add(moon.position, moon.size * (1.6 + 0.8 * moon.flash), glow)
 		if moon.name == moons.selected:
 			glows.add(moon.position, moon.size * (2.3 + 0.15 * sin(moons.time * 4.0)), Color(Color.WHITE, 0.8 * moon.alpha), Color(RING, 0.18, 0, 0))
-		var tint := Palette.shade(color, 0.35 + 0.65 * moon.lit)
-		fleet_moons.add(moon.position, moon.size, Color(tint, moon.alpha), Color(moon.phase, 1.0 if moon.cracked else 0.0, 1.0 if moon.dark else 0.0, planet_seed(moon.name)))
+		var shade := Palette.shade(color, 0.35 + 0.65 * moon.lit)
+		if flat:
+			bodies.add(moon.position, moon.size, Color(tint(color), moon.alpha), Color(0.3, 0, 0, 0))
+		else:
+			fleet_moons.add(moon.position, moon.size, Color(shade, moon.alpha), Color(moon.phase, 1.0 if moon.cracked else 0.0, 1.0 if moon.dark else 0.0, planet_seed(moon.name)))
 		for mote in FleetMoons.motes(moon, moons.time):
 			glows.add(mote, MOTE_RADIUS * 3.0, Palette.shade(Palette.PROGRESS, moon.alpha * 0.9))
 			glows.add(mote, MOTE_RADIUS, Palette.shade(Color.WHITE, moon.alpha))
@@ -492,7 +554,7 @@ func _build(build: Bodies.Build, alpha: float) -> void:
 	var color := Palette.state(build.state)
 	ribbons.trail(build.electron.trail, Color(color, alpha * 0.8), 0.06, maxi(build.electron.trail.size() - 10, 0))
 	glows.add(build.position, 0.34 + build.flash * 0.42, Palette.shade(color, alpha * (1.1 + build.flash) * 0.5))
-	bodies.add(build.position, BUILD_RADIUS, Color(color, alpha), Color(0.35, 0, 0, 0))
+	bodies.add(build.position, BUILD_RADIUS, Color(tint(color), alpha), Color(0.35, 0, 0, 0))
 
 
 func _sparks(world: World) -> void:

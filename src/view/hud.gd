@@ -57,6 +57,8 @@ var _flash_until := 0.0
 var _inset := 0.0
 var _right_inset := 0.0
 var _left_inset := 0.0
+## Whether the flat view is on (the legend says so).
+var flat := false
 ## Share of the window the headline feed may use before its lines wrap.
 const FEED_SHARE := 0.55
 
@@ -143,6 +145,19 @@ func _ready() -> void:
 
 	if _banner:
 		_build_banner()
+
+
+## The screen rectangles the HUD's boxes cover (the header, the feeds, the fleet band, the
+## controls panel and its tab, the list, a flashed hint): the flat view's labels keep clear of them.
+func occupied() -> Array[Rect2]:
+	var rects: Array[Rect2] = []
+	var boxes: Array = [_header, _feed, _traffic, _fleet, _controls, _list, _flash]
+	if _controls:
+		boxes.append(_controls.tab)
+	for box in boxes:
+		if box and box.visible and box.is_inside_tree():
+			rects.append(box.get_global_rect())
+	return rects
 
 
 ## Puts a screen-space overlay (the moons' hover and click) under the feeds.
@@ -241,7 +256,7 @@ func _build_banner() -> void:
 func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fleet = null, control: Dictionary = {}) -> void:
 	_detections.track(world, camera)
 	_fill_rows(Header.rows(Time.get_time_string_from_system(), fleet, world, transmission, control))
-	var legend := Header.legend(world)
+	var legend := Header.legend(world, flat)
 	if _legend.text != legend:
 		_legend.text = legend
 	var bottom := _fleet.height() if _fleet and _fleet.visible else 0.0

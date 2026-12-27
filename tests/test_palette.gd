@@ -26,3 +26,13 @@ func test_fleet_states_have_distinct_colors() -> void:
 		for j in colors.size():
 			check(i == j or colors[i] != colors[j], "%s and %s share a color" % [Fleet.STATES[i], Fleet.STATES[j]])
 	equal(Palette.fleet("bogus"), Palette.FLEET["other"])
+
+
+func test_a_muted_color_keeps_its_hue_and_loses_saturation() -> void:
+	for name in Palette.KINDS:
+		var color: Color = Palette.KINDS[name]
+		var muted := Palette.muted(color)
+		near(muted.h, color.h, 0.02, "%s keeps its hue" % name)
+		check(muted.s < color.s, "%s is less saturated" % name)
+		check(muted.v <= color.v, "%s is no brighter" % name)
+	equal(Palette.muted(Color(1, 0, 0, 0.5)).a, 0.5, "the alpha is kept")

@@ -139,3 +139,9 @@ func test_dot_ratio_defaults_to_auto_and_takes_whole_numbers() -> void:
 	equal(Cli.parse(["--file", "x", "--dot-ratio", "auto"]).dot_ratio, DotSampler.AUTO)
 	check(Cli.parse(["--file", "x", "--dot-ratio", "0"]).error != "", "zero")
 	check(Cli.parse(["--file", "x", "--dot-ratio", "many"]).error != "", "word")
+
+
+func test_flat_is_a_switch() -> void:
+	equal(Cli.parse(["--file", "x"]).flat, false)
+	var options := Cli.parse(["--file", "x", "--flat", "--speed", "2"])
+	equal([options.flat, options.speed, options.error], [true, 2.0, ""])

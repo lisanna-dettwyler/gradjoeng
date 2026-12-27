@@ -133,12 +133,17 @@ static func rows(clock: String, fleet: Fleet, world: World, transmission: Transm
 
 
 ## The keys the legend names.
-const KEYS_HINT := "keys: c controls · l list · f fleet · m moons · space pause · esc closes · q quit"
+const KEYS_HINT := "keys: c controls · l list · f flat · b fleet · m moons · space pause · esc closes · q quit"
+## What the legend says first while the flat view is on.
+const FLAT_LEGEND := "flat view: every body labelled, f returns"
 
 
-## The legend behind the box: what a dot and a moon mean, the substituters seen so far, the keys.
-static func legend(world: World) -> String:
+## The legend behind the box: what a dot and a moon mean, the substituters seen so far, the keys;
+## in the flat view it says so first.
+static func legend(world: World, flat: bool = false) -> String:
 	var text := "%s · moon = fleet host (size cpus, lit building, phase allocated share, dark drained, cracked down, mote = running job)" % world.dot_label()
+	if flat:
+		text = FLAT_LEGEND + " · " + text
 	var sources := world.substituters.legend_text()
 	return (text + " · " + sources if sources else text) + " · " + KEYS_HINT
 

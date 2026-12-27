@@ -51,6 +51,7 @@ nix run .#gradjoeng -- --file events/1.log
 | `--control-poll SECONDS` | `5` | Interval for the control server's state |
 | `--dot-ratio N\|auto` | `auto` | Builds per dot in an evaluation, so huge evaluations don't flood the screen; `auto` shows every build up to 1,000 builds, 1 dot per 100 up to 50,000 and 1 per 1,000 beyond; see [Dots per build](#dots-per-build) |
 | `--dot-fade SECONDS` | `3600` | How long a build's dot takes to fade out once the build settled; see [Dots per build](#dots-per-build) |
+| `--flat` | remembered | Start in the flat view; see [Flat view](#flat-view) |
 
 ## Live Data
 
@@ -156,7 +157,8 @@ With `--events-url` (or `--url` through a bridge that serves it), Gradjöng foll
 |---|---|
 | `space` | Pause; afterwards a live view skips to the current state |
 | `+` / `-` | Replay speed |
-| `f` | Show or hide the Slurm fleet band (with `--fleet-url`) |
+| `f` | The flat view on or off; see [Flat view](#flat-view) |
+| `b` | Show or hide the Slurm fleet band (with `--fleet-url`) |
 | `m` | Show or hide the fleet moons (with `--fleet-url`) |
 | `c` | Show or hide the controls panel (with `--control-url`) |
 | `l` | Show or hide the list: every selectable body with a filter box; `↑`/`↓` (`j`/`k` outside the box) move, `Enter` locks the camera on the row, `Tab` leaves the box, `Esc` closes |
@@ -167,6 +169,10 @@ With `--events-url` (or `--url` through a bridge that serves it), Gradjöng foll
 | Drag / wheel | Orbit the camera around the body it is locked on / zoom toward it; the camera is always centred on a body (the server when none is followed) and never pans into empty space |
 | Click | Follow the body under the pointer (the server, a worker, a cache, an evaluation, a build, a fleet moon); the same body again returns to the server. A followed body that leaves hands the camera to its parent (a build's evaluation) or the server, with a short glide |
 | `q` | Quit |
+
+## Flat view
+
+`f` (or `--flat`) turns the flash off for technical use: the solar system keeps its layout and bodies, but there is no glow, no comets, no trails, no sparks, no fades, no stars and no lens; the bodies are plain two-tone discs in muted colours (each kind keeps its hue), the server a plain disc. Every body carries a label in the monospace face, left-aligned, one consistent size, its first line the body's kind and name in the body's colour and the lines under it the numbers that matter: a worker its role (`dispatches to <partition>` or `exec host`), its state, jobs and cpu; a fleet node its state and jobs; a build its id and state; a binary cache its name and role; an exec host its state and guests; an evaluation its phase, build count and the counts per state. The labels never overlap and never cover a body: each body keeps a slot around itself (right, left, below, above, then rings further out in more directions) while that slot stays free, a slot away from the body gets a leader line, and when a body has no free slot for its whole label it takes one for its first line alone, and goes without when even that finds no room (the server, workers, caches, substituters and evaluations are placed first; the builds' dots get labels only while at most 150 builds are on screen). The labels keep clear of the header, the feeds and the panels. The followed body's label wears a frame. The camera and the selection are untouched by the toggle; the state is remembered in `user://gradjoeng.cfg` across runs, and `--flat` starts flat regardless.
 
 ## Typeface
 

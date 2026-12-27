@@ -5,7 +5,7 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL) [--token-file FILE | --token TOKEN] [--hide-private-names] [--poll SECONDS] [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--dot-ratio N|auto] [--dot-fade SECONDS]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL) [--token-file FILE | --token TOKEN] [--hide-private-names] [--poll SECONDS] [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--dot-ratio N|auto] [--dot-fade SECONDS] [--flat]"
 ## The feeds a bridge serves beside the Gradient API, under the one `--url`, unless given on their own.
 const FLEET_PATH := "/fleet"
 const CONTROL_PATH := "/control"
@@ -30,6 +30,7 @@ var control_poll := 5.0
 var events_url := ""
 var dot_ratio := DotSampler.AUTO
 var dot_fade := World.DOT_FADE_DEFAULT
+var flat := false
 var error := ""
 
 
@@ -41,6 +42,8 @@ static func parse(arguments: PackedStringArray) -> Cli:
 		index += 1
 		if flag == "--fullscreen":
 			options.fullscreen = true
+		elif flag == "--flat":
+			options.flat = true
 		elif flag == "--hide-private-names":
 			options.hide_private_names = true
 		elif index >= arguments.size() or arguments[index].begins_with("--"):

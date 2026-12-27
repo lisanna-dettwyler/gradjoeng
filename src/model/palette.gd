@@ -56,6 +56,12 @@ const VM_DARK := Color("2a2f45")
 const LINK := Color("161e37")
 const ATMOSPHERE := Color("4d8cff")
 const LINK_PACKET := Color("78c8ff")
+## The flat view's background and ambient light, and how much saturation and brightness its
+## colours keep.
+const FLAT_BACKGROUND := Color("14161c")
+const FLAT_AMBIENT := Color("c8ccd8")
+const FLAT_SATURATION := 0.45
+const FLAT_VALUE := 0.8
 
 
 static func state(name: String) -> Color:
@@ -64,6 +70,12 @@ static func state(name: String) -> Color:
 
 static func kind(name: String) -> Color:
 	return KINDS.get(name, Color("c8c8d2"))
+
+
+## The flat view's version of a colour: the hue kept for identity, the saturation and the
+## brightness cut, the alpha kept.
+static func muted(color: Color) -> Color:
+	return Color.from_hsv(color.h, color.s * FLAT_SATURATION, clampf(color.v * FLAT_VALUE, 0.0, 1.0), color.a)
 
 
 static func message(kind: String) -> Color:

@@ -36,6 +36,18 @@ var events_poll: EventsPoll
 var pebble_events := PebbleEvents.new()
 var effects := BodyEffects.new()
 var effects_overlay: EffectsOverlay
+## The flat view: on by `--flat` or as remembered in the settings, toggled with `f`; its labels
+## are laid out every FLAT_EVERY frames (the first pass after the toggle and every FLAT_FULL-th
+## one search every slot), the builds among them only while few enough to read.
+var flat := false
+var flat_overlay := FlatOverlay.new()
+var flat_slots := {}
+var settings_path := Settings.PATH
+var _flat_tick := 0
+var _flat_pass := 0
+const FLAT_EVERY := 2
+const FLAT_FULL := 20
+const FLAT_BUILD_LIMIT := 150
 ## The first answer of the event stream (the backlog) only seeds the headlines with its newest
 ## PRIME_LINES; the lines after it play their effects.
 var _events_primed := false
@@ -96,6 +108,9 @@ func _ready() -> void:
 	moon_overlay.shields.append(celestial_list)
 	effects_overlay = EffectsOverlay.new()
 	hud.attach_overlay(effects_overlay)
+	flat_overlay.visible = false
+	hud.attach_overlay(flat_overlay)
+	_set_flat(options.flat or Settings.load_flat(false, settings_path), false)
 	if options.events_url:
 		_open_events(options)
 	if options.fleet_url:
@@ -121,6 +136,11 @@ func _process(delta: float) -> void:
 			fleet_moons.set_parents(fleet.topology.parents(world))
 		fleet_moons.update(minf(delta, MAX_STEP), _worker_anchors())
 	view.draw(world, rig.global_position, fleet_moons if moon_overlay.visible else null)
+	if flat:
+		_flat_tick += 1
+		if _flat_tick % FLAT_EVERY == 0:
+			flat_overlay.show_labels(FlatLabels.place(_flat_items(), get_viewport().get_visible_rect(), flat_slots, _flat_pass % FLAT_FULL == 0, hud.occupied()), "%s:%s" % [focus.kind, focus.id])
+			_flat_pass += 1
 	moon_overlay.track(fleet_moons, fleet, rig, world.substituters)
 	view.transmit(transmission)
 	_watch_link()
@@ -162,6 +182,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			if file_source:
 				file_source.clock.shift_speed(-1)
 		KEY_F:
+			_set_flat(not flat)
+		KEY_B:
 			if fleet_panel:
 				_show_fleet_panel(not fleet_panel.visible)
 		KEY_M:
@@ -251,6 +273,79 @@ func _locate(kind: String, id: String) -> Dictionary:
 	var center := rig.unproject_position(at)
 	var edge := rig.unproject_position(at + rig.global_basis.x * radius)
 	return {"center": center, "radius": center.distance_to(edge)}
+
+
+## The flat view on or off: the view drops its flash and the overlay carries the labels; the
+## camera and the selection stay as they are. The state is remembered unless told not to (the
+## start-up call).
+func _set_flat(on: bool, remember: bool = true) -> void:
+	flat = on
+	if view:
+		view.set_flat(on)
+	flat_overlay.visible = on
+	_flat_pass = 0
+	if not on:
+		flat_slots.clear()
+		var none: Array[Dictionary] = []
+		flat_overlay.show_labels(none, "")
+	if hud:
+		hud.flat = on
+		hud.flash("f: flat view %s" % ("on" if on else "off"))
+	if remember:
+		Settings.save_flat(on, settings_path)
+
+
+## Every body on screen with its technical label, for the flat view's overlay.
+func _flat_items() -> Array:
+	var items := []
+	_flat_item(items, "sun", "", World.server_position(), World.SUN_RADIUS, FlatLabels.text("sun", {"evaluations": world.evaluations.size(), "workers": world.workers.size()}), Palette.KINDS["sun"])
+	var jobs := {}
+	for evaluation in world.evaluations.values():
+		jobs[evaluation.electron.host] = jobs.get(evaluation.electron.host, 0) + 1
+		for build in evaluation.builds.values():
+			jobs[build.electron.host] = jobs.get(build.electron.host, 0) + 1
+	var guests := {}
+	for vm in world.vms.values():
+		if vm.lit:
+			guests[vm.worker_id] = guests.get(vm.worker_id, 0) + 1
+	for worker in world.workers.values():
+		var role := fleet.topology.role_of(worker.id, world)
+		var state := "offline" if not worker.connected else ("unstable" if worker.unstable else "connected")
+		var fields := {"name": world.worker_label(worker), "role": role["role"], "which": role["which"], "state": state, "jobs": jobs.get(World.worker_host(worker.id), 0), "cpu": worker.cpu, "guests": guests.get(worker.id, 0)}
+		_flat_item(items, "worker", worker.id, worker.position, WorldView.WORKER_RADIUS, FlatLabels.text("worker", fields), Palette.kind("worker") if worker.connected else Palette.TONES["bad"])
+	for cache in world.caches.values():
+		_flat_item(items, "cache", cache.id, cache.position, WorldView.CACHE_RADIUS, FlatLabels.text("cache", {"name": world.cache_label(cache)}), Palette.CACHE)
+	for beacon in world.substituters.ordered():
+		_flat_item(items, "beacon", beacon.id, beacon.position, WorldView.SUBSTITUTER_RADIUS, FlatLabels.text("beacon", {"host": beacon.display, "fetched": beacon.count}), beacon.color)
+	var with_builds := world.build_count() <= FLAT_BUILD_LIMIT
+	for evaluation in world.evaluations.values():
+		var fields := {"label": Celestials.evaluation_name(world, evaluation), "phase": evaluation.phase, "builds": evaluation.build_states.size(), "counts": evaluation.state_counts}
+		_flat_item(items, "evaluation", evaluation.id, evaluation.position, WorldView.EVALUATION_RADIUS, FlatLabels.text("evaluation", fields), Palette.state(evaluation.phase))
+		if not with_builds:
+			continue
+		for build in evaluation.visible_builds():
+			_flat_item(items, "build", "%s/%s" % [evaluation.id, build.id], build.position, WorldView.BUILD_RADIUS, FlatLabels.text("build", {"id": build.id, "state": build.state}), Palette.state(build.state))
+	if fleet_moons and moon_overlay.visible:
+		for moon in fleet_moons.moons.values():
+			if moon.gone or moon.alpha <= 0.0:
+				continue
+			var partition: String = moon.host.partition if moon.host and moon.host.partition else moon.pool
+			_flat_item(items, "moon", moon.name, moon.position, moon.size, FlatLabels.text("moon", {"name": moon.name, "state": moon.state, "jobs": moon.jobs, "partition": partition}), fleet_moons.color_of(moon))
+	for vm in world.vms.values():
+		if not vm.lit:
+			continue
+		var host: String = world.worker_label(world.workers[vm.worker_id]) if world.workers.has(vm.worker_id) else ""
+		_flat_item(items, "vm", vm.id, vm.position, WorldView.MOON_RADIUS, FlatLabels.text("vm", {"name": world.names.get(vm.job_id, vm.id.left(8)), "host": host}), vm.color)
+	return items
+
+
+func _flat_item(items: Array, kind: String, id: String, at: Vector3, radius: float, text: String, color: Color) -> void:
+	if rig.is_position_behind(at):
+		return
+	var center := rig.unproject_position(at)
+	var edge := rig.unproject_position(at + rig.global_basis.x * radius)
+	var short := text.get_slice("\n", 0)
+	items.append({"kind": kind, "id": id, "anchor": center, "radius": maxf(center.distance_to(edge), 2.0), "size": flat_overlay.measure(text), "text": text, "short": short, "short_size": flat_overlay.measure(short), "color": Palette.muted(color).lightened(0.25)})
 
 
 func _show_fleet_panel(on: bool) -> void:
