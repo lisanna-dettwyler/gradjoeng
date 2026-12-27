@@ -1,0 +1,153 @@
+# SPDX-FileCopyrightText: 2026 Wavelens GmbH <info@wavelens.io>
+#
+# SPDX-License-Identifier: MIT
+
+extends Suite
+
+
+func fleet(nodes: Array, jobs: Array = []) -> Fleet:
+	return Fleet.parse({"nodes": nodes, "jobs": jobs})
+
+
+func node(name: String, arch: String, state: String = "idle", cpus_alloc: int = 0, cpus_total: int = 16) -> Dictionary:
+	return {"name": name, "arch": arch, "state": state, "cpus_alloc": cpus_alloc, "cpus_total": cpus_total}
+
+
+func step(moons: FleetMoons, seconds: float, dt: float = 0.05) -> void:
+	for i in ceili(seconds / dt):
+		moons.update(dt)
+
+
+func test_one_moon_per_host_on_its_pool_ring() -> void:
+	var moons := FleetMoons.new()
+	moons.observe(fleet([node("x86-0", "x86_64"), node("arm-1", "aarch64"), node("arm-0", "aarch64")]), 0.0)
+	equal(moons.moons.keys().size(), 3)
+	equal(moons.pools, ["arm", "x86"], "named pools in alphabetical order")
+	equal([moons.moons["arm-0"].ring, moons.moons["arm-1"].ring, moons.moons["x86-0"].ring], [0, 0, 1])
+	near(absf(moons.moons["arm-1"].target - moons.moons["arm-0"].target), PI, 1e-4, "two moons share a ring half a turn apart")
+	equal(moons.ordered().map(func(moon: FleetMoons.Moon) -> String: return moon.name), ["arm-0", "arm-1", "x86-0"])
+
+
+func test_pool_rings_keep_their_order_once_seen() -> void:
+	var moons := FleetMoons.new()
+	moons.observe(fleet([node("x86-0", "x86_64")]), 0.0)
+	moons.observe(fleet([node("x86-0", "x86_64"), node("arm-0", "aarch64"), node("n1", "")]), 1.0)
+	equal(moons.pools, ["x86", "arm", ""], "the first pool keeps the inner ring; the unknown pool goes last")
+	equal(FleetMoons.pool_label("aarch64"), "arm")
+	equal(FleetMoons.pool_label("x86_64"), "x86")
+	equal(FleetMoons.pool_label("riscv"), "riscv")
+
+
+func test_moons_glow_while_building_and_dim_when_idle() -> void:
+	var moons := FleetMoons.new()
+	var snapshot := fleet([node("arm-0", "aarch64", "allocated", 4), node("arm-1", "aarch64")], [{"id": "1", "state": "running", "node": "arm-0"}])
+	moons.observe(snapshot, 0.0)
+	equal(moons.moons["arm-0"].target_lit, 1.0, "a running job lights the moon")
+	equal(moons.moons["arm-0"].jobs, 1)
+	equal(moons.moons["arm-1"].target_lit, FleetMoons.IDLE_LIT, "an idle host is dim")
+	equal(moons.lit_count(), 1)
+	step(moons, 20.0)
+	near(moons.moons["arm-0"].lit, 1.0, 1e-3)
+	near(moons.moons["arm-1"].lit, FleetMoons.IDLE_LIT, 1e-3)
+	var building := fleet([{"name": "arm-1", "arch": "aarch64", "state": "allocated", "building": ["zlib-1.3"], "building_kind": "live"}])
+	moons.observe(building, 1.0)
+	equal(moons.moons["arm-1"].target_lit, 1.0, "a live build lights the moon without a job in the feed")
+
+
+func test_drained_moons_go_dark_and_down_moons_crack() -> void:
+	var moons := FleetMoons.new()
+	moons.observe(fleet([node("x86-0", "x86_64", "draining"), node("x86-1", "x86_64", "down*"), node("x86-2", "x86_64", "idle")]), 0.0)
+	equal([moons.moons["x86-0"].dark, moons.moons["x86-0"].cracked], [true, false])
+	equal([moons.moons["x86-1"].dark, moons.moons["x86-1"].cracked], [false, true])
+	equal([moons.moons["x86-2"].dark, moons.moons["x86-2"].cracked], [false, false])
+
+
+func test_phase_is_the_allocated_share_unless_the_feed_reports_disk() -> void:
+	var host := Fleet.Host.new()
+	host.cpus_alloc = 4
+	host.cpus_total = 16
+	near(FleetMoons.phase_of(host), 0.25)
+	host.disk_pct = 71
+	near(FleetMoons.phase_of(host), 0.71, 1e-4, "the disk wins")
+	host.cpus_total = 0
+	host.disk_pct = -1
+	near(FleetMoons.phase_of(host), 0.0)
+	var parsed := Fleet.parse({"nodes": [{"name": "a", "disk_pct": 55}, {"name": "b"}, {"name": "c", "disk_pct": 140}]})
+	equal([parsed.hosts[0].disk_pct, parsed.hosts[1].disk_pct, parsed.hosts[2].disk_pct], [55, -1, 100])
+
+
+func test_moon_size_grows_with_cpus_within_bounds() -> void:
+	near(FleetMoons.size_for(0), FleetMoons.SIZE_MIN)
+	check(FleetMoons.size_for(16) > FleetMoons.size_for(4), "more cpus, bigger moon")
+	near(FleetMoons.size_for(100000), FleetMoons.SIZE_MAX)
+
+
+func test_a_host_gone_from_the_feed_fades_out() -> void:
+	var moons := FleetMoons.new()
+	moons.observe(fleet([node("x86-0", "x86_64"), node("x86-1", "x86_64")]), 0.0)
+	step(moons, FleetMoons.FADE + 0.5)
+	near(moons.moons["x86-0"].alpha, 1.0)
+	moons.select("x86-1")
+	moons.observe(fleet([node("x86-0", "x86_64")]), 1.0)
+	check(moons.moons["x86-1"].gone, "marked gone")
+	equal(moons.selected, "x86-1", "the selection holds while the moon fades")
+	step(moons, FleetMoons.FADE + 0.5)
+	check(not moons.moons.has("x86-1"), "faded moon removed")
+	equal(moons.selected, "", "the selection clears with the moon")
+	moons.observe(fleet([node("x86-0", "x86_64"), node("x86-1", "x86_64")]), 2.0)
+	check(moons.moons.has("x86-1") and not moons.moons["x86-1"].gone, "a returning host gets its moon back")
+
+
+func test_moons_settle_onto_their_rings() -> void:
+	var moons := FleetMoons.new()
+	moons.observe(fleet([node("arm-0", "aarch64"), node("x86-0", "x86_64")]), 0.0)
+	step(moons, 10.0)
+	var inner: FleetMoons.Moon = moons.moons["arm-0"]
+	var outer: FleetMoons.Moon = moons.moons["x86-0"]
+	near(inner.position.length(), FleetMoons.ring_radius(0), 1e-3, "the inner ring")
+	near(outer.position.length(), FleetMoons.ring_radius(1), 1e-3, "the outer ring")
+	check(absf(outer.position.y) > absf(inner.position.y) or absf(outer.position.y) < 1e-6 and absf(inner.position.y) < 1e-6, "the outer ring tilts more")
+	check(FleetMoons.ring_radius(0) > World.SUN_RADIUS + 13.0 and FleetMoons.ring_radius(3) < World.WORKER_RING, "rings sit between the evaluation orbits and the worker ring")
+	near(FleetMoons.place(0, 0.0, 0.0).x, FleetMoons.ring_radius(0))
+
+
+func test_motes_circle_a_moon_per_running_job() -> void:
+	var moon := FleetMoons.Moon.new()
+	moon.size = 1.0
+	moon.position = Vector3(5, 0, 0)
+	equal(FleetMoons.motes(moon, 0.0).size(), 0)
+	moon.jobs = 3
+	var motes := FleetMoons.motes(moon, 0.0)
+	equal(motes.size(), 3)
+	for mote in motes:
+		near(Vector2(mote.x - 5.0, mote.z).length(), 1.7, 1e-3, "a mote rides at 1.7 radii")
+	moon.jobs = 50
+	equal(FleetMoons.motes(moon, 0.0).size(), FleetMoons.MAX_MOTES)
+
+
+func test_pool_colours_are_stable_and_distinct() -> void:
+	equal(FleetMoons.pool_color("arm", 0), FleetMoons.POOL_COLORS["arm"])
+	check(FleetMoons.pool_color("arm", 0) != FleetMoons.pool_color("x86", 1), "the two pools differ")
+	equal(FleetMoons.pool_color("", 2), FleetMoons.UNKNOWN_COLOR)
+	equal(FleetMoons.pool_color("riscv", 1), FleetMoons.SPARE_COLORS[1])
+	var moons := FleetMoons.new()
+	moons.observe(fleet([node("arm-0", "aarch64")]), 0.0)
+	equal(moons.color_of(moons.moons["arm-0"]), FleetMoons.POOL_COLORS["arm"])
+
+
+func test_select_by_name() -> void:
+	var moons := FleetMoons.new()
+	moons.observe(fleet([node("arm-0", "aarch64")]), 0.0)
+	equal(moons.select("arm-0"), "arm-0")
+	equal(moons.select("nope"), "", "an unknown name clears the selection")
+
+
+func test_the_nearest_mote_wins_over_its_moon() -> void:
+	var spots: Array[Dictionary] = [
+		{"center": Vector2(100, 100), "radius": 20.0, "moon": null, "job": null},
+		{"center": Vector2(108, 100), "radius": 7.0, "moon": null, "job": "j1"},
+		{"center": Vector2(300, 300), "radius": 7.0, "moon": null, "job": "j2"},
+	]
+	equal(MoonOverlay.nearest_spot(spots, Vector2(106, 100))["job"], "j1")
+	equal(MoonOverlay.nearest_spot(spots, Vector2(90, 100))["job"], null, "the moon where no mote reaches")
+	equal(MoonOverlay.nearest_spot(spots, Vector2(500, 500)), {})

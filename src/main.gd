@@ -22,6 +22,10 @@ var fleet_poll: FleetPoll
 var stream: WebSource
 var _stream_reset := false
 var fleet_panel: FleetPanel
+var fleet_moons: FleetMoons
+var moon_overlay: MoonOverlay
+var fleet := Fleet.new()
+var selected_host := ""
 var hide_private_names := false
 
 
@@ -53,7 +57,11 @@ func _process(delta: float) -> void:
 		world.update(minf(delta, MAX_STEP))
 	transmission.update(delta)
 	rig.follow(world.shake, delta)
-	view.draw(world, rig.global_position)
+	if fleet_moons:
+		fleet_moons.update(minf(delta, MAX_STEP))
+	view.draw(world, rig.global_position, fleet_moons if moon_overlay and moon_overlay.visible else null)
+	if moon_overlay:
+		moon_overlay.track(fleet_moons, fleet, rig)
 	view.transmit(transmission)
 	_watch_link()
 	hud.draw(world, transmission, rig)
@@ -74,6 +82,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_F:
 			if fleet_panel:
 				fleet_panel.visible = not fleet_panel.visible
+		KEY_M:
+			if moon_overlay:
+				moon_overlay.visible = not moon_overlay.visible
 		KEY_F11:
 			var fullscreen := get_window().mode == Window.MODE_FULLSCREEN
 			get_window().mode = Window.MODE_WINDOWED if fullscreen else Window.MODE_FULLSCREEN
@@ -120,9 +131,24 @@ func _open_url(options: Cli) -> void:
 func _open_fleet(options: Cli) -> void:
 	fleet_panel = FleetPanel.new(options.fleet_poll)
 	hud.attach_fleet(fleet_panel)
+	fleet_moons = FleetMoons.new()
+	moon_overlay = MoonOverlay.new()
+	moon_overlay.host_selected.connect(_on_host_selected)
+	hud.attach_overlay(moon_overlay)
 	fleet_poll = FleetPoll.new(options.fleet_url, options.fleet_poll)
 	fleet_poll.fleet_ready.connect(fleet_panel.show_fleet)
+	fleet_poll.fleet_ready.connect(_on_fleet)
 	add_child(fleet_poll)
+
+
+func _on_fleet(snapshot: Fleet) -> void:
+	fleet = snapshot
+	fleet_moons.observe(snapshot, Time.get_unix_time_from_system())
+
+
+## A click on a moon selects its host; a second click on the same moon clears the selection.
+func _on_host_selected(name: String) -> void:
+	selected_host = fleet_moons.select("" if selected_host == name else name)
 
 
 ## The telemetry readout shows how long the API polls have failed; a long outage drops the event

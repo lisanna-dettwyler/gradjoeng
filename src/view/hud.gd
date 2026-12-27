@@ -118,6 +118,12 @@ func _ready() -> void:
 		_build_banner()
 
 
+## Puts a screen-space overlay (the moons' hover and click) under the feeds.
+func attach_overlay(overlay: Control) -> void:
+	_sensor.add_child(overlay)
+	_sensor.move_child(overlay, 1)
+
+
 ## Shows the fleet band under the feeds; the feeds move up by its height while it is visible.
 func attach_fleet(panel: FleetPanel) -> void:
 	_fleet = panel

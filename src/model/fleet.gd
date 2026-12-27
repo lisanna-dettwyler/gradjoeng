@@ -27,6 +27,8 @@ class Host:
 	## What the host does when nothing builds, e.g. "copying in: zlib-1.3, …"; "" when the feed says nothing.
 	var activity := ""
 	var activity_kind := ""
+	## Disk use of the host in percent when the feed reports it, -1 when it does not.
+	var disk_pct := -1
 
 
 class Job:
@@ -79,6 +81,7 @@ static func parse(snapshot: Variant) -> Fleet:
 			host.building_kind = str(row.get("building_kind", "live" if not host.building.is_empty() else "none"))
 		host.activity = str(row.get("activity", ""))
 		host.activity_kind = str(row.get("activity_kind", ""))
+		host.disk_pct = clampi(_count(row.get("disk_pct")), 0, 100) if row.get("disk_pct") is float or row.get("disk_pct") is int else -1
 		if host.name:
 			fleet.hosts.append(host)
 	for row in _rows(snapshot.get("jobs")):

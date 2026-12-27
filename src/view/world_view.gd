@@ -20,6 +20,7 @@ const ORBIT_SHADER := preload("res://src/shaders/orbit.gdshader")
 const LINK_SHADER := preload("res://src/shaders/link.gdshader")
 const COMET_SHADER := preload("res://src/shaders/comet.gdshader")
 const COMET_HEAD_SHADER := preload("res://src/shaders/comet_head.gdshader")
+const MOON_SHADER := preload("res://src/shaders/moon.gdshader")
 const STRANDS := [1.0, 0.93, 1.05, 0.88]
 const GLOW_LEVELS := [0.0, 0.3, 0.3, 0.1, 0.0, 0.0, 0.0]
 
@@ -33,6 +34,8 @@ const EVALUATION_RADIUS := 0.36
 const BUILD_RADIUS := 0.17
 const SHARD_RADIUS := 0.26
 const MOON_RADIUS := 0.5
+const MOTE_RADIUS := 0.09
+const FLEET_MOON_TEXT := 1.2
 const CACHE_RADIUS := 2.0
 const SUNLIGHT := Color("ff6a3d")
 const AMBIENT := Color("8fa3c8")
@@ -56,6 +59,7 @@ const WORKER_TEXT := 1.6
 var glows := SpriteBatch.new(GLOW_SHADER)
 var bodies := SpriteBatch.new(BODY_SHADER)
 var planets := SpriteBatch.new(PLANET_SHADER)
+var fleet_moons := SpriteBatch.new(MOON_SHADER)
 var ribbons := RibbonBatch.new(RIBBON_SHADER)
 var links := RibbonBatch.new(LINK_SHADER)
 var comets := SpriteBatch.new(COMET_SHADER, SpriteBatch.strip(Comet.TRAIL_SEGMENTS))
@@ -73,7 +77,7 @@ var eye := Vector3.ZERO
 func _ready() -> void:
 	prominences.material_override.set_shader_parameter("radius", World.SUN_RADIUS)
 	links.material_override.set_shader_parameter("spacing", LINK_DOT_SPACING)
-	for child in [_environment(), _lens(), _sun(), _sunlight(), _chromosphere(), prominences, orbits, links, ribbons, comets, comet_heads, glows, bodies, planets, labels]:
+	for child in [_environment(), _lens(), _sun(), _sunlight(), _chromosphere(), prominences, orbits, links, ribbons, comets, comet_heads, glows, bodies, planets, fleet_moons, labels]:
 		add_child(child)
 
 
@@ -81,11 +85,12 @@ func transmit(transmission: Transmission) -> void:
 	lens.material.set_shader_parameter("glitch", transmission.glitch)
 
 
-func draw(world: World, p_eye: Vector3) -> void:
+func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	eye = p_eye
 	glows.begin()
 	bodies.begin()
 	planets.begin()
+	fleet_moons.begin()
 	ribbons.begin()
 	links.begin()
 	comets.begin()
@@ -103,10 +108,13 @@ func draw(world: World, p_eye: Vector3) -> void:
 	_workers(world)
 	_evaluations(world)
 	_vms(world)
+	if moons:
+		_fleet_moons(moons)
 	_sparks(world)
 	glows.commit()
 	bodies.commit()
 	planets.commit()
+	fleet_moons.commit()
 	ribbons.commit()
 	links.commit()
 	comets.commit()
@@ -401,6 +409,29 @@ func _vms(world: World) -> void:
 		bodies.add(moon.position, MOON_RADIUS, Color(color, moon.alpha), Color(0.3, 0, 0, 0))
 		if moon.lit and world.names.has(moon.job_id):
 			labels.show_text(world.names[moon.job_id], moon.position + Vector3.UP * 0.8, Color(LABEL, moon.alpha), EVALUATION_TEXT * 0.8)
+
+
+## The fleet's hosts as moons on their pool rings: a faint ring per pool, the moon lit by its pool
+## colour while it builds, a selection halo, a mote per running job, the host's name beneath.
+func _fleet_moons(moons: FleetMoons) -> void:
+	for ring in moons.pools.size():
+		var frame := Basis.from_scale(Vector3(FleetMoons.ring_radius(ring), 1.0, FleetMoons.ring_radius(ring))).rotated(Vector3.RIGHT, -FleetMoons.RING_TILT * (ring + 1))
+		orbits.add_frame(frame, Vector3.ZERO, Palette.shade(FleetMoons.pool_color(moons.pools[ring], ring), 0.05), Color(ORBIT_WIDTH * 1.4, 0, 0, 0))
+	for moon in moons.moons.values():
+		if moon.alpha <= 0.0:
+			continue
+		var color: Color = moons.color_of(moon)
+		var glow := Palette.shade(color, moon.alpha * (0.15 + 0.55 * moon.lit + 0.6 * moon.flash))
+		glows.add(moon.position, moon.size * (1.6 + 0.8 * moon.flash), glow)
+		if moon.name == moons.selected:
+			glows.add(moon.position, moon.size * (2.3 + 0.15 * sin(moons.time * 4.0)), Color(Color.WHITE, 0.8 * moon.alpha), Color(RING, 0.18, 0, 0))
+		var tint := Palette.shade(color, 0.35 + 0.65 * moon.lit)
+		fleet_moons.add(moon.position, moon.size, Color(tint, moon.alpha), Color(moon.phase, 1.0 if moon.cracked else 0.0, 1.0 if moon.dark else 0.0, planet_seed(moon.name)))
+		for mote in FleetMoons.motes(moon, moons.time):
+			glows.add(mote, MOTE_RADIUS * 3.0, Palette.shade(Palette.PROGRESS, moon.alpha * 0.9))
+			glows.add(mote, MOTE_RADIUS, Palette.shade(Color.WHITE, moon.alpha))
+		var label := Color(color if moon.lit > 0.6 else LABEL, moon.alpha * (0.45 + 0.55 * moon.lit))
+		labels.show_text(moon.name, moon.position + Vector3.DOWN * (moon.size + 0.7), label, FLEET_MOON_TEXT)
 
 
 func _build(build: Bodies.Build, alpha: float) -> void:

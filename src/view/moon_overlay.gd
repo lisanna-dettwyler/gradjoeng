@@ -1,0 +1,107 @@
+# SPDX-FileCopyrightText: 2026 Wavelens GmbH <info@wavelens.io>
+#
+# SPDX-License-Identifier: MIT
+
+class_name MoonOverlay
+extends Control
+## Screen-space hover and click for the fleet moons: a tooltip under the pointer with what the
+## band's tiles and pucks show, a click selects the host.
+
+signal host_selected(name: String)
+
+const HIT := 7.0
+const TOOLTIP := Color(0.05, 0.05, 0.1, 0.92)
+const TEXT := Color("e6e6f5")
+const DIM := Color(1, 1, 1, 0.55)
+
+var _spots: Array[Dictionary] = []
+var _tooltip: Array[Dictionary] = []
+var _tooltip_at := Vector2.ZERO
+var _fleet := Fleet.new()
+
+
+func _ready() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+## Projects every moon and mote into the viewport; called once per frame after the view drew them.
+func track(moons: FleetMoons, fleet: Fleet, camera: Camera3D) -> void:
+	_fleet = fleet
+	_spots.clear()
+	if not visible:
+		return
+	for moon in moons.moons.values():
+		if moon.alpha <= 0.0 or moon.host == null or camera.is_position_behind(moon.position):
+			continue
+		var center := camera.unproject_position(moon.position)
+		var edge := camera.unproject_position(moon.position + camera.global_basis.x * moon.size)
+		_spots.append({"center": center, "radius": maxf(center.distance_to(edge), HIT), "moon": moon, "job": null})
+		var jobs := fleet.jobs_on(moon.host)
+		var motes := FleetMoons.motes(moon, moons.time)
+		for index in mini(motes.size(), jobs.size()):
+			if not camera.is_position_behind(motes[index]):
+				_spots.append({"center": camera.unproject_position(motes[index]), "radius": HIT, "moon": moon, "job": jobs[index]})
+	var mouse := get_viewport().get_mouse_position()
+	var tooltip := tooltip_under(mouse)
+	if tooltip != _tooltip:
+		_tooltip = tooltip
+		_tooltip_at = mouse
+	queue_redraw()
+
+
+## The spot under a point: the nearest mote within reach wins over the moon it circles.
+func spot_under(point: Vector2) -> Dictionary:
+	return nearest_spot(_spots, point)
+
+
+static func nearest_spot(spots: Array[Dictionary], point: Vector2) -> Dictionary:
+	var best := {}
+	var best_distance := INF
+	for spot in spots:
+		var distance := point.distance_to(spot["center"])
+		if distance > spot["radius"] + 3.0:
+			continue
+		var mote := spot["job"] != null
+		var best_mote: bool = not best.is_empty() and best["job"] != null
+		if best.is_empty() or (mote and not best_mote) or (mote == best_mote and distance < best_distance):
+			best = spot
+			best_distance = distance
+	return best
+
+
+func tooltip_under(point: Vector2) -> Array[Dictionary]:
+	var spot := spot_under(point)
+	if spot.is_empty():
+		return []
+	if spot["job"] != null:
+		return FleetPanel.job_tooltip(spot["job"])
+	var moon: FleetMoons.Moon = spot["moon"]
+	return FleetPanel.host_tooltip(moon.host, _fleet.jobs_on(moon.host).size())
+
+
+func _input(event: InputEvent) -> void:
+	if not visible or not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var spot := spot_under(event.position)
+	if not spot.is_empty():
+		host_selected.emit(spot["moon"].name)
+
+
+func _draw() -> void:
+	if _tooltip.is_empty():
+		return
+	var font := Hud.monospace()
+	var row := font.get_height(12) + 3.0
+	var width := 0.0
+	for line in _tooltip:
+		width = maxf(width, font.get_string_size(line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
+	var text_size := Vector2(width, row * _tooltip.size())
+	var box := Rect2(_tooltip_at + Vector2(14.0, 14.0), text_size + Vector2(16.0, 10.0))
+	box.position.x = minf(box.position.x, get_viewport_rect().size.x - box.size.x - 4.0)
+	box.position.y = minf(box.position.y, get_viewport_rect().size.y - box.size.y - 4.0)
+	draw_rect(box, TOOLTIP)
+	draw_rect(box, Color(DetectionOverlay.ACCENT, 0.6), false, 1.0)
+	for index in _tooltip.size():
+		var line: Dictionary = _tooltip[index]
+		draw_string(font, box.position + Vector2(8.0, row * (index + 1) - 1.0), line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, DIM if line["dim"] else TEXT)
