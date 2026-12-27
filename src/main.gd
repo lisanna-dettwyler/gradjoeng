@@ -59,8 +59,10 @@ func _ready() -> void:
 	controls_panel.visible = false
 	controls_panel.configured = options.control_url != ""
 	controls_panel.requested.connect(_on_control_request)
+	controls_panel.toggled.connect(func(open: bool) -> void: hud.flash("c: controls panel %s" % ("open (c again closes it)" if open else "closed")))
 	hud.attach_controls(controls_panel)
 	moon_overlay.shields.append(controls_panel)
+	moon_overlay.shields.append(controls_panel.tab)
 	if options.fleet_url:
 		_open_fleet(options)
 	if options.control_url:
@@ -212,8 +214,7 @@ func _on_control_answer(path: String, ok: bool, answer: Dictionary) -> void:
 func _control_key(keycode: int) -> bool:
 	var key := Controls.key_name(keycode)
 	if key == Controls.KEY_PANEL:
-		controls_panel.visible = not controls_panel.visible
-		hud.flash("c: controls panel %s" % ("open (c again closes it)" if controls_panel.visible else "closed"))
+		controls_panel.toggle()
 		return true
 	if not controls_panel.visible:
 		return false

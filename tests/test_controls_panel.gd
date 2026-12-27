@@ -30,6 +30,7 @@ func test_panel_shows_badges_selection_and_a_button_per_control() -> void:
 	check(not panel_.status_label.visible)
 	panel_.refresh(100.0, 9.0)
 	equal([panel_.status_label.visible, panel_.status_label.text], [true, "control server unreachable for 9 s"])
+	panel_.tab.free()
 	panel_.free()
 
 
@@ -53,6 +54,7 @@ func test_panel_shows_the_confirm_box_while_an_arm_is_pending() -> void:
 	panel_.refresh(103.0)
 	check(not panel_.confirm_box.visible)
 	equal(panel_.notice_label.text, "drain cancelled")
+	panel_.tab.free()
 	panel_.free()
 
 
@@ -63,6 +65,7 @@ func test_panel_lists_the_jobs_on_the_selected_node() -> void:
 	equal(panel_.job_buttons.size(), 1)
 	equal(panel_.job_buttons[0].text, "▸ 7 running 1:00 job7")
 	equal(panel_.job_buttons[0].get_meta("job"), "7")
+	panel_.tab.free()
 	panel_.free()
 
 
@@ -71,6 +74,29 @@ func test_inset_and_width() -> void:
 	panel_.set_inset(120.0)
 	equal(panel_.offset_bottom, -120.0 - ControlsPanel.MARGIN)
 	equal(panel_.offset_left, -ControlsPanel.WIDTH - ControlsPanel.MARGIN)
+	panel_.tab.free()
+	panel_.free()
+
+
+func test_tab_names_the_keys_and_opens_the_panel() -> void:
+	var panel_ := ControlsPanel.new()
+	var opened: Array = []
+	panel_.toggled.connect(func(open: bool) -> void: opened.append(open))
+	panel_.visible = false
+	check(panel_.tab != null and panel_.tab.get_parent() == null, "the tab is a sibling, not a child, so it shows while the panel hides")
+	equal(panel_.tab.text, ControlsPanel.TAB_CLOSED)
+	equal(panel_.tab.offset_right, -ControlsPanel.MARGIN, "closed: at the window's right edge")
+	equal(panel_.tab.offset_top, ControlsPanel.MARGIN)
+	panel_.tab.pressed.emit()
+	check(panel_.visible, "a click on the tab opens the panel")
+	equal(opened, [true])
+	equal(panel_.tab.text, ControlsPanel.TAB_OPEN)
+	equal(panel_.tab.offset_right, panel_.offset_left - 2.0, "open: the tab is the panel's left edge")
+	equal(panel_.tab.offset_left, panel_.tab.offset_right - ControlsPanel.TAB_SIZE.x)
+	panel_.toggle()
+	check(not panel_.visible and opened == [true, false])
+	equal(panel_.tab.text, ControlsPanel.TAB_CLOSED)
+	panel_.tab.free()
 	panel_.free()
 
 
@@ -92,4 +118,5 @@ func test_panel_opens_without_a_server_and_says_so() -> void:
 	equal(panel_.status_label.text, "control server unreachable for 7 s")
 	panel_.refresh(0.0, 0.0)
 	equal(panel_.status_label.text, "waiting for the control server's first answer")
+	panel_.tab.free()
 	panel_.free()

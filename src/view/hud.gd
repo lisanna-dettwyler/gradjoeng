@@ -169,6 +169,7 @@ func attach_fleet(panel: FleetPanel) -> void:
 func attach_controls(panel: ControlsPanel) -> void:
 	_controls = panel
 	add_child(panel)
+	add_child(panel.tab)
 
 
 ## A short line under the header box, fading over FLASH_SECONDS: a key that was heard says so.

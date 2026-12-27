@@ -12,9 +12,15 @@ extends PanelContainer
 ## desk decides; this only draws it and emits the requests.
 
 signal requested(path: String, body: Dictionary)
+## The panel opened or closed (by its key or its tab).
+signal toggled(open: bool)
 
 const WIDTH := 332.0
 const MARGIN := 10.0
+## The tab at the panel's edge: always drawn, it names the keys and opens or closes the panel.
+const TAB_SIZE := Vector2(132.0, 24.0)
+const TAB_CLOSED := "◂ c controls · l list"
+const TAB_OPEN := "▸ c close"
 const TITLE := "CONTROLS"
 const JOB_ROWS := 6
 const TEXT := Color("e6e6f5")
@@ -29,6 +35,8 @@ var desk := ControlDesk.new()
 ## Whether a control server was named on the command line; the panel opens either way and says so.
 var configured := true
 var _inset := 0.0
+## The tab: a sibling of the panel on the HUD (a child would hide with it), placed by _layout_tab().
+var tab: Button
 var _title_row := HBoxContainer.new()
 var _badges: Array[Label] = []
 var _cluster := Label.new()
@@ -59,6 +67,7 @@ func _init() -> void:
 	custom_minimum_size = Vector2(WIDTH, 0.0)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_layout()
+	_build_tab()
 	visibility_changed.connect(_on_visibility_changed)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -123,10 +132,62 @@ func set_inset(bottom: float) -> void:
 	offset_bottom = -bottom - MARGIN
 
 
-## Hidden, the panel lets go of the keyboard focus (the reason line), so the keys reach the view again.
+## Opens or closes the panel (the key `c`, the tab); the tab follows.
+func toggle() -> void:
+	visible = not visible
+	toggled.emit(visible)
+
+
+## Hidden, the panel lets go of the keyboard focus (the reason line), so the keys reach the view
+## again; the tab moves to the edge the panel now has.
 func _on_visibility_changed() -> void:
 	if not visible and is_inside_tree():
 		get_viewport().gui_release_focus()
+	_layout_tab()
+
+
+## The tab: at the window's right edge while the panel is closed, at the panel's left edge (its
+## handle) while open; the text names the keys. Readable at a laptop's DPI, small otherwise.
+func _build_tab() -> void:
+	tab = Button.new()
+	tab.name = "ControlsTab"
+	tab.focus_mode = Control.FOCUS_NONE
+	tab.custom_minimum_size = TAB_SIZE
+	tab.add_theme_font_override("font", Hud.monospace(true))
+	tab.add_theme_font_size_override("font_size", 11)
+	tab.add_theme_color_override("font_color", DetectionOverlay.ACCENT)
+	tab.add_theme_color_override("font_hover_color", TEXT)
+	tab.add_theme_color_override("font_pressed_color", TEXT)
+	tab.add_theme_stylebox_override("normal", _tab_box(Color(0.02, 0.02, 0.06, 0.82)))
+	tab.add_theme_stylebox_override("hover", _tab_box(Color(0.1, 0.1, 0.2, 0.92)))
+	tab.add_theme_stylebox_override("pressed", _tab_box(Color(0.14, 0.14, 0.26, 0.95)))
+	tab.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	tab.pressed.connect(toggle)
+	_layout_tab()
+
+
+func _layout_tab() -> void:
+	if tab == null:
+		return
+	tab.text = TAB_OPEN if visible else TAB_CLOSED
+	tab.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	tab.offset_top = MARGIN
+	tab.offset_bottom = MARGIN + TAB_SIZE.y
+	tab.offset_right = (offset_left - 2.0) if visible else -MARGIN
+	tab.offset_left = tab.offset_right - TAB_SIZE.x
+
+
+static func _tab_box(fill: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = Color(DetectionOverlay.ACCENT, 0.7)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	style.content_margin_top = 3
+	style.content_margin_bottom = 3
+	return style
 
 
 ## A key while the panel shows: consumed when the desk handles it (its request goes out).
