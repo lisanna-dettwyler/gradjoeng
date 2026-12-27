@@ -24,6 +24,7 @@ const PUCK_GAP := 9.0
 const PUCK_PULSE := 0.9
 const PUCK_RATE := 3.0
 const BAR := 3.0
+const BADGE := 8.0
 const STALE_AFTER := 3.0
 const BLINK := 0.6
 const SPARK := Vector2(60, 10)
@@ -52,6 +53,10 @@ var _tiles: Array[Dictionary] = []
 var _pucks: Array[Dictionary] = []
 var _tooltip: Array[Dictionary] = []
 var _tooltip_at := Vector2.ZERO
+## Whether the host tiles show under the strip; by default the band is the one-line strip alone.
+var details := false
+var _toggle_rect := Rect2()
+var _strip_rect := Rect2()
 
 
 func _init(interval: float) -> void:
@@ -83,9 +88,40 @@ func activity() -> FleetActivity:
 	return _activity
 
 
-## Band height in pixels; the HUD lifts its bottom feeds by this much.
+## Band height in pixels; the HUD lifts its bottom feeds by this much. The strip alone until the
+## details are open.
 func height() -> float:
-	return height_for(_fleet.groups().size())
+	return height_for(_fleet.groups().size() if details else 0)
+
+
+## The strip's badges: one per host state present, in the fleet's state order, {state, count, color}.
+static func badges(fleet: Fleet) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var by_state := fleet.counts()
+	for state in Fleet.STATES:
+		if by_state.has(state):
+			result.append({"state": state, "count": int(by_state[state]), "color": Palette.fleet(state)})
+	return result
+
+
+static func meter_short(started: int, finished: int) -> String:
+	return "+%d −%d" % [started, finished]
+
+
+static func toggle_text(open: bool) -> String:
+	return "▾ details" if open else "▸ details"
+
+
+## Whether the feed is answering on time with something to show (then the strip shows the dot alone).
+func healthy(now: float) -> bool:
+	return _outage <= 0.0 and _fleet.error.is_empty() and not _fleet.stale and not stale() and now - _fleet.received >= 0.0
+
+
+## The strip's hover: the counts in words, the meter, the feed's age.
+func strip_tooltip(now: float) -> Array[Dictionary]:
+	return [{"text": _fleet.summary(), "dim": false},
+		{"text": meter_text(_activity.started_per_minute(now), _activity.finished_per_minute(now), _fleet.running_jobs().size()), "dim": true},
+		{"text": age_text(), "dim": true}]
 
 
 static func height_for(rows: int) -> float:
@@ -268,6 +304,8 @@ static func size_text(bytes: int) -> String:
 
 
 func _tooltip_under(mouse: Vector2) -> Array[Dictionary]:
+	if _strip_rect.has_point(mouse) and not _toggle_rect.has_point(mouse) and not _fleet.hosts.is_empty():
+		return strip_tooltip(Time.get_unix_time_from_system())
 	for puck in _pucks:
 		if mouse.distance_to(puck["center"]) <= PUCK + 3.0:
 			return job_tooltip(puck["job"])
@@ -296,38 +334,76 @@ func _draw() -> void:
 	var top := size.y - height()
 	draw_rect(Rect2(0, top, size.x, height()), BACKDROP)
 	_draw_header(top, size.x, now)
-	var y := top + MARGIN.y + HEADER
-	for group in _fleet.groups():
-		_draw_row(group, y, size.x, now)
-		y += ROW_HEIGHT
+	if details:
+		var y := top + MARGIN.y + HEADER
+		for group in _fleet.groups():
+			_draw_row(group, y, size.x, now)
+			y += ROW_HEIGHT
 	if _tooltip:
 		_draw_tooltip()
 
 
+## The strip: the title, a badge per host state (a square in the state's colour and the count), the
+## running jobs as a puck and the pending ones as a hollow dot with their counts, the jobs started
+## and finished per minute with the sparkline of the running count; at the right the details
+## toggle and the heartbeat dot, with the feed's trouble in words only while there is some. A
+## fleet without a node says so in words.
 func _draw_header(top: float, width: float, now: float) -> void:
 	var baseline := top + MARGIN.y + 11.0
+	_strip_rect = Rect2(0.0, top, width, MARGIN.y + HEADER)
 	var title := TITLE + (" // " + _fleet.label.to_upper() if _fleet.label else "")
 	draw_string(Hud.sans(true), Vector2(MARGIN.x, baseline), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(DetectionOverlay.ACCENT, 0.95))
 	var x := MARGIN.x + Hud.sans(true).get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 12.0
-	draw_string(Hud.monospace(), Vector2(x, baseline), _fleet.summary(), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, TEXT)
-	x += Hud.monospace().get_string_size(_fleet.summary(), HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 18.0
-	var meter := meter_text(_activity.started_per_minute(now), _activity.finished_per_minute(now), _fleet.running_jobs().size())
+	if _fleet.hosts.is_empty():
+		draw_string(Hud.monospace(), Vector2(x, baseline), _fleet.summary(), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, TEXT)
+		x += Hud.monospace().get_string_size(_fleet.summary(), HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 18.0
+	else:
+		x = _draw_badges(x, baseline)
+	var meter := meter_short(_activity.started_per_minute(now), _activity.finished_per_minute(now))
 	draw_string(Hud.monospace(), Vector2(x, baseline), meter, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Palette.PROGRESS)
-	x += Hud.monospace().get_string_size(meter, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 10.0
+	x += Hud.monospace().get_string_size(meter, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 8.0
 	var points := sparkline(_activity.trail, SPARK)
 	if points.size() >= 2:
 		var origin := Vector2(x, baseline - SPARK.y)
 		for index in points.size():
 			points[index] += origin
 		draw_polyline(points, Color(Palette.PROGRESS, 0.8), 1.0, true)
-	var line := status_line(now)
-	var status: String = line["text"]
-	var color: Color = line["color"]
-	var dot: Color = line["dot"]
 	var right := width - MARGIN.x
-	draw_string(Hud.monospace(), Vector2(right - 500.0, baseline), status, HORIZONTAL_ALIGNMENT_RIGHT, 500.0, 10, color)
-	var status_width := Hud.monospace().get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-	draw_circle(Vector2(right - status_width - 10.0, baseline - 4.0), 3.0 + (1.5 if now - _fleet.received < BLINK and not stale() else 0.0), dot)
+	var toggle := toggle_text(details)
+	var toggle_width := Hud.monospace().get_string_size(toggle, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+	_toggle_rect = Rect2(right - toggle_width - 6.0, top + MARGIN.y - 2.0, toggle_width + 12.0, HEADER)
+	draw_string(Hud.monospace(), Vector2(right - toggle_width, baseline), toggle, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(DetectionOverlay.ACCENT, 0.9))
+	right -= toggle_width + 22.0
+	var line := status_line(now)
+	var dot: Color = line["dot"]
+	draw_circle(Vector2(right - 4.0, baseline - 4.0), 3.0 + (1.5 if now - _fleet.received < BLINK and not stale() else 0.0), dot)
+	if not healthy(now):
+		draw_string(Hud.monospace(), Vector2(right - 14.0 - 500.0, baseline), line["text"], HORIZONTAL_ALIGNMENT_RIGHT, 500.0, 10, line["color"])
+
+
+## The badges from x along the baseline; the x after them.
+func _draw_badges(x: float, baseline: float) -> float:
+	var font := Hud.monospace()
+	for badge in badges(_fleet):
+		draw_rect(Rect2(x, baseline - 8.5, BADGE, BADGE), badge["color"])
+		x += BADGE + 4.0
+		var count := str(badge["count"])
+		draw_string(font, Vector2(x, baseline), count, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, TEXT)
+		x += font.get_string_size(count, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
+	x += 6.0
+	draw_circle(Vector2(x + PUCK, baseline - 4.5), PUCK, Palette.PROGRESS)
+	x += PUCK * 2.0 + 4.0
+	var running := str(_fleet.running_jobs().size())
+	draw_string(font, Vector2(x, baseline), running, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, TEXT)
+	x += font.get_string_size(running, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
+	var pending := _fleet.pending_jobs()
+	if pending > 0:
+		draw_arc(Vector2(x + PUCK, baseline - 4.5), PUCK, 0.0, TAU, 24, DIM, 1.0)
+		x += PUCK * 2.0 + 4.0
+		var waiting := str(pending)
+		draw_string(font, Vector2(x, baseline), waiting, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, DIM)
+		x += font.get_string_size(waiting, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
+	return x + 8.0
 
 
 func _draw_row(group: Dictionary, y: float, width: float, now: float) -> void:
@@ -368,6 +444,8 @@ static func host_in(tiles: Array[Dictionary], point: Vector2) -> String:
 
 
 func host_at(point: Vector2) -> String:
+	if not details:
+		return ""
 	var size := get_viewport_rect().size
 	return host_in(tiles_of(_fleet, size.x, size.y - height()), point)
 
@@ -377,9 +455,15 @@ func covers(point: Vector2) -> bool:
 	return visible and point.y >= get_viewport_rect().size.y - height()
 
 
-## A click on a host tile selects it: the camera follows its moon and the controls take it.
+## A click on the strip's toggle opens or closes the details; a click on a host tile selects it:
+## the camera follows its moon and the controls take it.
 func _input(event: InputEvent) -> void:
 	if not visible or not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if _toggle_rect.has_point(event.position):
+		get_viewport().set_input_as_handled()
+		details = not details
+		queue_redraw()
 		return
 	var name := host_at(event.position)
 	if name:

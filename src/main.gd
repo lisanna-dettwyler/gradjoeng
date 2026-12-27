@@ -188,7 +188,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_set_flat(not flat)
 		KEY_B:
 			if fleet_panel:
-				_show_fleet_panel(not fleet_panel.visible)
+				_cycle_fleet_panel()
 		KEY_M:
 			if fleet_moons:
 				moon_overlay.visible = not moon_overlay.visible
@@ -351,6 +351,17 @@ func _flat_item(items: Array, kind: String, id: String, at: Vector3, radius: flo
 	var edge := rig.unproject_position(at + rig.global_basis.x * radius)
 	var short := text.get_slice("\n", 0)
 	items.append({"kind": kind, "id": id, "family": family, "anchor": center, "radius": maxf(center.distance_to(edge), 2.0), "size": flat_overlay.measure(text), "text": text, "short": short, "short_size": flat_overlay.measure(short), "color": Palette.muted(color).lightened(0.25)})
+
+
+## `b` cycles the band: the strip, the strip with the host tiles, hidden.
+func _cycle_fleet_panel() -> void:
+	if not fleet_panel.visible:
+		fleet_panel.details = false
+		_show_fleet_panel(true)
+	elif not fleet_panel.details:
+		fleet_panel.details = true
+	else:
+		_show_fleet_panel(false)
 
 
 func _show_fleet_panel(on: bool) -> void:

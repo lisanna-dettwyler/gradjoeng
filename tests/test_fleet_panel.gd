@@ -10,6 +10,26 @@ func test_height_grows_per_row() -> void:
 	near(FleetPanel.height_for(2) - FleetPanel.height_for(1), FleetPanel.ROW_HEIGHT)
 
 
+func test_the_band_is_a_strip_until_its_details_open() -> void:
+	var panel := FleetPanel.new(5.0)
+	panel.show_fleet(Fleet.parse({"nodes": [{"name": "a1", "arch": "aarch64", "state": "idle"}, {"name": "x1", "arch": "x86_64", "state": "mixed"}, {"name": "x2", "arch": "x86_64", "state": "idle"}], "jobs": [{"id": 1, "node": "x1", "state": "RUNNING"}, {"id": 2, "state": "PENDING"}]}))
+	near(panel.height(), FleetPanel.height_for(0), 1e-4, "closed: the strip alone, whatever the rows")
+	panel.details = true
+	near(panel.height(), FleetPanel.height_for(2), 1e-4, "open: a row per architecture")
+	var badges := FleetPanel.badges(panel.fleet())
+	equal(badges.map(func(badge: Dictionary) -> Array: return [badge["state"], badge["count"]]), [["idle", 2], ["mixed", 1]], "a badge per state present, in the fleet's state order")
+	equal(badges[1]["color"], Palette.fleet("mixed"))
+	equal(FleetPanel.meter_short(2, 3), "+2 −3")
+	equal([FleetPanel.toggle_text(false), FleetPanel.toggle_text(true)], ["▸ details", "▾ details"])
+	var lines := panel.strip_tooltip(panel.fleet().received)
+	equal(lines[0]["text"], panel.fleet().summary(), "the strip's hover says the counts in words")
+	equal(lines.size(), 3)
+	check(panel.healthy(panel.fleet().received), "a fresh feed with nodes is healthy: the dot alone")
+	panel.show_outage(3.0)
+	check(not panel.healthy(panel.fleet().received), "an outage is trouble: the words come back")
+	panel.free()
+
+
 func test_tile_width_fills_then_clamps() -> void:
 	near(FleetPanel.tile_width(1000.0, 4), FleetPanel.TILE.x)
 	near(FleetPanel.tile_width(400.0, 10), (400.0 + FleetPanel.GAP) / 10 - FleetPanel.GAP)
@@ -32,6 +52,8 @@ func test_panel_tracks_the_latest_fleet() -> void:
 	panel.show_fleet(Fleet.parse({"nodes": [{"name": "n1", "arch": "x86_64", "state": "idle"}]}))
 	check(not panel.stale(), "fresh feed is not stale")
 	equal(panel.fleet().hosts.size(), 1)
+	near(panel.height(), FleetPanel.height_for(0), 1e-4, "the strip alone until the details open")
+	panel.details = true
 	near(panel.height(), FleetPanel.height_for(1))
 	panel.free()
 
