@@ -44,6 +44,16 @@ static func dot(label: String, color: Color, text: String) -> Dictionary:
 	return {"label": label, "kind": "dot", "color": color, "text": text}
 
 
+## A span of seconds as a short word: 42s, 10m, 1h02.
+static func age(seconds: float) -> String:
+	var total := int(maxf(seconds, 0.0))
+	if total < 60:
+		return "%ds" % total
+	if total < 3600:
+		return "%dm" % (total / 60)
+	return "%dh%02d" % [total / 3600, (total % 3600) / 60]
+
+
 static func number(gate: Dictionary, key: String) -> int:
 	var value: Variant = gate.get(key)
 	return int(value) if value is float or value is int else 0
