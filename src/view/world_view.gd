@@ -174,6 +174,13 @@ static func planet_seed(worker_id: String) -> float:
 	return float(absi(hash(worker_id)) % 997) / 997.0
 
 
+## A fleet moon's surface seed for the moon shader: the host's own number in the lower half of
+## the range, and the upper half for every other pool ring, so neighbouring pools get the two
+## kinds of world (rocky, icy) and the hosts of a pool look alike but not the same.
+static func moon_seed(name: String, ring: int) -> float:
+	return planet_seed(name) * 0.5 + 0.5 * float(ring % 2)
+
+
 func _environment() -> WorldEnvironment:
 	var sky_material := ShaderMaterial.new()
 	sky_material.shader = SKY_SHADER
@@ -569,7 +576,7 @@ func _fleet_moons(moons: FleetMoons) -> void:
 		if flat:
 			bodies.add(moon.position, size, Color(tint(color), alpha), Color(0.3, 0, 0, 0))
 		else:
-			fleet_moons.add(moon.position, size, Color(shade, alpha), Color(moon.phase, 1.0 if moon.cracked else 0.0, 1.0 if moon.dark else 0.0, planet_seed(moon.name)))
+			fleet_moons.add(moon.position, size, Color(shade, alpha), Color(moon.phase, 1.0 if moon.cracked else 0.0, 1.0 if moon.dark else 0.0, moon_seed(moon.name, moon.ring)))
 		for mote in FleetMoons.motes(moon, moons.time):
 			glows.add(mote, MOTE_RADIUS * 3.0, Palette.shade(Palette.PROGRESS, alpha * 0.9))
 			glows.add(mote, MOTE_RADIUS, Palette.shade(Color.WHITE, alpha))

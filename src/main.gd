@@ -258,7 +258,7 @@ func _on_events(answer: Dictionary) -> void:
 ## or behind the camera.
 func _locate(kind: String, id: String) -> Dictionary:
 	var at: Variant = _position_of(kind, id)
-	if at == null or rig.is_position_behind(at):
+	if at == null or rig.is_position_behind(at) or TreeLayout.alpha(kind, id) <= 0.0:
 		return {}
 	var center := rig.unproject_position(at)
 	var edge := rig.unproject_position(at + rig.global_basis.x * _radius_of(kind, id))
@@ -605,8 +605,9 @@ func _spots(with_builds: bool = true) -> Array[Dictionary]:
 	return spots
 
 
+## A body the tree has no row for (faded out with the tree) is not on screen: no hover, no click.
 func _spot(spots: Array[Dictionary], kind: String, id: String, at: Vector3, radius: float) -> void:
-	if rig.is_position_behind(at):
+	if rig.is_position_behind(at) or TreeLayout.alpha(kind, id) <= 0.0:
 		return
 	var center := rig.unproject_position(at)
 	var edge := rig.unproject_position(at + rig.global_basis.x * radius)
