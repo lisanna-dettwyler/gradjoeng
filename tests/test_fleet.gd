@@ -23,6 +23,13 @@ func snapshot() -> Dictionary:
 			{"id": "9", "name": "later", "node": "", "state": "pending", "elapsed_s": 0},
 			{"id": "", "name": "no id"},
 		],
+		"substitutions": [
+			{"build": "d9", "derivation": "x9", "name": "hello-2.12", "at": "2026-01-01T00:00:00Z", "source": "cache.nixos.org", "kind": "UPSTREAM", "via": "our cache", "cache_id": ""},
+			{"build": "d8", "derivation": "x8", "name": "zlib-1.3", "at": "2026-01-01T00:00:00Z", "source": "our cache", "kind": "cache", "via": "", "cache_id": "c1"},
+			{"build": "", "name": "no build"},
+			"junk",
+		],
+		"substitution_sources": [{"source": "cache.nixos.org", "kind": "upstream", "count": 3}, {"source": "our cache", "kind": "cache", "count": 1}, {"kind": "unknown"}],
 	}
 
 
@@ -35,6 +42,15 @@ func test_parse_keeps_named_hosts_in_natural_order() -> void:
 	equal(fleet.hosts.map(func(host: Fleet.Host) -> String: return host.name), ["arm-2", "arm-10", "x86-1"])
 	equal([fleet.polled_at, fleet.label, fleet.jobs.size()], ["2026-01-01T00:00:00Z", "lab", 3])
 	equal([fleet.hosts[1].cpus_alloc, fleet.hosts[1].cpus_total, fleet.hosts[1].job_ids], [4, 4, ["7"]])
+
+
+func test_parse_reads_substitutions_and_their_sources() -> void:
+	var fleet := Fleet.parse(snapshot())
+	equal(fleet.substitutions.map(func(row: Fleet.Substitution) -> String: return row.build), ["d9", "d8"], "rows without a build are dropped")
+	equal([fleet.substitutions[0].source, fleet.substitutions[0].kind, fleet.substitutions[0].via, fleet.substitutions[0].name], ["cache.nixos.org", "upstream", "our cache", "hello-2.12"])
+	equal(fleet.substitutions[1].cache_id, "c1")
+	equal(fleet.substitution_sources, [{"source": "cache.nixos.org", "kind": "upstream", "count": 3}, {"source": "our cache", "kind": "cache", "count": 1}])
+	equal(Fleet.parse({"substitutions": 3}).substitutions.size(), 0)
 
 
 func test_parse_tolerates_garbage() -> void:

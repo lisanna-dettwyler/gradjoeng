@@ -48,7 +48,7 @@ const ECHO_GOOD := Color("3cf082")
 const ECHO_BAD := Color("ff465a")
 const PROGRESS := Color("ffdc78")
 const SHARD := Color("ff8cdc")
-## An external substituter (a cache outside the instance): its beacon at the rim and the streaks from it.
+## The first substituter beacon's colour (the rest of the palette is Substituters.PALETTE).
 const SUBSTITUTER := Color("ff9ee0")
 const VM_DARK := Color("2a2f45")
 const LINK := Color("161e37")

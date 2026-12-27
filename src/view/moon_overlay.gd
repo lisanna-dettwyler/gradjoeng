@@ -4,8 +4,9 @@
 
 class_name MoonOverlay
 extends Control
-## Screen-space hover and click for the fleet moons: a tooltip under the pointer with what the
-## band's tiles and pucks show, a click selects the host.
+## Screen-space hover and click for the fleet moons and the substituters' beacons: a tooltip under
+## the pointer with what the band's tiles and pucks show (for a beacon: its source and what came
+## from it), a click on a moon selects the host.
 
 signal host_selected(name: String)
 
@@ -25,11 +26,17 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
-## Projects every moon and mote into the viewport; called once per frame after the view drew them.
-func track(moons: FleetMoons, fleet: Fleet, camera: Camera3D) -> void:
+## Projects every moon, mote and beacon into the viewport; called once per frame after the view drew them.
+func track(moons: FleetMoons, fleet: Fleet, camera: Camera3D, substituters: Substituters = null) -> void:
 	_fleet = fleet
 	_spots.clear()
 	if not visible:
+		return
+	if substituters:
+		for entry in substituters.ordered():
+			if not camera.is_position_behind(entry.position):
+				_spots.append({"center": camera.unproject_position(entry.position), "radius": HIT * 1.5, "moon": null, "job": null, "source": entry})
+	if moons == null:
 		return
 	for moon in moons.moons.values():
 		if moon.alpha <= 0.0 or moon.host == null or camera.is_position_behind(moon.position):
@@ -76,6 +83,8 @@ func tooltip_under(point: Vector2) -> Array[Dictionary]:
 		return []
 	if spot["job"] != null:
 		return FleetPanel.job_tooltip(spot["job"])
+	if spot.get("source") != null:
+		return Substituters.tooltip(spot["source"])
 	var moon: FleetMoons.Moon = spot["moon"]
 	return FleetPanel.host_tooltip(moon.host, _fleet.jobs_on(moon.host).size())
 
@@ -84,7 +93,7 @@ func _input(event: InputEvent) -> void:
 	if not visible or not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
 		return
 	var spot := spot_under(event.position)
-	if not spot.is_empty():
+	if not spot.is_empty() and spot["moon"] != null:
 		get_viewport().set_input_as_handled()
 		host_selected.emit(spot["moon"].name)
 

@@ -50,8 +50,26 @@ class Job:
 	var activity_kind := ""
 
 
+## Where the server found a build it substituted, when the feed knows: the derivation build's id,
+## the derivation and its name, the source as the feed names it and its kind (`upstream`: a cache the
+## instance pulls from, `cache`: a cache of the instance, `unknown`), the cache it came via, and the
+## cache's id when the source is a cache of the instance.
+class Substitution:
+	var build := ""
+	var derivation := ""
+	var name := ""
+	var at := ""
+	var source := ""
+	var kind := ""
+	var via := ""
+	var cache_id := ""
+
+
 var hosts: Array[Host] = []
 var jobs: Array[Job] = []
+## Newest first; and the feed's totals per source: [{source, kind, count}].
+var substitutions: Array[Substitution] = []
+var substitution_sources: Array[Dictionary] = []
 var polled_at := ""
 var label := ""
 var error := ""
@@ -102,6 +120,22 @@ static func parse(snapshot: Variant) -> Fleet:
 		job.activity_kind = str(row.get("activity_kind", ""))
 		if job.id:
 			fleet.jobs.append(job)
+	for row in _rows(snapshot.get("substitutions")):
+		var substitution := Substitution.new()
+		substitution.build = str(row.get("build", ""))
+		substitution.derivation = str(row.get("derivation", ""))
+		substitution.name = str(row.get("name", ""))
+		substitution.at = str(row.get("at", ""))
+		substitution.source = str(row.get("source", ""))
+		substitution.kind = str(row.get("kind", "")).to_lower()
+		substitution.via = str(row.get("via", ""))
+		substitution.cache_id = str(row.get("cache_id", ""))
+		if substitution.build:
+			fleet.substitutions.append(substitution)
+	for row in _rows(snapshot.get("substitution_sources")):
+		var source := str(row.get("source", ""))
+		if source:
+			fleet.substitution_sources.append({"source": source, "kind": str(row.get("kind", "")).to_lower(), "count": _count(row.get("count"))})
 	fleet.hosts.sort_custom(func(a: Host, b: Host) -> bool: return a.name.naturalnocasecmp_to(b.name) < 0)
 	return fleet
 

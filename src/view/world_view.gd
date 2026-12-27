@@ -112,7 +112,7 @@ func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	_echoes(world)
 	_server(world)
 	_caches(world)
-	_substituter(world)
+	_substituters(world)
 	_workers(world)
 	_evaluations(world)
 	_vms(world)
@@ -426,14 +426,17 @@ static func spark_angles(time: float, count: int, spin: float) -> Array[float]:
 	return angles
 
 
-## The external substituter's beacon at the rim: a small body in its own colour that pulses as a
-## streak leaves it, labelled beneath.
-func _substituter(world: World) -> void:
-	var at := World.substituter_position()
-	var flash: float = world.substituter_flash
-	glows.add(at, 1.2 + flash * 1.8, Palette.shade(Palette.SUBSTITUTER, 0.25 + flash * 0.7))
-	bodies.add(at, SUBSTITUTER_RADIUS, Color(Palette.SUBSTITUTER, 0.55 + flash * 0.45), Color(0.3, 0, 0, 0))
-	labels.show_text("substituter", at + Vector3.DOWN * 1.1, Color(Palette.SUBSTITUTER, 0.45 + flash * 0.55), SUBSTITUTER_TEXT)
+## The substituters' beacons at the rim, one per source seen so far: a small body in the source's own
+## colour that pulses as a streak leaves it, its glyph above and its name beneath.
+func _substituters(world: World) -> void:
+	for entry in world.substituters.ordered():
+		var at: Vector3 = entry.position
+		var flash: float = entry.flash
+		var color: Color = entry.color
+		glows.add(at, 1.2 + flash * 1.8, Palette.shade(color, 0.25 + flash * 0.7))
+		bodies.add(at, SUBSTITUTER_RADIUS, Color(color, 0.55 + flash * 0.45), Color(0.3, 0, 0, 0))
+		labels.show_text(entry.glyph, at + Vector3.UP * 0.95, Color(color, 0.6 + flash * 0.4), SUBSTITUTER_TEXT * 0.9)
+		labels.show_text(entry.display, at + Vector3.DOWN * 1.1, Color(color, 0.45 + flash * 0.55), SUBSTITUTER_TEXT)
 
 
 func _moon_color(moon: Bodies.Vm) -> Color:

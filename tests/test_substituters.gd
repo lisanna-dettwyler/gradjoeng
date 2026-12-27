@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: 2026 Wavelens GmbH <info@wavelens.io>
+#
+# SPDX-License-Identifier: MIT
+
+extends Suite
+
+
+func test_a_source_appears_the_first_time_it_is_used() -> void:
+	var sources := Substituters.new()
+	check(sources.is_empty())
+	var entry := sources.streak("cache.nixos.org", "upstream", "hello-2.12", 3.0)
+	equal(sources.order, ["cache.nixos.org"])
+	equal([entry.display, entry.kind, entry.glyph, entry.index, entry.born], ["cache.nixos.org", "upstream", "Ni", 0, 3.0])
+	equal(entry.color, Substituters.PALETTE[0], "the first colour of the palette")
+	equal([entry.count, Array(entry.recent), entry.flash], [1, ["hello-2.12"], 1.0])
+	near(Vector2(entry.position.x, entry.position.z).length(), Substituters.RING, 0.001, "its beacon sits on the rim")
+	equal(entry.position.y, Substituters.HEIGHT)
+	equal(entry.position, Substituters.position_of(0, 1), "alone, at the arc's middle")
+
+
+func test_a_second_source_gets_the_next_colour_and_both_move_to_their_slots() -> void:
+	var sources := Substituters.new()
+	var first := sources.observe("cache.nixos.org", "upstream")
+	var second := sources.observe("FlakeHub", "upstream")
+	equal(sources.order, ["cache.nixos.org", "FlakeHub"])
+	equal([first.index, second.index], [0, 1])
+	equal(second.color, Substituters.PALETTE[1])
+	check(first.color != second.color, "a different colour")
+	equal(second.glyph, "Fl")
+	equal(first.position, Substituters.position_of(0, 2), "the first beacon moved over to make room")
+	equal(second.position, Substituters.position_of(1, 2))
+	check(first.position.distance_to(second.position) > 1.0, "the beacons do not overlap")
+
+
+func test_a_repeat_uses_the_existing_entry() -> void:
+	var sources := Substituters.new()
+	var entry := sources.streak("our cache", "cache", "bash-5.3", 1.0)
+	entry.flash = 0.0
+	var again := sources.streak("our cache", "cache", "zlib-1.3", 2.0)
+	check(again == entry, "the same entry")
+	equal(sources.order, ["our cache"], "no second beacon")
+	equal([again.count, Array(again.recent), again.flash, again.born], [2, ["zlib-1.3", "bash-5.3"], 1.0, 1.0])
+	equal(sources.observe("our cache").color, entry.color, "and the same colour")
+
+
+func test_an_empty_source_is_the_unknown_source_and_the_palette_wraps() -> void:
+	var sources := Substituters.new()
+	equal(sources.observe("").id, Substituters.UNKNOWN)
+	equal(sources.observe("").glyph, "Un")
+	for i in Substituters.PALETTE.size() + 1:
+		sources.observe("source %d" % i)
+	equal(sources.ordered().size(), Substituters.PALETTE.size() + 2)
+	equal(Substituters.color_of(Substituters.PALETTE.size()), Substituters.PALETTE[0], "the palette wraps")
+
+
+func test_glyphs_skip_generic_words() -> void:
+	equal(["cache.nixos.org", "FlakeHub", "our cache", "cache.flakehub.com", "binary cache", "a", ""].map(Substituters.glyph_of), ["Ni", "Fl", "Ou", "Fl", "Bi", "A", "?"])
+
+
+func test_recent_names_are_bounded_and_totals_reach_the_legend() -> void:
+	var sources := Substituters.new()
+	for i in Substituters.RECENT + 3:
+		sources.streak("FlakeHub", "upstream", "pkg-%d" % i, 0.0)
+	var entry: Substituters.Entry = sources.entries["FlakeHub"]
+	equal(entry.recent.size(), Substituters.RECENT)
+	equal(entry.recent[0], "pkg-%d" % (Substituters.RECENT + 2), "newest first")
+	sources.set_total("cache.nixos.org", "upstream", 40)
+	sources.set_total("FlakeHub", "upstream", 2)
+	equal(sources.legend_text(), "substituters: FlakeHub ×%d · cache.nixos.org ×40" % (Substituters.RECENT + 3), "session count or the feed's total, whichever is larger")
+	equal(Substituters.new().legend_text(), "", "nothing until a source is seen")
+
+
+func test_tooltip_lists_the_source_its_counts_and_what_came_from_it() -> void:
+	var sources := Substituters.new()
+	sources.streak("cache.nixos.org", "upstream", "hello-2.12", 0.0)
+	sources.set_total("cache.nixos.org", "upstream", 5)
+	var lines := Substituters.tooltip(sources.entries["cache.nixos.org"])
+	equal(lines[0]["text"], "cache.nixos.org · upstream cache")
+	equal(lines[1]["text"], "1 streaked in this session · 5 in the feed's window")
+	check(lines.size() > 2 and lines[lines.size() - 1]["text"].contains("hello-2.12"), "the names follow")
+	equal(Substituters.tooltip(sources.observe("", "unknown"))[0]["text"], "unknown source · source unknown")
+	equal(Substituters.kind_text("cache"), "cache of the instance")

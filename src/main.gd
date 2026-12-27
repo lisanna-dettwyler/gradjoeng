@@ -51,6 +51,9 @@ func _ready() -> void:
 	hud = Hud.new(options.banner, options.dect)
 	for child in [rig, view, hud]:
 		add_child(child)
+	moon_overlay = MoonOverlay.new()
+	moon_overlay.host_selected.connect(_on_host_selected)
+	hud.attach_overlay(moon_overlay)
 	if options.fleet_url:
 		_open_fleet(options)
 	if options.control_url:
@@ -70,9 +73,8 @@ func _process(delta: float) -> void:
 	rig.follow(world.shake, delta)
 	if fleet_moons:
 		fleet_moons.update(minf(delta, MAX_STEP))
-	view.draw(world, rig.global_position, fleet_moons if moon_overlay and moon_overlay.visible else null)
-	if moon_overlay:
-		moon_overlay.track(fleet_moons, fleet, rig)
+	view.draw(world, rig.global_position, fleet_moons if moon_overlay.visible else null)
+	moon_overlay.track(fleet_moons, fleet, rig, world.substituters)
 	view.transmit(transmission)
 	_watch_link()
 	if control_poll:
@@ -102,7 +104,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if fleet_panel:
 				fleet_panel.visible = not fleet_panel.visible
 		KEY_M:
-			if moon_overlay:
+			if fleet_moons:
 				moon_overlay.visible = not moon_overlay.visible
 		KEY_F11:
 			var fullscreen := get_window().mode == Window.MODE_FULLSCREEN
@@ -156,9 +158,6 @@ func _open_fleet(options: Cli) -> void:
 	fleet_panel = FleetPanel.new(options.fleet_poll)
 	hud.attach_fleet(fleet_panel)
 	fleet_moons = FleetMoons.new()
-	moon_overlay = MoonOverlay.new()
-	moon_overlay.host_selected.connect(_on_host_selected)
-	hud.attach_overlay(moon_overlay)
 	fleet_poll = FleetPoll.new(options.fleet_url, options.fleet_poll)
 	fleet_poll.fleet_ready.connect(fleet_panel.show_fleet)
 	fleet_poll.fleet_ready.connect(_on_fleet)
@@ -168,6 +167,7 @@ func _open_fleet(options: Cli) -> void:
 func _on_fleet(snapshot: Fleet) -> void:
 	fleet = snapshot
 	fleet_moons.observe(snapshot, Time.get_unix_time_from_system())
+	world.observe_substitutions(snapshot.substitutions, snapshot.substitution_sources)
 
 
 ## The control server: its state feeds the header's mode row, a selected moon becomes its node.

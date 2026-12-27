@@ -530,8 +530,8 @@ func test_substituted_build_arrives_on_comet_from_cache() -> void:
 	equal(comets.size(), 1)
 	equal(comets[0].source.call(), world.caches["c1"].position)
 	equal(comets[0].color, Palette.state("substituted"), "a cache of the instance streaks in the state's colour")
-	equal(world.substitutions, {"external": 0, "cache": 1})
-	equal(world.substituter_flash, 0.0, "the beacon stays dark")
+	equal(world.substitutions, {"cache": 1})
+	check(world.substituters.is_empty(), "no beacon appears for a cache of the instance")
 	check(not build.visible and fx_of(world, Spark).is_empty(), "hidden until landing")
 	world.update(comets[0].duration + 0.01)
 	check(build.visible and not fx_of(world, Spark).is_empty(), "lands with burst")
@@ -555,19 +555,81 @@ func test_substituted_build_comes_only_from_caches_the_evaluation_uploaded_to() 
 		check(fx_of(world, Comet)[0].source.call() != world.caches["c1"].position, "never from a cache without uploads")
 
 
-func test_substituted_build_without_a_cache_streaks_in_from_the_substituter() -> void:
+func test_substituted_build_without_a_cache_or_feed_streaks_in_from_the_unknown_source() -> void:
 	var world := World.new()
 	world.apply(queued("e1"))
 	world.apply(Effects.BuildChanged.new("b1", "e1", "substituted"))
 	var comet: Comet = fx_of(world, Comet)[0]
-	equal(comet.source.call(), World.substituter_position(), "from the substituter's beacon at the rim")
-	equal(comet.color, Palette.SUBSTITUTER, "in the substituter's colour")
+	equal(world.substituters.order, [Substituters.UNKNOWN], "the unknown source appears on first use")
+	var entry: Substituters.Entry = world.substituters.entries[Substituters.UNKNOWN]
+	equal(comet.source.call(), entry.position, "from the unknown source's beacon at the rim")
+	equal(comet.color, entry.color, "in the beacon's own colour")
+	equal(entry.color, Palette.SUBSTITUTER, "the first beacon wears the palette's first colour")
 	check(comet.source.call().length() > World.WORKER_RING, "the beacon sits beyond the worker ring")
-	equal(world.substitutions, {"external": 1, "cache": 0})
-	equal(world.substituter_flash, 1.0, "the beacon pulses")
+	equal(world.substitutions, {"unknown": 1})
+	equal(entry.flash, 1.0, "the beacon pulses")
 	world.update(1.0)
-	check(world.substituter_flash < 0.2, "and fades")
-	check(world.substitution_external(world.evaluations["e1"]), "no cache to credit")
+	check(entry.flash < 0.2, "and fades")
+
+
+func substitution(build: String, name: String, source: String, kind: String, cache_id := "") -> Fleet.Substitution:
+	var row := Fleet.Substitution.new()
+	row.build = build
+	row.name = name
+	row.source = source
+	row.kind = kind
+	row.cache_id = cache_id
+	return row
+
+
+func test_feed_names_the_source_and_the_build_streaks_from_that_beacon() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	world.apply(Effects.CacheStored.new("c1"))
+	world.observe_substitutions([substitution("d1", "hello-2.12", "cache.nixos.org", "upstream")])
+	equal(world.substituters.order, ["cache.nixos.org"], "a source appears when the feed first names it")
+	world.fx.clear()
+	world.apply(Effects.BuildChanged.new("b1", "e1", "substituted", "d1"))
+	var comet: Comet = fx_of(world, Comet)[0]
+	var entry: Substituters.Entry = world.substituters.entries["cache.nixos.org"]
+	equal(comet.source.call(), entry.position, "from the named source, not the cache of the instance")
+	equal(comet.color, entry.color)
+	equal([entry.count, Array(entry.recent)], [1, ["hello-2.12"]], "the beacon remembers what came from it")
+	equal(world.substitutions, {"upstream": 1})
+
+
+func test_with_a_feed_a_build_waits_for_its_source_then_falls_back_to_unknown() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	world.observe_substitutions([])
+	world.apply(Effects.BuildChanged.new("b1", "e1", "substituted", "d1"))
+	world.apply(Effects.BuildChanged.new("b2", "e1", "substituted", "d2"))
+	check(fx_of(world, Comet).is_empty(), "nothing streaks before the feed names the source")
+	check(world.evaluations["e1"].builds["b1"].incoming, "the build waits hidden")
+	equal(world.pending_substitutions.keys(), ["d1", "d2"])
+	world.observe_substitutions([substitution("d1", "zlib-1.3", "FlakeHub", "upstream")])
+	equal(fx_of(world, Comet).size(), 1, "the row releases its build")
+	equal(fx_of(world, Comet)[0].source.call(), world.substituters.entries["FlakeHub"].position)
+	equal(world.pending_substitutions.keys(), ["d2"])
+	world.update(World.SUBSTITUTION_GRACE + 0.1)
+	check(world.pending_substitutions.is_empty(), "the grace runs out")
+	equal(world.substituters.order, ["FlakeHub", Substituters.UNKNOWN], "the unnamed build streaks from the unknown source")
+	equal(world.substitutions, {"upstream": 1, "unknown": 1})
+
+
+func test_feed_source_that_is_a_cache_of_the_instance_streaks_from_the_cache_body() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	world.apply(Effects.CacheStored.new("c1"))
+	world.observe_substitutions([substitution("d1", "bash-5.3", "our cache", "cache", "c1")], [{"source": "our cache", "kind": "cache", "count": 7}])
+	world.fx.clear()
+	world.apply(Effects.BuildChanged.new("b1", "e1", "substituted", "d1"))
+	var comet: Comet = fx_of(world, Comet)[0]
+	equal(comet.source.call(), world.caches["c1"].position, "from the cache body the feed names")
+	equal(comet.color, Palette.state("substituted"), "in the state's colour")
+	var entry: Substituters.Entry = world.substituters.entries["our cache"]
+	equal([entry.kind, entry.count, entry.total], ["cache", 0, 7], "the source is in the legend with the feed's total")
+	check(Header.legend(world).contains("substituters: our cache ×7"), "the legend lists the sources seen")
 
 
 func test_banner_fades_in_when_workers_idle_and_hides_when_busy() -> void:

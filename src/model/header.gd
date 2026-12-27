@@ -132,9 +132,11 @@ static func rows(clock: String, fleet: Fleet, world: World, transmission: Transm
 	return result
 
 
-## The legend behind the box: what a dot and a moon mean.
+## The legend behind the box: what a dot and a moon mean, and the substituters seen so far.
 static func legend(world: World) -> String:
-	return "%s · moon = fleet host (size cpus, lit building, phase allocated share, dark drained, cracked down, mote = running job)" % world.dot_label()
+	var text := "%s · moon = fleet host (size cpus, lit building, phase allocated share, dark drained, cracked down, mote = running job)" % world.dot_label()
+	var sources := world.substituters.legend_text()
+	return text + " · " + sources if sources else text
 
 
 static func join(line: Array[Dictionary]) -> String:

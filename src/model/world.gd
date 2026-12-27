@@ -15,8 +15,11 @@ const CACHE_ARC_CENTER := Vector3(0.0, 17.0, 0.0)
 const CACHE_ARC := 18.0
 const CACHE_SPACING := 14.0
 const SKY := 60.0
-## Where the external substituter's beacon sits: at the rim, beyond the worker ring.
-const SUBSTITUTER_RING := 54.0
+## Seconds a substituted build waits for the fleet feed to name its source before it streaks in from
+## the unknown-source beacon; without a feed it never waits.
+const SUBSTITUTION_GRACE := 20.0
+## Feed rows remembered by derivation build, so a substitution the feed named before the event streaks at once.
+const SUBSTITUTIONS_REMEMBERED := 4000
 const EVAL_LINGER := 10.0
 const EVAL_FADE := 3.0
 const EVAL_STALE := 30.0
@@ -49,9 +52,14 @@ const SCORE_HALF := 600.0
 var sampler := DotSampler.new()
 var time := 0.0
 var shake := 0.0
-## The substituter beacon's pulse (1 when a streak leaves it) and how many substitutions came from it or from a cache.
-var substituter_flash := 0.0
-var substitutions := {"external": 0, "cache": 0}
+## The sources substituted builds streak in from (a beacon each, made on first use), how many streaks
+## came per kind, the feed's rows by derivation build, the builds waiting for the feed to name their
+## source, and whether a feed has ever reported (without one nothing waits).
+var substituters := Substituters.new()
+var substitutions := {}
+var substitution_rows := {}
+var pending_substitutions := {}
+var substitutions_fed := false
 var core_flash := 0.0
 var calm := 0.0
 var drought := 0.0
@@ -76,10 +84,6 @@ var messages: Array[Bodies.Headline] = []
 var banner: float:
 	get:
 		return clampf(maxf(calm - CALM_DELAY, drought - PUSH_DROUGHT) / CALM_FADE, 0.0, 1.0)
-
-
-static func substituter_position() -> Vector3:
-	return Vector3(-SUBSTITUTER_RING * 0.82, 3.0, -SUBSTITUTER_RING * 0.57)
 
 
 static func server_position() -> Vector3:
@@ -142,7 +146,8 @@ func update(dt: float) -> void:
 	_release()
 	shake *= pow(0.02, dt)
 	core_flash *= pow(0.08, dt)
-	substituter_flash *= pow(0.1, dt)
+	substituters.update(dt)
+	_expire_pending_substitutions()
 	calm = 0.0 if _workers_busy() else calm + dt
 	drought += dt
 	_update_workers(dt)
@@ -404,44 +409,94 @@ func dot_label() -> String:
 	return DotSampler.describe(ratio) + (" (auto)" if sampler.ratio == DotSampler.AUTO else "")
 
 
-## A substituted build streaks in on a comet: from a cache of the instance when the evaluation
-## uploads to one (any cache known, else), in the state's colour; otherwise from the external
-## substituter's beacon at the rim, in the substituter's own colour, and the beacon pulses. The API
-## reports only the transition to substituted, not the substitution in flight nor its source.
+## A substituted build streaks in on a comet from its source. The API reports only the transition,
+## not the source: the fleet feed names it (where the server's probe found the build), so the build
+## waits, hidden, until the feed's row arrives or SUBSTITUTION_GRACE runs out. Without a feed it
+## streaks at once: from a cache of the instance the evaluation uploads to (any cache known, else)
+## in the state's colour, or from the unknown-source beacon.
 func _substitute(evaluation: Bodies.Evaluation, build: Bodies.Build, color: Color) -> void:
-	var external := substitution_external(evaluation)
-	var tint := Palette.SUBSTITUTER if external else color
-	if external:
-		substituter_flash = 1.0
-		substitutions["external"] += 1
-	else:
-		substitutions["cache"] += 1
 	build.incoming = true
+	var key := substitution_key(build)
+	if substitution_rows.has(key):
+		_streak(evaluation, build, color, substitution_rows[key])
+	elif substitutions_fed:
+		pending_substitutions[key] = {"evaluation": evaluation, "build": build, "color": color, "since": time}
+	else:
+		_streak(evaluation, build, color, null)
+
+
+static func substitution_key(build: Bodies.Build) -> String:
+	return build.derivation_build if build.derivation_build else build.id
+
+
+## The fleet feed's substitutions: every row's source appears (its beacon, the first time), a row
+## names the source of a build still waiting, and the feed's totals reach the legend.
+func observe_substitutions(rows: Array, totals: Array = []) -> void:
+	substitutions_fed = true
+	for row in rows:
+		if not row is Fleet.Substitution or row.build.is_empty():
+			continue
+		if not substitution_rows.has(row.build):
+			substitution_rows[row.build] = row
+			substituters.observe(row.source, row.kind, time)
+		if pending_substitutions.has(row.build):
+			var waiting: Dictionary = pending_substitutions[row.build]
+			pending_substitutions.erase(row.build)
+			_streak(waiting["evaluation"], waiting["build"], waiting["color"], row)
+	while substitution_rows.size() > SUBSTITUTIONS_REMEMBERED:
+		substitution_rows.erase(substitution_rows.keys()[0])
+	for total in totals:
+		if total is Dictionary and total.get("source"):
+			substituters.set_total(str(total["source"]), str(total.get("kind", "")), int(total.get("count", 0)), time)
+
+
+## A build the feed did not name within the grace streaks in from the unknown-source beacon.
+func _expire_pending_substitutions() -> void:
+	for key in pending_substitutions.keys():
+		var waiting: Dictionary = pending_substitutions[key]
+		if time - waiting["since"] >= SUBSTITUTION_GRACE:
+			pending_substitutions.erase(key)
+			_streak(waiting["evaluation"], waiting["build"], waiting["color"], null, true)
+
+
+## The streak itself: from the cache body when the source is a cache of the instance the view knows
+## (or, unnamed and without a feed, a cache the evaluation uploads to), in the state's colour; else
+## from the source's beacon in the beacon's own colour, which pulses and remembers the name.
+func _streak(evaluation: Bodies.Evaluation, build: Bodies.Build, color: Color, row: Fleet.Substitution, unnamed: bool = false) -> void:
+	var kind := row.kind if row else "unknown"
+	var source := row.source if row else Substituters.UNKNOWN
+	var name := row.name if row else ""
+	var tint := color
+	var from: Callable
+	var cache: Bodies.Cache = null
+	if row and row.kind == "cache" and row.cache_id and caches.has(row.cache_id):
+		cache = caches[row.cache_id]
+	elif row == null and not unnamed:
+		var sources := _substitution_caches(evaluation)
+		if not sources.is_empty():
+			cache = sources.pick_random()
+			kind = "cache"
+	if cache:
+		var body := cache
+		from = func() -> Vector3: return body.position
+		if row:
+			substituters.observe(source, kind, time)
+	else:
+		var entry := substituters.streak(source, kind, name, time)
+		tint = entry.color
+		from = func() -> Vector3: return entry.position
+	substitutions[kind] = int(substitutions.get(kind, 0)) + 1
 	var arrive := func() -> void:
 		build.incoming = false
 		build.flash = 1.0
 		spawn(Spark.burst(build.position, tint, 18, 3.8, 0.9))
-	spawn([Comet.new(_substitution_source(evaluation, build), func() -> Vector3: return build.position, tint, 0.085, randf_range(1.0, 1.4), randf_range(-0.3, 0.3), arrive)])
+	spawn([Comet.new(from, func() -> Vector3: return build.position, tint, 0.085, randf_range(1.0, 1.4), randf_range(-0.3, 0.3), arrive)])
 
 
 ## The caches a substitution for the evaluation may come from: the ones it uploads to, else every cache known.
 func _substitution_caches(evaluation: Bodies.Evaluation) -> Array:
 	var sources: Array = evaluation.uploads.keys().filter(func(id: String): return caches.has(id)).map(func(id: String): return caches[id])
 	return sources if not sources.is_empty() else caches.values()
-
-
-## Whether a substitution for the evaluation comes from outside the instance (no cache to credit it to).
-func substitution_external(evaluation: Bodies.Evaluation) -> bool:
-	return _substitution_caches(evaluation).is_empty()
-
-
-func _substitution_source(evaluation: Bodies.Evaluation, _build: Bodies.Build) -> Callable:
-	var sources := _substitution_caches(evaluation)
-	if not sources.is_empty():
-		var cache: Bodies.Cache = sources.pick_random()
-		return func() -> Vector3: return cache.position
-	var beacon := substituter_position()
-	return func() -> Vector3: return beacon
 
 
 func _dispatch(dispatch: Effects.JobDispatched) -> void:
