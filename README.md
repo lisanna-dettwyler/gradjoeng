@@ -76,7 +76,7 @@ A dot is fully visible while its build is active (queued, building, retrying) an
 
 ## Header
 
-The header is a compact box in the top-left corner titled `Greydient`, with one short row per fact an operator needs at a glance, label and value in two aligned columns: `ops` (`ARMED Ns`, `HOLD`, `ALERT ×N`, shown while a control server reports one of them), the fleet per pool (`arm  3 up · 2 busy · 1 idle · 1 drained`), `evals` in flight, the newest evaluation's `builds` (building, queued, failed), `mq` depth and `disk` worst node when a control server reports them, the `link` state and the clock. Hovering the box shows the legend (the dot ratio, what a moon shows).
+The header is a compact box in the top-left corner titled `Greydient`, with one short row per fact an operator needs at a glance, label and value in two aligned columns: `ops` (`ARMED Ns`, `HOLD`, `ALERT ×N`, shown while a control server reports one of them), the fleet per pool (one tile per host in its state's colour, then `arm  3 up · 2 busy · 1 drained`), `evals` in flight, the newest evaluation's `builds` (building, queued, failed), `mq` depth and `disk` worst node when a control server reports them, the `link` state and the clock. Hovering the box shows the legend (the dot ratio, what a moon shows).
 
 ## Slurm fleet view
 

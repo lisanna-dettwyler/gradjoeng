@@ -43,7 +43,7 @@ const CONFIRM_FILL := Color(0.16, 0.05, 0.05, 0.9)
 const TONES := {"armed": Color("ff5d5d"), "dim": Color(1, 1, 1, 0.45), "warn": Color("ffd27f"), "error": Color("ff5d5d")}
 ## The reason line's own prompt, when the control names none.
 const REASON_PLACEHOLDER := "reason (optional, goes in the drain)"
-const FOOTER := "c closes · a toggles ARMED · a key arms its control, the same key again fires it · esc cancels · pgup/pgdn scroll (the wheel too)"
+const FOOTER := "c closes · a ARMED · key arms, again fires · esc · pgup/pgdn"
 
 var desk := ControlDesk.new()
 ## Whether a control server was named on the command line; the panel opens either way and says so.

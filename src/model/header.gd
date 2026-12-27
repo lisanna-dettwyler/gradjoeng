@@ -14,8 +14,12 @@ const FAILED_STATES := ["failed", "dependency_failed", "timeout"]
 const TONES := {"title": Color("c8beff"), "dim": Color("8c96be"), "text": Color("e6e6f5"), "good": Color("5ff2a0"), "warn": Color("ffa03c"), "bad": Color("ff5d5d"), "accent": Color("7fe7ff")}
 
 
-static func segment(text: String, tone: String = "text") -> Dictionary:
-	return {"text": text, "tone": tone}
+## A row's part: its text in a tone, with a glyph drawn before it when given (see GlyphSegment).
+static func segment(text: String, tone: String = "text", glyph: Dictionary = {}) -> Dictionary:
+	var part := {"text": text, "tone": tone}
+	if not glyph.is_empty():
+		part["glyph"] = glyph
+	return part
 
 
 static func row(label: String, segments: Array[Dictionary]) -> Dictionary:
@@ -84,6 +88,28 @@ static func pool_counts(fleet: Fleet) -> Dictionary:
 	return pools
 
 
+## Every host's state per pool, in the fleet's order: one tile each in the header.
+static func pool_states(fleet: Fleet) -> Dictionary:
+	var pools := {}
+	for group in fleet.groups():
+		var pool := FleetMoons.pool_label(group["arch"])
+		var states: Array = pools.get(pool, [])
+		for host in group["hosts"]:
+			states.append(host.state)
+		pools[pool] = states
+	return pools
+
+
+## The counts beside the tiles: the tiles show busy against idle, the text says what they cannot.
+static func short_count_text(counts: Dictionary) -> String:
+	var text := "%d up · %d busy" % [counts["up"], counts["busy"]]
+	if counts["drained"] > 0:
+		text += " · %d drained" % counts["drained"]
+	if counts["down"] > 0:
+		text += " · %d down" % counts["down"]
+	return text
+
+
 static func count_text(counts: Dictionary) -> String:
 	var text := "%d up · %d busy · %d idle" % [counts["up"], counts["busy"], counts["idle"]]
 	if counts["drained"] > 0:
@@ -108,20 +134,30 @@ static func evaluation_rows(world: World) -> Array[Dictionary]:
 	var failed := 0
 	for state in FAILED_STATES:
 		failed += int(counts.get(state, 0))
-	var builds: Array[Dictionary] = [segment("%d building · %d queued" % [int(counts.get("building", 0)), int(counts.get("queued", 0)) + int(counts.get("created", 0)) + int(counts.get("waiting", 0))])]
+	var building := int(counts.get("building", 0))
+	var queued := int(counts.get("queued", 0)) + int(counts.get("created", 0)) + int(counts.get("waiting", 0))
+	var total := 0
+	for state in counts:
+		total += int(counts[state])
+	var bar := {"kind": "bar", "parts": [
+		{"state": "building", "share": float(building) / maxi(total, 1)},
+		{"state": "queued", "share": float(queued) / maxi(total, 1)},
+		{"state": "failed", "share": float(failed) / maxi(total, 1)}]}
+	var builds: Array[Dictionary] = [segment("%d building · %d queued" % [building, queued], "text", bar)]
 	if failed > 0:
 		builds.append(segment(" · %d failed" % failed, "bad"))
-	return [row("evals", [segment("%d in flight" % active.size())]), row("builds", builds)]
+	var phases: Array = active.map(func(evaluation: Bodies.Evaluation) -> String: return evaluation.phase)
+	return [row("evals", [segment("%d in flight" % active.size(), "text", {"kind": "pips", "items": phases})]), row("builds", builds)]
 
 
 static func link_text(transmission: Transmission) -> Dictionary:
 	if not transmission.connected:
-		return segment("NO SIGNAL", "bad")
+		return segment("NO SIGNAL", "bad", {"kind": "dot", "tone": "bad"})
 	if transmission.reconnecting > 0.0:
-		return segment("RECONNECTING %ds" % int(transmission.reconnecting), "bad")
+		return segment("RECONNECTING %ds" % int(transmission.reconnecting), "bad", {"kind": "dot", "tone": "bad"})
 	if transmission.link_degraded:
-		return segment("LINK BUSY", "warn")
-	return segment("LINK OK", "good")
+		return segment("LINK BUSY", "warn", {"kind": "dot", "tone": "warn"})
+	return segment("LINK OK", "good", {"kind": "dot", "tone": "good"})
 
 
 ## The box's rows under the title: the ops row (while ARMED, a hold or an alert is on), the fleet per
@@ -132,10 +168,11 @@ static func rows(clock: String, fleet: Fleet, world: World, transmission: Transm
 	if not ops.is_empty():
 		result.append(row("ops", ops))
 	var pools := pool_counts(fleet) if fleet else {}
+	var states := pool_states(fleet) if fleet else {}
 	if pools.is_empty():
 		result.append(row("fleet", [segment(empty_fleet_text(fleet), "dim")]))
 	for pool in pools:
-		result.append(row(pool if pool else "?", [segment(count_text(pools[pool]))]))
+		result.append(row(pool if pool else "?", [segment(short_count_text(pools[pool]), "text", {"kind": "tiles", "items": states.get(pool, [])})]))
 	if fleet and fleet.stale:
 		result.append(row("feed", [segment(FleetHealth.marker(fleet), "warn")]))
 	result.append_array(evaluation_rows(world))
@@ -146,7 +183,8 @@ static func rows(clock: String, fleet: Fleet, world: World, transmission: Transm
 	var worst := str(control.get("disk_worst", ""))
 	if worst:
 		var pct := int(control.get("disk_pct", 0))
-		result.append(row("disk", [segment("worst %s %d%%" % [worst, pct], "warn" if pct >= 75 else "text")]))
+		var tone := "warn" if pct >= 75 else "text"
+		result.append(row("disk", [segment("worst %s %d%%" % [worst, pct], tone, {"kind": "bar", "parts": [{"state": tone, "share": pct / 100.0}]})]))
 	result.append(row("link", [link_text(transmission)]))
 	result.append(row("clock", [segment(clock, "dim")]))
 	return result

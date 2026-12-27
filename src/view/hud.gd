@@ -513,16 +513,23 @@ func _fill_rows(rows: Array[Dictionary]) -> void:
 		_fill_segments(values, entry["segments"])
 
 
+## A segment is a glyph (hidden when the segment has none) and its text, side by side.
 func _fill_segments(box: HBoxContainer, segments: Array[Dictionary]) -> void:
-	while box.get_child_count() < segments.size():
+	while box.get_child_count() < segments.size() * 2:
+		box.add_child(GlyphSegment.new())
 		box.add_child(_label("", HEADER_ROW_SIZE, Color.WHITE))
-	for index in box.get_child_count():
-		var label: Label = box.get_child(index)
+	for index in box.get_child_count() >> 1:
+		var glyph: GlyphSegment = box.get_child(index * 2)
+		var label: Label = box.get_child(index * 2 + 1)
 		if index >= segments.size():
+			glyph.visible = false
 			label.visible = false
 			continue
-		label.visible = true
 		var part: Dictionary = segments[index]
+		var shape: Dictionary = part.get("glyph", {})
+		glyph.show_glyph(shape)
+		glyph.visible = not shape.is_empty()
+		label.visible = true
 		if label.text != part["text"]:
 			label.text = part["text"]
 		var tone: Color = Header.TONES.get(part["tone"], Header.TONES["text"])

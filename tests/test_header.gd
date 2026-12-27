@@ -75,11 +75,11 @@ func test_rows_make_a_compact_box_of_label_and_value() -> void:
 	var transmission := Transmission.new()
 	var rows := Header.rows("10:15:00 PM", fleet(), World.new(), transmission, {})
 	equal(labels(rows), ["arm", "x86", "evals", "link", "clock"], "no ops row without a control server")
-	equal(value(rows, "arm"), "3 up · 1 busy · 1 idle · 1 drained")
-	equal(value(rows, "x86"), "1 up · 1 busy · 0 idle · 1 down")
+	equal(value(rows, "arm"), "3 up · 1 busy · 1 drained", "the tiles show busy against idle, the text the rest")
+	equal(value(rows, "x86"), "1 up · 1 busy · 1 down")
 	equal(value(rows, "link"), "LINK OK")
 	equal(value(rows, "clock"), "10:15:00 PM")
-	equal(Header.status_line(rows), "arm 3 up · 1 busy · 1 idle · 1 drained   x86 1 up · 1 busy · 0 idle · 1 down   evals none in flight   link LINK OK   clock 10:15:00 PM")
+	equal(Header.status_line(rows), "arm 3 up · 1 busy · 1 drained   x86 1 up · 1 busy · 1 down   evals none in flight   link LINK OK   clock 10:15:00 PM")
 	var full := Header.rows("t", Fleet.new(), World.new(), transmission, {"armed_for": 12.0, "mq_depth": 4, "main_tip": "abcdef0123", "disk_worst": "x86-3", "disk_pct": 81})
 	equal(labels(full), ["ops", "fleet", "evals", "mq", "disk", "link", "clock"])
 	equal(value(full, "ops"), "ARMED 12s")
@@ -91,13 +91,48 @@ func test_rows_make_a_compact_box_of_label_and_value() -> void:
 		check(Header.join(entry["segments"]).length() <= 40, "every value stays short: " + Header.join(entry["segments"]))
 		check(entry["label"].length() <= 6, "every label stays short")
 	transmission.reconnecting = 7.9
-	equal(Header.link_text(transmission), {"text": "RECONNECTING 7s", "tone": "bad"})
+	equal([Header.link_text(transmission)["text"], Header.link_text(transmission)["tone"]], ["RECONNECTING 7s", "bad"])
 	transmission.reconnecting = 0.0
 	transmission.connected = false
 	equal(Header.link_text(transmission)["text"], "NO SIGNAL")
 	transmission.connected = true
 	transmission.glitch = 0.9
-	equal(Header.link_text(transmission), {"text": "LINK BUSY", "tone": "warn"})
+	equal([Header.link_text(transmission)["text"], Header.link_text(transmission)["tone"]], ["LINK BUSY", "warn"])
+
+
+func test_rows_carry_glyphs_before_their_text() -> void:
+	var transmission := Transmission.new()
+	var rows := Header.rows("t", fleet(), World.new(), transmission, {"disk_worst": "x86-3", "disk_pct": 81})
+	var arm: Dictionary = rows[0]["segments"][0]["glyph"]
+	equal(arm["kind"], "tiles", "a pool row shows one tile per host")
+	equal(arm["items"].size(), 3)
+	var x86: Dictionary = rows[1]["segments"][0]["glyph"]
+	equal(x86["items"].size(), 2)
+	check("down" in x86["items"], "a down host is a tile too")
+	for entry in rows:
+		if entry["label"] == "link":
+			equal(entry["segments"][0]["glyph"], {"kind": "dot", "tone": "good"}, "the link is a dot in its tone")
+		if entry["label"] == "disk":
+			equal(entry["segments"][0]["glyph"]["kind"], "bar")
+			near(entry["segments"][0]["glyph"]["parts"][0]["share"], 0.81, 1e-6, "the bar is the disk's fill")
+	equal(Header.segment("plain")["glyph"] if Header.segment("plain").has("glyph") else null, null, "no glyph, no key")
+	var world := World.new()
+	world.apply(Effects.EvaluationChanged.new("e2", "building"))
+	for i in 3:
+		world.apply(Effects.BuildChanged.new("b%d" % i, "e2", "building"))
+	world.apply(Effects.BuildChanged.new("b9", "e2", "queued"))
+	var built := Header.evaluation_rows(world)
+	equal(built[0]["segments"][0]["glyph"], {"kind": "pips", "items": ["building"]}, "a pip per evaluation in flight")
+	var bar: Dictionary = built[1]["segments"][0]["glyph"]
+	equal(bar["kind"], "bar")
+	near(bar["parts"][0]["share"], 0.75, 1e-6, "three of four builds building")
+	near(bar["parts"][1]["share"], 0.25, 1e-6, "one queued")
+	equal(GlyphSegment.measure({"kind": "tiles", "items": ["idle", "mixed", "down"]}), Vector2(3 * 9.0 - 2.0 + 6.0, 7.0))
+	equal(GlyphSegment.measure({"kind": "dot", "tone": "good"}), Vector2(13.0, 7.0))
+	equal(GlyphSegment.measure({}), Vector2.ZERO)
+	equal(GlyphSegment.color_of("idle"), Palette.fleet("idle"))
+	equal(GlyphSegment.color_of("building"), Palette.state("building"))
+	equal(GlyphSegment.color_of("bad"), Header.TONES["bad"])
 
 
 func test_legend_carries_the_dot_ratio() -> void:

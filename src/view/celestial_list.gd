@@ -27,7 +27,7 @@ const DIM := Color(1, 1, 1, 0.55)
 const FILL := Color(0.02, 0.02, 0.06, 0.82)
 const EDGE := Color(0.78, 0.74, 1.0, 0.35)
 const PLACEHOLDER := "type to filter (words, kind:moon) · esc closes"
-const HINT := "↑↓ or j k move · enter selects · tab leaves the box · / returns · esc closes"
+const HINT := "↑↓ j k move · enter selects · / filters · esc closes"
 
 var model := Celestials.new()
 var listing := Celestials.Listing.new()
@@ -54,6 +54,9 @@ func _init() -> void:
 	count_label = ControlsPanel._label("", 9, DIM)
 	title_row.add_child(count_label)
 	column.add_child(title_row)
+	var hint := ControlsPanel._label(HINT, 9, DIM)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(hint)
 	search = LineEdit.new()
 	search.placeholder_text = PLACEHOLDER
 	search.add_theme_font_override("font", Hud.monospace())
@@ -66,9 +69,6 @@ func _init() -> void:
 	note_label = ControlsPanel._label("", 9, DIM)
 	note_label.visible = false
 	column.add_child(note_label)
-	var hint := ControlsPanel._label(HINT, 9, DIM)
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(hint)
 
 
 func _ready() -> void:
