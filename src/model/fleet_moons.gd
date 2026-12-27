@@ -76,6 +76,8 @@ var anchors := {}
 var pools: Array[String] = []
 var selected := ""
 var time := 0.0
+## The alpha the moons settle at: 1 while the feed is live, less while its snapshot is stale.
+var dim := 1.0
 
 
 ## Short pool label of an architecture: aarch64 -> arm, x86_64 -> x86, anything else as given.
@@ -205,7 +207,7 @@ func update(dt: float, p_anchors: Dictionary = {}) -> void:
 		moon.angle += wrapf(moon.target - moon.angle, -PI, PI) * minf(dt / SETTLE, 1.0)
 		moon.lit = lerpf(moon.lit, moon.target_lit, minf(dt / LIGHT_EASE, 1.0))
 		moon.flash *= pow(0.1, dt)
-		moon.alpha = clampf(moon.alpha + (-dt if moon.gone else dt) / FADE, 0.0, 1.0)
+		moon.alpha = move_toward(moon.alpha, 0.0 if moon.gone else dim, dt / FADE)
 		if moon.gone and moon.alpha <= 0.0:
 			moons.erase(name)
 			if selected == name:

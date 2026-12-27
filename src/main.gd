@@ -25,6 +25,7 @@ var fleet_panel: FleetPanel
 var fleet_moons: FleetMoons
 var moon_overlay: MoonOverlay
 var fleet := Fleet.new()
+var fleet_health := FleetHealth.new()
 var _parents_tick := 0
 var selected_host := ""
 var control_poll: ControlPoll
@@ -421,6 +422,9 @@ func _open_fleet(options: Cli) -> void:
 
 func _on_fleet(snapshot: Fleet) -> void:
 	fleet = snapshot
+	for line in fleet_health.observe(snapshot, Time.get_unix_time_from_system()):
+		world.note(line["text"], line["tone"])
+	fleet_moons.dim = fleet_health.dim()
 	fleet_moons.set_parents(fleet.topology.parents(world))
 	fleet_moons.observe(snapshot, Time.get_unix_time_from_system())
 	world.observe_substitutions(snapshot.substitutions, snapshot.substitution_sources)

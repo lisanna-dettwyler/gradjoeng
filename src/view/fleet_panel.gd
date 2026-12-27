@@ -32,6 +32,8 @@ const BACKDROP := Color(0, 0, 0, 0.55)
 const TEXT := Color("e6e6f5")
 const DIM := Color(1, 1, 1, 0.55)
 const STALE := Color("ff5d5d")
+## The feed's own staleness: a calm tone, not the red of a feed that answers nothing.
+const CALM := Color(0.95, 0.85, 0.6, 0.85)
 const TOOLTIP := Color(0.05, 0.05, 0.1, 0.92)
 const TOOLTIP_SIZE := 10
 const QUIET_STATES := ["drain", "down", "other"]
@@ -133,6 +135,32 @@ func age_text() -> String:
 		return "waiting for feed"
 	var age := int(Time.get_unix_time_from_system() - _fleet.received)
 	return "stale %ds" % age if stale() else "polled %ds ago" % age
+
+
+## The status at the header's right: the feed's age, or `reconnecting` while it answers nothing,
+## `feed error` while it answers with nothing to show, `fleet stale Ns` (calm) while the feed itself
+## says its snapshot is old, `stale` while its answers stop coming.
+func status_line(now: float) -> Dictionary:
+	var status := age_text()
+	var color := DIM
+	var dot := TelemetryPanel.NOMINAL
+	if _outage > 0.0:
+		color = STALE
+		dot = TelemetryPanel.DEGRADED
+	elif _fleet.error:
+		status = "feed error: " + _fleet.error.left(60)
+		color = STALE
+		dot = TelemetryPanel.DEGRADED
+	elif _fleet.stale:
+		status = FleetHealth.marker(_fleet)
+		color = CALM
+		dot = DIM
+	elif stale():
+		color = STALE
+		dot = DIM
+	elif now - _fleet.received < BLINK:
+		dot = Color.WHITE.lerp(TelemetryPanel.NOMINAL, (now - _fleet.received) / BLINK)
+	return {"text": status, "color": color, "dot": dot}
 
 
 func _process(_delta: float) -> void:
@@ -292,21 +320,10 @@ func _draw_header(top: float, width: float, now: float) -> void:
 		for index in points.size():
 			points[index] += origin
 		draw_polyline(points, Color(Palette.PROGRESS, 0.8), 1.0, true)
-	var status := age_text()
-	var color := DIM
-	var dot := TelemetryPanel.NOMINAL
-	if _outage > 0.0:
-		color = STALE
-		dot = TelemetryPanel.DEGRADED
-	elif _fleet.error:
-		status = "feed error: " + _fleet.error.left(60)
-		color = STALE
-		dot = TelemetryPanel.DEGRADED
-	elif stale():
-		color = STALE
-		dot = DIM
-	elif now - _fleet.received < BLINK:
-		dot = Color.WHITE.lerp(TelemetryPanel.NOMINAL, (now - _fleet.received) / BLINK)
+	var line := status_line(now)
+	var status: String = line["text"]
+	var color: Color = line["color"]
+	var dot: Color = line["dot"]
 	var right := width - MARGIN.x
 	draw_string(Hud.monospace(), Vector2(right - 500.0, baseline), status, HORIZONTAL_ALIGNMENT_RIGHT, 500.0, 10, color)
 	var status_width := Hud.monospace().get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
@@ -374,7 +391,8 @@ func _draw_tile(host: Fleet.Host, rect: Rect2, now: float) -> void:
 	var quiet := host.state in QUIET_STATES
 	var color := Palette.fleet(host.state)
 	var pulse := _activity.host_pulse(host.name, now)
-	var alpha := QUIET if quiet else 1.0
+	var dim := FleetHealth.DIM if _fleet.stale else 1.0
+	var alpha := (QUIET if quiet else 1.0) * dim
 	draw_rect(rect, Color(Palette.shade(color, 0.3 + 0.25 * pulse), alpha))
 	draw_rect(rect, Color(color, alpha), false, 1.5 + 2.0 * pulse)
 	if host.cpus_total > 0:
@@ -388,7 +406,7 @@ func _draw_tile(host: Fleet.Host, rect: Rect2, now: float) -> void:
 			draw_string(Hud.monospace(), Vector2(center.x - 3.0, center.y - 2.0), "+%d" % (jobs.size() - index), HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE, TEXT)
 			break
 		var beat := 0.5 + 0.5 * sin(now * PUCK_RATE + index * 1.7 + rect.position.x * 0.05)
-		var puck_alpha := (0.55 + 0.45 * beat) * (QUIET if quiet else 1.0)
+		var puck_alpha := (0.55 + 0.45 * beat) * (QUIET if quiet else 1.0) * dim
 		draw_circle(center, PUCK + PUCK_PULSE * beat, Color(Palette.PROGRESS, puck_alpha))
 		_pucks.append({"center": center, "job": jobs[index]})
 	draw_string(Hud.monospace(), Vector2(rect.position.x, rect.end.y + NAME_SIZE + 3.0), fit_text(host.name, Hud.monospace(), NAME_SIZE, rect.size.x), HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE, Color(TEXT, alpha))

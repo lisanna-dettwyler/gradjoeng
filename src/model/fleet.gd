@@ -75,6 +75,12 @@ var topology := Topology.new()
 var polled_at := ""
 var label := ""
 var error := ""
+## The feed's own word that its snapshot is old (the bridge keeps its last good poll in service while the
+## controller is slow to answer): the snapshot's age, its time, and the last poll's failure.
+var stale := false
+var stale_s := 0.0
+var stale_since := ""
+var last_error := ""
 var received := 0.0
 
 
@@ -85,6 +91,11 @@ static func parse(snapshot: Variant) -> Fleet:
 	fleet.polled_at = str(snapshot.get("polled_at", ""))
 	fleet.label = str(snapshot.get("label", ""))
 	fleet.error = str(snapshot.get("error", ""))
+	var stale: Variant = snapshot.get("stale", false)
+	fleet.stale = stale is bool and stale
+	fleet.stale_s = _seconds(snapshot.get("stale_s"))
+	fleet.stale_since = str(snapshot.get("stale_since", ""))
+	fleet.last_error = str(snapshot.get("last_error", ""))
 	fleet.topology = Topology.parse(snapshot)
 	for row in _rows(snapshot.get("nodes")):
 		var host := Host.new()
@@ -223,6 +234,10 @@ static func short_name(name: String) -> String:
 
 static func _rows(list: Variant) -> Array:
 	return list.filter(func(row): return row is Dictionary) if list is Array else []
+
+
+static func _seconds(value: Variant) -> float:
+	return maxf(float(value), 0.0) if value is float or value is int else 0.0
 
 
 static func _count(value: Variant) -> int:

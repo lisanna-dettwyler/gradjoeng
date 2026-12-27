@@ -219,3 +219,16 @@ func test_a_workers_orbit_is_wide_grows_with_its_moons_and_keeps_clear_of_the_ne
 	var family := moons.rings().filter(func(ring: Dictionary) -> bool: return ring["centre"] == anchors["w-a"])
 	equal(family.size(), 1)
 	near(family[0]["radius"], expected, 1e-6, "the drawn ring matches")
+
+
+func test_moons_dim_to_the_feeds_dim_while_it_is_stale_and_come_back() -> void:
+	var moons := FleetMoons.new()
+	moons.observe(fleet([node("a", "x86_64")]), 0.0)
+	step(moons, 4.0)
+	near(moons.moons["a"].alpha, 1.0, 0.01)
+	moons.dim = FleetHealth.DIM
+	step(moons, 4.0)
+	near(moons.moons["a"].alpha, FleetHealth.DIM, 0.01, "the moon settles at the dim")
+	moons.dim = 1.0
+	step(moons, 4.0)
+	near(moons.moons["a"].alpha, 1.0, 0.01, "and comes back")

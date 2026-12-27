@@ -135,3 +135,37 @@ func test_hosts_carry_what_they_build_when_the_feed_says_so() -> void:
 	equal(fleet.hosts[0].building_more, 2)
 	equal(fleet.hosts[0].building_kind, "recent")
 	equal(fleet.hosts[1].building_kind, "", "a host without the field says nothing")
+
+
+func test_parse_reads_the_feeds_own_staleness() -> void:
+	var live := Fleet.parse(snapshot())
+	equal([live.stale, live.stale_s, live.stale_since, live.last_error], [false, 0.0, "", ""], "a feed that says nothing is live")
+	var old := snapshot()
+	old.merge({"stale": true, "stale_s": 73.4, "stale_since": "2026-01-01T00:00:00Z", "last_error": "fleet poll timed out after 90s"}, true)
+	var stale := Fleet.parse(old)
+	equal([stale.stale, stale.stale_s, stale.stale_since, stale.last_error], [true, 73.4, "2026-01-01T00:00:00Z", "fleet poll timed out after 90s"])
+	equal(stale.hosts.size(), live.hosts.size(), "the last known hosts are still there")
+	var junk := snapshot()
+	junk.merge({"stale": "yes", "stale_s": "soon", "last_error": 7}, true)
+	var parsed := Fleet.parse(junk)
+	equal([parsed.stale, parsed.stale_s, parsed.last_error], [false, 0.0, "7"], "garbage reads as live")
+
+
+func test_fleet_health_marks_a_stale_feed_calmly_and_writes_one_line_each_way() -> void:
+	var health := FleetHealth.new()
+	var live := Fleet.parse(snapshot())
+	equal(health.observe(live, 100.0), [], "nothing to say while live")
+	equal([FleetHealth.marker(live), health.dim()], ["", 1.0])
+	var old := snapshot()
+	old.merge({"stale": true, "stale_s": 73.0, "stale_since": "2026-01-01T00:00:00Z", "last_error": "fleet poll timed out after 90s"}, true)
+	var stale := Fleet.parse(old)
+	equal(health.observe(stale, 110.0), [{"text": "fleet feed stale: fleet poll timed out after 90s (snapshot from 00:00:00Z)", "tone": "warn"}], "one line on going stale")
+	equal(FleetHealth.marker(stale), "fleet stale 73s")
+	equal(health.dim(), FleetHealth.DIM)
+	old["stale_s"] = 80.0
+	equal(health.observe(Fleet.parse(old), 120.0), [], "no line per stale poll")
+	old["last_error"] = ""
+	equal(FleetHealth.reason(Fleet.parse(old)), "no fresh poll for 80 s", "an old snapshot without a failure says so")
+	equal(health.observe(live, 160.0), [{"text": "fleet feed live again after 50 s", "tone": "good"}], "one line on coming back")
+	equal(health.observe(live, 170.0), [])
+	equal(health.dim(), 1.0)

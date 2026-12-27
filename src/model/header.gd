@@ -115,6 +115,8 @@ static func rows(clock: String, fleet: Fleet, world: World, transmission: Transm
 		result.append(row("fleet", [segment("waiting for feed", "dim")]))
 	for pool in pools:
 		result.append(row(pool if pool else "?", [segment(count_text(pools[pool]))]))
+	if fleet and fleet.stale:
+		result.append(row("feed", [segment(FleetHealth.marker(fleet), "warn")]))
 	result.append_array(evaluation_rows(world))
 	var depth := int(control.get("mq_depth", -1))
 	if depth >= 0:
