@@ -1,0 +1,237 @@
+# SPDX-FileCopyrightText: 2026 Wavelens GmbH <info@wavelens.io>
+#
+# SPDX-License-Identifier: MIT
+
+class_name Controls
+extends RefCounted
+## Snapshot of a control server, the operator side of the console: the mode (dry-run or real), the
+## ARMED toggle and how long it stays on, the selected node and job, the control groups with their
+## live lines and their actions (a key, a label, what each needs, whether it may run now and why
+## not), the newest results. Parsed from the JSON the server answers on `GET /control/state`, see
+## README. The arm window is the server's own two-press rule, mirrored here for the countdown. Pure.
+
+## Seconds an arm stays open when the server names no window of its own.
+const ARM_SECONDS := 10.0
+## Newest results kept for the panel.
+const RESULTS := 8
+## The toggle's key and the panel's own key; every action carries its key from the server.
+const KEY_ARMED := "A"
+const KEY_PANEL := "C"
+const MODES := {"dry-run": "DRY-RUN", "real": "REAL"}
+
+
+## One control: the dashboard's own key and label, what it needs selected, whether the server arms it
+## on the first press and runs it on the second, whether it changes anything (needs ARMED), whether
+## the fire carries a reason line, and whether it may run right now (`enabled`, else `hint` says why).
+class Action:
+	var id := ""
+	var key := ""
+	var label := ""
+	var needs := ""
+	var two_press := false
+	var mutates := false
+	var reason := false
+	var elevated := false
+	var enabled := false
+	var hint := ""
+	var armed_left := 0.0
+
+	func caption() -> String:
+		return "%s  %s" % [key, label]
+
+
+class Group:
+	var id := ""
+	var title := ""
+	var lines: PackedStringArray = []
+	var actions: Array[Action] = []
+
+
+## What an arm answered: the control and its key, the target, the server's confirm text, the exact
+## command the fire runs, and the seconds the window stays open, counted from `since`.
+class Pending:
+	var id := ""
+	var key := ""
+	var target := ""
+	var confirm := ""
+	var runs := ""
+	var seconds := ARM_SECONDS
+	var since := 0.0
+	var reason := false
+	var mode := ""
+
+	func left(now: float) -> float:
+		return maxf(0.0, seconds - (now - since))
+
+	func open(now: float) -> bool:
+		return left(now) > 0.0
+
+
+var mode := ""
+var armed := false
+var armed_for := 0.0
+var cluster := ""
+var hold := false
+var hold_mismatch := false
+var busy := ""
+var action := ""
+var result := ""
+var selected_node := ""
+var selected_job := ""
+var nodes: Array[Dictionary] = []
+var jobs: Array[Dictionary] = []
+var groups: Array[Group] = []
+## Newest last: {at, text}.
+var results: Array[Dictionary] = []
+var poll_error := ""
+## When the snapshot arrived (unix seconds); the countdowns run from it.
+var received := 0.0
+
+
+static func parse(snapshot: Variant) -> Controls:
+	var controls := Controls.new()
+	if not snapshot is Dictionary:
+		return controls
+	controls.mode = _text(snapshot.get("mode"))
+	controls.armed = _flag(snapshot.get("armed", false))
+	controls.armed_for = _number(snapshot.get("armed_for"))
+	controls.cluster = _text(snapshot.get("cluster"))
+	controls.hold = _flag(snapshot.get("hold", false))
+	controls.hold_mismatch = _flag(snapshot.get("hold_mismatch", false))
+	controls.busy = _text(snapshot.get("busy"))
+	controls.action = _text(snapshot.get("action"))
+	controls.result = _text(snapshot.get("result"))
+	var selected: Variant = snapshot.get("selected", snapshot.get("selection"))
+	if selected is Dictionary:
+		controls.selected_node = _text(selected.get("node"))
+		controls.selected_job = _text(selected.get("job"))
+	for row in _rows(snapshot.get("nodes")):
+		controls.nodes.append({"name": _text(row.get("name")), "state": _text(row.get("state")), "reason": _text(row.get("reason")), "partition": _text(row.get("partition"))})
+	for row in _rows(snapshot.get("jobs")):
+		controls.jobs.append({"id": _text(row.get("id")), "name": _text(row.get("name")), "state": _text(row.get("state")).to_lower(), "elapsed": _text(row.get("elapsed")),
+			"node": _text(row.get("node")), "partition": _text(row.get("partition")), "user": _text(row.get("user"))})
+	for row in _rows(snapshot.get("groups")):
+		var group := Group.new()
+		group.id = _text(row.get("id"))
+		group.title = _text(row.get("title"))
+		for line in row.get("lines") if row.get("lines") is Array else []:
+			if line is String and line:
+				group.lines.append(line)
+		for entry in _rows(row.get("controls")):
+			var action := Action.new()
+			action.id = _text(entry.get("id"))
+			action.key = _text(entry.get("key")).to_upper()
+			action.label = _text(entry.get("label"))
+			action.needs = _text(entry.get("needs"))
+			action.two_press = _flag(entry.get("two_press", false))
+			action.mutates = _flag(entry.get("mutates", false))
+			action.reason = _flag(entry.get("reason", false))
+			action.elevated = _flag(entry.get("elevated", false))
+			action.enabled = _flag(entry.get("enabled", false))
+			action.hint = _text(entry.get("hint"))
+			action.armed_left = _number(entry.get("armed_left"))
+			if action.id:
+				group.actions.append(action)
+		controls.groups.append(group)
+	for row in _rows(snapshot.get("results")):
+		controls.results.append({"at": _text(row.get("at")), "text": _text(row.get("text"))})
+	if controls.results.size() > RESULTS:
+		controls.results = controls.results.slice(controls.results.size() - RESULTS)
+	controls.poll_error = _text(snapshot.get("poll_error"))
+	return controls
+
+
+## Whether a server has answered at all.
+func known() -> bool:
+	return mode != ""
+
+
+func mode_text() -> String:
+	return MODES.get(mode, mode.to_upper())
+
+
+## Seconds the ARMED toggle still has at `now`, counted down from the snapshot; 0 when off.
+func armed_left(now: float) -> float:
+	return maxf(0.0, armed_for - (now - received)) if armed else 0.0
+
+
+## The dictionary the header's mode row reads: the mode, the live ARMED countdown, the hold.
+func header(now: float) -> Dictionary:
+	return {"mode": mode, "armed_for": armed_left(now), "hold": hold, "alerts": 0}
+
+
+func actions() -> Array[Action]:
+	var result_: Array[Action] = []
+	for group in groups:
+		result_.append_array(group.actions)
+	return result_
+
+
+func action_of(id: String) -> Action:
+	for candidate in actions():
+		if candidate.id == id:
+			return candidate
+	return null
+
+
+## The action behind a key (case does not matter); null when no action has it.
+func by_key(key: String) -> Action:
+	var wanted := key.to_upper()
+	for candidate in actions():
+		if candidate.key == wanted:
+			return candidate
+	return null
+
+
+func jobs_on(node: String) -> Array[Dictionary]:
+	return jobs.filter(func(job: Dictionary) -> bool: return job["node"] == node)
+
+
+## The selection as one line: `node x86-3 · job 42`, or what is missing.
+func selection_text() -> String:
+	var parts := PackedStringArray()
+	parts.append("node %s" % selected_node if selected_node else "no node selected")
+	parts.append("job %s" % selected_job if selected_job else "no job selected")
+	return " · ".join(parts)
+
+
+## The pending arm from the server's answer to `POST /control/arm`, its window counted from `now`.
+static func pending_from(answer: Dictionary, now: float, key: String = "") -> Pending:
+	var pending := Pending.new()
+	pending.id = _text(answer.get("control"))
+	pending.key = key.to_upper()
+	pending.target = _text(answer.get("target"))
+	pending.confirm = _text(answer.get("confirm"))
+	pending.runs = _text(answer.get("runs"))
+	pending.mode = _text(answer.get("mode"))
+	pending.reason = _flag(answer.get("reason", false))
+	var seconds := _number(answer.get("seconds"))
+	pending.seconds = seconds if seconds > 0.0 else ARM_SECONDS
+	pending.since = now
+	return pending
+
+
+## The key's letter for a keyboard event's keycode, upper case (`D` for KEY_D).
+static func key_name(keycode: int) -> String:
+	return OS.get_keycode_string(keycode).to_upper()
+
+
+static func _rows(list: Variant) -> Array:
+	return list.filter(func(row): return row is Dictionary) if list is Array else []
+
+
+static func _text(value: Variant) -> String:
+	return "" if value == null else str(value)
+
+
+static func _number(value: Variant) -> float:
+	return float(value) if value is float or value is int else 0.0
+
+
+## A JSON flag: true only for a true boolean or a number other than zero.
+static func _flag(value: Variant) -> bool:
+	if value is bool:
+		return value
+	if value is int or value is float:
+		return value != 0
+	return false

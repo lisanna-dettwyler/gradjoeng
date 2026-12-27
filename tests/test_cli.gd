@@ -28,6 +28,16 @@ func test_rejects_token_without_url_and_unknown_flags() -> void:
 	check(Cli.parse(["--file"]).error != "", "missing value")
 
 
+func test_control_url_and_poll() -> void:
+	var options := Cli.parse(["--file", "x", "--control-url", "http://127.0.0.1:3302", "--control-poll", "2"])
+	equal([options.control_url, options.control_poll, options.error], ["http://127.0.0.1:3302", 2.0, ""])
+	equal(Cli.parse(["--file", "x"]).control_url, "", "off by default")
+	equal(Cli.parse(["--file", "x"]).control_poll, 5.0)
+	for value in ["127.0.0.1:3302", "http://", "http://u@h", "http://h/?x", "http://h/#f"]:
+		check(Cli.parse(["--file", "x", "--control-url", value]).error != "", "--control-url %s" % value)
+	check(Cli.parse(["--file", "x", "--control-poll", "0"]).error != "", "--control-poll 0")
+
+
 func test_banner_is_off_without_flag() -> void:
 	equal(Cli.parse(["--file", "x"]).banner, false)
 

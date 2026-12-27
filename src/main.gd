@@ -26,6 +26,8 @@ var fleet_moons: FleetMoons
 var moon_overlay: MoonOverlay
 var fleet := Fleet.new()
 var selected_host := ""
+var control_poll: ControlPoll
+var controls := Controls.new()
 var control_state := {}
 var focus := Focus.new()
 var _press_at := Vector2.INF
@@ -51,6 +53,8 @@ func _ready() -> void:
 		add_child(child)
 	if options.fleet_url:
 		_open_fleet(options)
+	if options.control_url:
+		_open_control(options)
 	if options.file:
 		_open_file(options)
 	else:
@@ -71,6 +75,8 @@ func _process(delta: float) -> void:
 		moon_overlay.track(fleet_moons, fleet, rig)
 	view.transmit(transmission)
 	_watch_link()
+	if control_poll:
+		control_state = controls.header(ApiSource.now())
 	hud.draw(world, transmission, rig, fleet if fleet_poll else null, control_state)
 
 
@@ -164,10 +170,24 @@ func _on_fleet(snapshot: Fleet) -> void:
 	fleet_moons.observe(snapshot, Time.get_unix_time_from_system())
 
 
-## A click on a moon selects its host and follows it; a second click on the same moon clears both.
+## The control server: its state feeds the header's mode row, a selected moon becomes its node.
+func _open_control(options: Cli) -> void:
+	control_poll = ControlPoll.new(options.control_url, options.control_poll)
+	control_poll.state_ready.connect(_on_controls)
+	add_child(control_poll)
+
+
+func _on_controls(snapshot: Controls) -> void:
+	controls = snapshot
+
+
+## A click on a moon selects its host and follows it (and names it to the control server); a second
+## click on the same moon clears both.
 func _on_host_selected(name: String) -> void:
 	var on := focus.toggle("moon", name)
 	selected_host = fleet_moons.select(name if on else "")
+	if on and control_poll:
+		control_poll.post("/control/select", {"node": name})
 
 
 func _release_focus() -> void:

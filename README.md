@@ -46,6 +46,8 @@ nix run .#gradjoeng -- --file events/1.log
 | `--banner DECT` | hidden | "See your Nix Flake building" banner with Matrix and Dect number after idle time; `""` omits the Dect |
 | `--fleet-url URL` | off | JSON feed of a Slurm fleet, shown as a band under the Gradient view; see [Slurm fleet view](#slurm-fleet-view) |
 | `--fleet-poll SECONDS` | `5` | Interval for the fleet feed |
+| `--control-url URL` | off | A control server for the fleet, whose mode and ARMED state the header shows; see [Control server](#control-server) |
+| `--control-poll SECONDS` | `5` | Interval for the control server's state |
 | `--dot-ratio N\|auto` | `auto` | Builds per dot in an evaluation, so huge evaluations don't flood the screen; `auto` shows every build up to 1,000 builds, 1 dot per 100 up to 50,000 and 1 per 1,000 beyond; see [Dots per build](#dots-per-build) |
 
 ## Live Data
@@ -92,6 +94,29 @@ The feed is a plain `GET` that answers a JSON snapshot, without authentication, 
 ```
 
 `state` may carry Slurm spellings such as `draining` or `idle*`; `arch` groups the rows; `jobs` on a node or `node` on a job links the pucks; `label` names the fleet in the header; a non-empty `error` is shown in red. `building` lists what a job builds, `building_kind` says whether those build now (`live`) or started last (`recent`), `building_more` counts names left out and `log_bytes` is the size of the job's log; a job without `building` only shows its name. A node may carry `building`, `building_kind` and `building_more` the same way for what the host builds or built last. `activity` (free text) and `activity_kind` (`copying`, `substituting`, `fetching`, `waiting`, `error`) on a job or a node describe what happens while nothing builds. Unknown fields are ignored.
+
+## Control server
+
+With `--control-url`, Gradjöng polls a control server, a separate local service that holds the operator actions for the fleet (drain or resume a host, delete its pod, cancel a job, hold the cluster) behind an ARMED toggle and a dry-run mode. The header's `mode` row shows what it reports: `DRY-RUN` or `REAL`, `ARMED Ns` while the toggle is on, `HOLD` while the cluster is held. A click on a fleet moon names that host to the server as the selected node (`POST /control/select {"node": ...}`). The server is reached over plain HTTP without authentication, so keep it on localhost or behind a tunnel.
+
+`GET /control/state` answers JSON like:
+
+```json
+{
+  "mode": "dry-run", "armed": true, "armed_for": 170.0, "cluster": "lab",
+  "hold": false, "hold_mismatch": false, "busy": null, "action": "", "result": "",
+  "selected": {"node": "node-1", "job": "42"},
+  "nodes": [{"name": "node-1", "state": "idle", "reason": "none", "partition": "batch"}],
+  "jobs": [{"id": "42", "partition": "batch", "state": "RUNNING", "elapsed": "1:00", "node": "node-1", "name": "job", "user": "ci"}],
+  "groups": [{"id": "fleet", "title": "FLEET", "lines": ["1 nodes: 1 idle", "1 running · 0 pending"],
+              "controls": [{"id": "drain", "key": "D", "label": "drain node", "needs": "node", "two_press": false, "mutates": true,
+                            "reason": true, "elevated": false, "enabled": true, "hint": "", "armed_left": 0.0}]}],
+  "results": [{"seq": 1, "at": "11:00PM", "text": "ARMED on (dry-run) for 180 s"}],
+  "poll_error": ""
+}
+```
+
+`mode` is `dry-run` or `real`; `armed_for` counts the toggle's seconds down; `groups` carry the controls with the key each one answers to, what it `needs` selected (`node`, `job` or nothing), whether the server arms it on a first press and runs it on a second (`two_press`), whether it changes anything (`mutates`, needs ARMED), whether its fire carries a `reason`, and whether it may run now (`enabled`, else `hint` says why not); `results` are the newest log lines. Unknown fields are ignored.
 
 ## Link outages
 

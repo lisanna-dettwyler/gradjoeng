@@ -5,7 +5,7 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL) [--token-file FILE | --token TOKEN] [--hide-private-names] [--poll SECONDS] [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--fleet-url URL] [--fleet-poll SECONDS] [--dot-ratio N|auto]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL) [--token-file FILE | --token TOKEN] [--hide-private-names] [--poll SECONDS] [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--dot-ratio N|auto]"
 const LOCAL_HOSTS := ["localhost", "127.0.0.1", "[::1]"]
 
 var file := ""
@@ -21,6 +21,8 @@ var banner := false
 var dect := ""
 var fleet_url := ""
 var fleet_poll := 5.0
+var control_url := ""
+var control_poll := 5.0
 var dot_ratio := DotSampler.AUTO
 var error := ""
 
@@ -79,6 +81,10 @@ func _assign(flag: String, value: String) -> void:
 			fleet_url = value
 		"--fleet-poll":
 			fleet_poll = _read_positive_number(flag, value)
+		"--control-url":
+			control_url = value
+		"--control-poll":
+			control_poll = _read_positive_number(flag, value)
 		"--dot-ratio":
 			dot_ratio = DotSampler.parse(value)
 			if dot_ratio < 0:
@@ -109,6 +115,8 @@ func _validate() -> String:
 		return "--url needs http:// or https:// and a host, without user, query and fragment"
 	if fleet_url and not RegEx.create_from_string("^https?://[^/?#@]+(/[^#@]*)?$").search(fleet_url):
 		return "--fleet-url needs http:// or https:// and a host, without user and fragment"
+	if control_url and not RegEx.create_from_string("^https?://[^/?#@]+(/[^?#@]*)?$").search(control_url):
+		return "--control-url needs http:// or https:// and a host, without user, query and fragment"
 	return ""
 
 
