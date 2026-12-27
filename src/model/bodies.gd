@@ -82,6 +82,8 @@ class Cache:
 		set(value):
 			_orbit = value
 	var flash := 1.0
+	## Builds whose dot landed here this session.
+	var landed := 0
 	var born: float
 
 	func _init(p_id: String, p_born: float) -> void:

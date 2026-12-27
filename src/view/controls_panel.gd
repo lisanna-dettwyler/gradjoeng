@@ -372,6 +372,8 @@ func _card_of(controls: Controls) -> Dictionary:
 			return ServerFacts.card(card_data)
 		"exec":
 			return ExecFacts.card(card_data, controls.selected_kind == "exec" and controls.selected_id == id)
+		"cache":
+			return CacheFacts.card(card_data)
 	return {}
 
 

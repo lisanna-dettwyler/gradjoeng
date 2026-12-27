@@ -573,6 +573,8 @@ func _update_highlight() -> void:
 			controls_panel.show_card("sun", ServerFacts.of(world, transmission))
 		"exec":
 			controls_panel.show_card("exec", ExecFacts.of(world, id))
+		"cache":
+			controls_panel.show_card("cache", CacheFacts.of(world, fleet, id))
 		_:
 			controls_panel.show_card("", {})
 	if moved:

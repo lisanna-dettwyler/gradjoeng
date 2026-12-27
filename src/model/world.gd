@@ -458,6 +458,7 @@ func _land(build: Bodies.Build) -> void:
 	var cache: Bodies.Cache = caches.get(build.bound)
 	if cache:
 		cache.flash = 1.0
+		cache.landed += 1
 		spawn(Spark.burst(cache.position, Palette.STORE, 10, 3.0, 0.8))
 
 
