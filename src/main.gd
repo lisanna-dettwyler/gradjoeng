@@ -4,7 +4,7 @@
 
 extends Node3D
 
-const TITLE := "Gradjöng Live View"
+const TITLE := "pebble-dash 2"
 const MAX_STEP := 0.1
 ## Seconds of failing polls after which the event stream is dropped and reconnected.
 const STREAM_RESET_AFTER := 30.0
@@ -26,6 +26,7 @@ var fleet_moons: FleetMoons
 var moon_overlay: MoonOverlay
 var fleet := Fleet.new()
 var selected_host := ""
+var control_state := {}
 var hide_private_names := false
 
 
@@ -64,7 +65,7 @@ func _process(delta: float) -> void:
 		moon_overlay.track(fleet_moons, fleet, rig)
 	view.transmit(transmission)
 	_watch_link()
-	hud.draw(world, transmission, rig)
+	hud.draw(world, transmission, rig, fleet if fleet_poll else null, control_state)
 
 
 func _unhandled_input(event: InputEvent) -> void:

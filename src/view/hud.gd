@@ -5,12 +5,12 @@
 class_name Hud
 extends CanvasLayer
 
-const TITLE := "greydient"
-const SUBTITLE := ["Nix-CI for Teams", "GitHub: wavelens/gradient"]
+const INSTANCE := "greydient"
 const BANNER_HEADLINE := "Want to see your Nix Flake building?"
 const MATRIX := "Matrix: @derdennisop:matrix.org"
 const TITLE_COLOR := Color("c8beff")
 const SUBTITLE_COLOR := Color("8c96be")
+const HEADER_ROWS := 2
 const BANNER_COLOR := Color("e6dcff")
 const HEADLINE_FADE := 20.0
 ## Fades after which the feed calls the stream quiet, and the alpha of that line.
@@ -28,9 +28,10 @@ static var _sans_bold: FontVariation
 var _headlines: Array[Label] = []
 var _messages: Array[Label] = []
 var _banner: VBoxContainer
-var _dots: Label
+var _header: VBoxContainer
+var _rows: Array[HBoxContainer] = []
+var _legend: Label
 var _contact: String
-var _telemetry := TelemetryPanel.new()
 var _detections := DetectionScreen.new()
 var _sensor := CanvasLayer.new()
 var _feed := VBoxContainer.new()
@@ -77,15 +78,22 @@ func _ready() -> void:
 	sensor.layer = -1
 	sensor.add_child(_detections)
 	add_child(sensor)
-	var header := VBoxContainer.new()
-	header.position = Vector2(20, 14)
-	header.add_theme_constant_override("separation", 0)
-	header.add_child(_label(TITLE, 32, TITLE_COLOR, true))
-	for line in SUBTITLE:
-		header.add_child(_label(line, 17, SUBTITLE_COLOR))
-	_dots = _label("", 15, SUBTITLE_COLOR)
-	header.add_child(_dots)
-	add_child(header)
+	_header = VBoxContainer.new()
+	_header.position = Vector2(20, 14)
+	_header.add_theme_constant_override("separation", 0)
+	_header.mouse_filter = Control.MOUSE_FILTER_STOP
+	for row in HEADER_ROWS:
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 0)
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_header.add_child(line)
+		_rows.append(line)
+	_legend = _label("", 12, SUBTITLE_COLOR)
+	_legend.visible = false
+	_header.add_child(_legend)
+	_header.mouse_entered.connect(func() -> void: _legend.visible = true)
+	_header.mouse_exited.connect(func() -> void: _legend.visible = false)
+	add_child(_header)
 
 	var feed := _feed
 	feed.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -111,7 +119,6 @@ func _ready() -> void:
 		_messages.push_front(line)
 	sensor.add_child(traffic)
 
-	sensor.add_child(_telemetry)
 	_place_bottom_feeds()
 
 	if _banner:
@@ -160,22 +167,42 @@ func _build_banner() -> void:
 	add_child(_banner)
 
 
-func draw(world: World, transmission: Transmission, camera: Camera3D) -> void:
+func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fleet = null, control: Dictionary = {}) -> void:
 	_detections.track(world, camera)
+	_fill_header(0, Header.title_line(INSTANCE, control), 26, true)
+	_fill_header(1, Header.status_line(Time.get_time_string_from_system(), fleet, world, transmission, control), 14, false)
+	var legend := Header.legend(world)
+	if _legend.text != legend:
+		_legend.text = legend
 	var inset := _fleet.height() if _fleet and _fleet.visible else 0.0
 	if inset != _inset:
 		_inset = inset
 		_place_bottom_feeds()
-	_telemetry.show_readout(transmission.telemetry(Time.get_unix_time_from_system(), world.average_network()), transmission.link_degraded)
-	var dots := world.dot_label()
-	if _dots.text != dots:
-		_dots.text = dots
 	_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe)
 	_show_quiet(world)
 	_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe)
 	if _banner:
 		_banner.visible = world.banner > 0.0
 		_banner.modulate.a = world.banner
+
+
+## One label per segment of a header row, reused across frames; the tones come from Header.TONES.
+func _fill_header(row: int, line: Array[Dictionary], size: int, bold: bool) -> void:
+	var box := _rows[row]
+	while box.get_child_count() < line.size():
+		box.add_child(_label("", size, Color.WHITE, bold))
+	for index in box.get_child_count():
+		var label: Label = box.get_child(index)
+		if index >= line.size():
+			label.visible = false
+			continue
+		label.visible = true
+		var part: Dictionary = line[index]
+		if label.text != part["text"]:
+			label.text = part["text"]
+		var tone: Color = Header.TONES.get(part["tone"], Header.TONES["text"])
+		if label.get_theme_color("font_color") != tone:
+			label.add_theme_color_override("font_color", tone)
 
 
 func _fill(labels: Array[Label], lines: Array[Bodies.Headline], now: float, fade_time: float, color_of: Callable, describe: Callable) -> void:
