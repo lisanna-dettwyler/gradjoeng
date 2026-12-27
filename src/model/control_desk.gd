@@ -19,6 +19,10 @@ const PATH_SELECT := "/control/select"
 const NOTICE_SECONDS := 20.0
 ## The server's own words for a control held back by the toggle.
 const HINT_ARMED_OFF := "ARMED off"
+## The line of a kind the server has no controls for yet.
+const NO_ACTIONS := "no actions yet"
+const NO_SERVER := "controls: no server answer yet"
+const NOTHING_HIGHLIGHTED := "nothing highlighted: hover or select a server, worker, slurm node, evaluation, cache, substituter or build (l lists them)"
 
 var controls := Controls.new()
 var pending: Controls.Pending = null
@@ -30,6 +34,11 @@ var notice_at := -INF
 var notice_error := false
 ## The path of the request still unanswered, so a button cannot be pressed twice.
 var awaiting := ""
+## What the console highlights now (the body under the pointer, else the followed one): its kind,
+## id, name and read-only facts. The panel shows that kind's controls.
+var highlight := {"kind": "", "id": "", "name": "", "lines": PackedStringArray()}
+## An arm that waits for the server to take the highlighted body as its selection first.
+var _arm_after_select := ""
 
 
 func update(snapshot: Controls) -> void:
@@ -43,38 +52,104 @@ func open_pending(now: float) -> Controls.Pending:
 	return pending if pending and pending.open(now) else null
 
 
-## Whether a key means something on the desk: the ARMED toggle or an action's key.
+func set_highlight(kind: String, id: String, name: String = "", lines: PackedStringArray = PackedStringArray()) -> void:
+	highlight = {"kind": kind, "id": id, "name": name if name else id, "lines": lines}
+
+
+## The kind the panel shows controls for: the highlighted body's, else the server's selection's
+## ("" with neither).
+func active_kind() -> String:
+	if highlight["kind"]:
+		return highlight["kind"]
+	if controls.selected_kind and controls.selected_id:
+		return controls.selected_kind
+	return "moon" if controls.selected_node else ""
+
+
+## The groups the panel shows: the active kind's controls; a kind the server has none for shows
+## one group that says so (or that no server has answered yet). Nothing with nothing highlighted.
+func groups() -> Array[Controls.Group]:
+	var kind := active_kind()
+	if kind == "":
+		return []
+	var own := controls.groups_of(kind)
+	if not own.is_empty():
+		return own
+	var group := Controls.Group.new()
+	group.id = kind
+	group.title = Celestials.label_of(kind).to_upper()
+	group.kind = kind
+	group.lines = PackedStringArray([NO_SERVER if not controls.known() else NO_ACTIONS])
+	return [group]
+
+
+## The panel's header: what is highlighted (or, with nothing under the pointer, what the server
+## holds selected), else what could be.
+func header_text() -> String:
+	if highlight["kind"]:
+		return "highlighted: %s %s" % [Celestials.label_of(highlight["kind"]), highlight["name"]]
+	if controls.selected_kind and controls.selected_id:
+		return "selected: %s %s" % [Celestials.label_of(controls.selected_kind), controls.selected_name if controls.selected_name else controls.selected_id]
+	if controls.selected_node:
+		return "selected: %s %s" % [Celestials.label_of("moon"), controls.selected_node]
+	return NOTHING_HIGHLIGHTED
+
+
+## The highlighted body's read-only facts (the panel's inspect lines).
+func facts() -> PackedStringArray:
+	return highlight["lines"]
+
+
+## Whether a key means something on the desk: the ARMED toggle or an action's key of the active kind.
 func handles(key: String) -> bool:
 	var wanted := key.to_upper()
-	return wanted == Controls.KEY_ARMED or controls.by_key(wanted) != null
+	return wanted == Controls.KEY_ARMED or controls.by_key(wanted, active_kind()) != null
 
 
-## A key press: `A` toggles ARMED; an action's key fires it while its arm is open, else arms it.
+## A key press: `A` toggles ARMED; an action's key (of the active kind) fires it while its arm is
+## open, else arms it.
 func press(key: String, now: float) -> Dictionary:
 	var wanted := key.to_upper()
 	if wanted == Controls.KEY_ARMED:
 		return toggle_armed()
-	var action := controls.by_key(wanted)
+	var action := controls.by_key(wanted, active_kind())
 	if action == null:
 		return {}
 	return activate(action.id, now)
 
 
-## The action's button: fires it while its arm is open, else arms it.
+## The action's button: fires it while its arm is open, else arms it. A highlighted body the
+## server does not hold selected yet is selected first; the arm follows the server's answer.
 func activate(id: String, now: float) -> Dictionary:
 	var action := controls.action_of(id)
 	if action == null:
 		return {}
 	if pending and pending.id == id:
 		return fire(now)
+	if awaiting:
+		return {}
+	var select := _selection_for(action)
+	if not select.is_empty():
+		pending = null
+		_arm_after_select = id
+		awaiting = PATH_SELECT
+		return select
 	if not action.enabled:
 		_notify("%s: %s" % [action.label, action.hint if action.hint else "not available now"], true, now)
-		return {}
-	if awaiting:
 		return {}
 	pending = null
 	awaiting = PATH_ARM
 	return {"path": PATH_ARM, "body": {"control": action.id}}
+
+
+## The select the server needs before the action can target the highlighted body: a fleet host
+## under the pointer that is not the server's node yet ({} when none is needed).
+func _selection_for(action: Controls.Action) -> Dictionary:
+	if controls.kind_of(action.id) != "moon" or highlight["kind"] != "moon" or highlight["id"] == "":
+		return {}
+	if action.needs == "node" and controls.selected_node != highlight["id"]:
+		return select_node(highlight["id"])
+	return {}
 
 
 ## The second press: the fire, with the reason line when the action carries one.
@@ -118,15 +193,17 @@ func select_job(id: String) -> Dictionary:
 
 
 ## The server's answer to a request: an arm opens the pending window with the server's words, a fire
-## closes it, the ARMED toggle lands in the state at once, a refusal becomes the notice.
-func answer(path: String, ok: bool, answer_: Dictionary, now: float) -> void:
+## closes it, the ARMED toggle lands in the state at once, a select lands too and sends the arm
+## that waited for it (the request returned; {} otherwise), a refusal becomes the notice.
+func answer(path: String, ok: bool, answer_: Dictionary, now: float) -> Dictionary:
 	if path == awaiting:
 		awaiting = ""
 	if not ok:
 		if path == PATH_ARM or path == PATH_FIRE:
 			pending = null
+		_arm_after_select = ""
 		_notify(str(answer_.get("error", "refused")), true, now)
-		return
+		return {}
 	match path:
 		PATH_ARM:
 			var action := controls.action_of(str(answer_.get("control", "")))
@@ -148,6 +225,15 @@ func answer(path: String, ok: bool, answer_: Dictionary, now: float) -> void:
 		PATH_SELECT:
 			controls.selected_node = str(answer_.get("node", controls.selected_node))
 			controls.selected_job = str(answer_.get("job", controls.selected_job))
+			controls.selected_kind = str(answer_.get("kind", controls.selected_kind)).to_lower()
+			controls.selected_id = str(answer_.get("id", controls.selected_id))
+			controls.selected_name = str(answer_.get("name", controls.selected_name))
+			if _arm_after_select:
+				var next := _arm_after_select
+				_arm_after_select = ""
+				awaiting = PATH_ARM
+				return {"path": PATH_ARM, "body": {"control": next}}
+	return {}
 
 
 ## Once a frame: a window that closed unnoticed says so; a toggle that ran out gates the controls.

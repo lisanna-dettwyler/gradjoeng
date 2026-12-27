@@ -400,6 +400,14 @@ func _sampled(evaluation: Bodies.Evaluation, build_id: String) -> bool:
 
 
 ## "1 dot = N builds" for the HUD: the flag, or in auto mode the coarsest ratio in use.
+## How many builds the evaluations hold now.
+func build_count() -> int:
+	var count := 0
+	for evaluation in evaluations.values():
+		count += evaluation.builds.size()
+	return count
+
+
 func dot_label() -> String:
 	var ratio := sampler.ratio
 	if ratio == DotSampler.AUTO:

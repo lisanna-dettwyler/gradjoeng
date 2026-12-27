@@ -40,9 +40,12 @@ class Action:
 		return "%s  %s" % [key, label]
 
 
+## A group of controls for one kind of body: `moon` (a fleet host; the default), `worker`,
+## `evaluation`, `build`.
 class Group:
 	var id := ""
 	var title := ""
+	var kind := "moon"
 	var lines: PackedStringArray = []
 	var actions: Array[Action] = []
 
@@ -78,6 +81,10 @@ var action := ""
 var result := ""
 var selected_node := ""
 var selected_job := ""
+## A body of another kind the server holds selected: its kind, id and name ("" without one).
+var selected_kind := ""
+var selected_id := ""
+var selected_name := ""
 var nodes: Array[Dictionary] = []
 var jobs: Array[Dictionary] = []
 var groups: Array[Group] = []
@@ -105,6 +112,9 @@ static func parse(snapshot: Variant) -> Controls:
 	if selected is Dictionary:
 		controls.selected_node = _text(selected.get("node"))
 		controls.selected_job = _text(selected.get("job"))
+		controls.selected_kind = _text(selected.get("kind")).to_lower()
+		controls.selected_id = _text(selected.get("id"))
+		controls.selected_name = _text(selected.get("name"))
 	for row in _rows(snapshot.get("nodes")):
 		controls.nodes.append({"name": _text(row.get("name")), "state": _text(row.get("state")), "reason": _text(row.get("reason")), "partition": _text(row.get("partition"))})
 	for row in _rows(snapshot.get("jobs")):
@@ -114,6 +124,8 @@ static func parse(snapshot: Variant) -> Controls:
 		var group := Group.new()
 		group.id = _text(row.get("id"))
 		group.title = _text(row.get("title"))
+		var kind := _text(row.get("kind")).to_lower()
+		group.kind = kind if kind else "moon"
 		for line in row.get("lines") if row.get("lines") is Array else []:
 			if line is String and line:
 				group.lines.append(line)
@@ -174,12 +186,32 @@ func action_of(id: String) -> Action:
 	return null
 
 
-## The action behind a key (case does not matter); null when no action has it.
-func by_key(key: String) -> Action:
+## The groups for one kind of body.
+func groups_of(kind: String) -> Array[Group]:
+	var result: Array[Group] = []
+	for group in groups:
+		if group.kind == kind:
+			result.append(group)
+	return result
+
+
+## The kind of body an action applies to ("" for an unknown action).
+func kind_of(id: String) -> String:
+	for group in groups:
+		for candidate in group.actions:
+			if candidate.id == id:
+				return group.kind
+	return ""
+
+
+## The action behind a key (case does not matter) among the groups of a kind (every group when
+## the kind is empty); null when no action has it.
+func by_key(key: String, kind: String = "") -> Action:
 	var wanted := key.to_upper()
-	for candidate in actions():
-		if candidate.key == wanted:
-			return candidate
+	for group in (groups_of(kind) if kind else groups):
+		for candidate in group.actions:
+			if candidate.key == wanted:
+				return candidate
 	return null
 
 
@@ -192,6 +224,8 @@ func selection_text() -> String:
 	var parts := PackedStringArray()
 	parts.append("node %s" % selected_node if selected_node else "no node selected")
 	parts.append("job %s" % selected_job if selected_job else "no job selected")
+	if selected_kind and selected_id:
+		parts.append("%s %s" % [selected_kind, selected_name if selected_name else selected_id.substr(0, 8)])
 	return " · ".join(parts)
 
 

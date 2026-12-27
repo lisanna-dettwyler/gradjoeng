@@ -12,6 +12,8 @@ signal host_selected(name: String)
 
 ## Controls whose rectangle shields the view (the controls panel): a click or hover there picks no moon.
 var shields: Array[Control] = []
+## What the pointer is over since the last track: {kind: moon|beacon, id}, {} when nothing.
+var hover := {}
 
 const HIT := 7.0
 const TOOLTIP := Color(0.05, 0.05, 0.1, 0.92)
@@ -82,13 +84,17 @@ static func nearest_spot(spots: Array[Dictionary], point: Vector2) -> Dictionary
 
 func tooltip_under(point: Vector2) -> Array[Dictionary]:
 	var spot := spot_under(point) if not shielded(point) else {}
+	hover = {}
 	if spot.is_empty():
 		return []
 	if spot["job"] != null:
+		hover = {"kind": "moon", "id": spot["moon"].name}
 		return FleetPanel.job_tooltip(spot["job"])
 	if spot.get("source") != null:
+		hover = {"kind": "beacon", "id": spot["source"].id}
 		return Substituters.tooltip(spot["source"])
 	var moon: FleetMoons.Moon = spot["moon"]
+	hover = {"kind": "moon", "id": moon.name}
 	return FleetPanel.host_tooltip(moon.host, _fleet.jobs_on(moon.host).size())
 
 

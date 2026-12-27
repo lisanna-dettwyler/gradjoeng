@@ -76,6 +76,28 @@ func test_disarming_dims_the_buttons_in_the_same_refresh() -> void:
 	panel_.free()
 
 
+func test_panel_shows_only_the_highlighted_kind() -> void:
+	var panel_ := panel()
+	panel_.refresh(100.0)
+	equal(panel_.button_captions().size(), 6, "the server's node: the fleet's six")
+	equal(panel_.highlight_label.text, "selected: slurm node n1")
+	check(not panel_.facts_label.visible and panel_._jobs_title.visible)
+	panel_.desk.set_highlight("evaluation", "e1", "gobgp.nix", PackedStringArray(["evaluation: gobgp.nix", "state: queued", "3 builds · 1 building"]))
+	panel_.refresh(100.0)
+	equal(panel_.button_captions(), PackedStringArray(), "no fleet buttons on an evaluation")
+	equal(panel_.highlight_label.text, "highlighted: evaluation gobgp.nix")
+	equal([panel_.facts_label.visible, panel_.facts_label.text], [true, "evaluation: gobgp.nix\nstate: queued\n3 builds · 1 building"])
+	equal([panel_._group_titles[0].text, panel_._group_lines[0].text], ["EVALUATION", ControlDesk.NO_ACTIONS])
+	check(not panel_._jobs_title.visible, "the node's jobs belong to the fleet kind")
+	panel_.desk.set_highlight("moon", "n2", "n2", PackedStringArray(["slurm node: n2", "state: idle"]))
+	panel_.refresh(100.0)
+	equal(panel_.button_captions().size(), 6)
+	equal(panel_.highlight_label.text, "highlighted: slurm node n2")
+	check(panel_._jobs_title.visible)
+	panel_.tab.free()
+	panel_.free()
+
+
 func test_panel_lists_the_jobs_on_the_selected_node() -> void:
 	var panel_ := panel()
 	panel_.desk.answer("/control/select", true, {"node": "n2", "job": "7"}, 100.0)

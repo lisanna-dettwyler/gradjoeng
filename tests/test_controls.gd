@@ -9,11 +9,11 @@ static func snapshot() -> Dictionary:
 	return {
 		"mode": "dry-run", "armed": true, "armed_for": 170.0, "armed_until": 1000.0, "cluster": "lab (dev)",
 		"hold": false, "hold_mismatch": false, "busy": null, "action": "lab: n1 selected", "result": "",
-		"selected": {"node": "n1", "job": "7"},
+		"selected": {"node": "n1", "job": "7", "kind": "", "id": "", "name": ""},
 		"nodes": [{"name": "n1", "state": "idle", "reason": "none", "partition": "p"}, {"name": "n2", "state": "allocated", "reason": "none", "partition": "p"}],
 		"jobs": [{"id": "7", "partition": "p", "state": "RUNNING", "elapsed": "1:00", "node": "n2", "name": "job7", "user": "u"},
 			{"id": "8", "partition": "p", "state": "PENDING", "elapsed": "0:00", "node": "", "name": "job8", "user": "u"}],
-		"groups": [{"id": "fleet", "title": "FLEET", "lines": ["2 nodes: 1 allocated, 1 idle", "1 running · 1 pending", 7],
+		"groups": [{"id": "fleet", "title": "FLEET", "kind": "moon", "lines": ["2 nodes: 1 allocated, 1 idle", "1 running · 1 pending", 7],
 			"controls": [
 				{"id": "drain", "key": "D", "label": "drain node", "needs": "node", "two_press": false, "mutates": true, "reason": true, "elevated": false, "enabled": true, "hint": "", "armed_left": 0.0},
 				{"id": "resume", "key": "U", "label": "resume node", "needs": "node", "two_press": false, "mutates": true, "enabled": true, "hint": ""},
@@ -65,6 +65,24 @@ func test_parse_tolerates_nothing_and_junk() -> void:
 	equal([junk.selected_node, junk.groups.size(), junk.results.size()], ["", 0, 0])
 	var old := Controls.parse({"selection": {"node": "n9"}})
 	equal(old.selected_node, "n9", "the older field name still reads")
+
+
+func test_groups_carry_a_kind_and_keys_are_looked_up_per_kind() -> void:
+	var controls := Controls.parse({"selected": {"kind": "Evaluation", "id": "e1", "name": "gobgp.nix"}, "groups": [
+		{"id": "fleet", "title": "FLEET", "controls": [{"id": "inspect", "key": "I", "label": "inspect pod", "needs": "node"}]},
+		{"id": "evaluation", "title": "EVALUATION", "kind": "evaluation", "controls": [
+			{"id": "eval_summary", "key": "I", "label": "inspect (failure summary)", "needs": "evaluation"},
+			{"id": "eval_abort", "key": "X", "label": "abort evaluation", "needs": "evaluation", "mutates": true}]}]})
+	equal([controls.groups[0].kind, controls.groups[1].kind], ["moon", "evaluation"], "a group without a kind is the fleet's")
+	equal([controls.selected_kind, controls.selected_id, controls.selected_name], ["evaluation", "e1", "gobgp.nix"])
+	equal(controls.selection_text(), "no node selected · no job selected · evaluation gobgp.nix")
+	equal(controls.groups_of("evaluation").size(), 1)
+	equal(controls.groups_of("build").size(), 0)
+	equal([controls.kind_of("eval_abort"), controls.kind_of("inspect"), controls.kind_of("nope")], ["evaluation", "moon", ""])
+	equal(controls.by_key("i", "evaluation").id, "eval_summary", "a key is looked up among one kind")
+	equal(controls.by_key("I", "moon").id, "inspect")
+	equal(controls.by_key("I").id, "inspect", "every kind: the first")
+	equal(controls.by_key("X", "moon"), null)
 
 
 func test_header_counts_the_armed_window_down() -> void:

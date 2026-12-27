@@ -37,6 +37,14 @@ var panels := PanelStack.new()
 var _press_at := Vector2.INF
 ## Pixels a press may travel and still count as a click rather than a drag.
 const CLICK_SLACK := 4.0
+## The view's bodies are hit-tested for the hover every this many frames (the overlay's moons and
+## beacons every frame), and the builds only while there are at most this many.
+const HOVER_EVERY := 4
+const HOVER_BUILD_LIMIT := 600
+const FACTS_EVERY := 30
+var _hover := {}
+var _hover_tick := 0
+var _highlight_key := ""
 var hide_private_names := false
 
 
@@ -99,6 +107,7 @@ func _process(delta: float) -> void:
 	_watch_link()
 	if control_poll:
 		control_state = controls.header(ApiSource.now())
+	_update_highlight()
 	if controls_panel.visible:
 		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
 	if celestial_list.visible:
@@ -265,12 +274,34 @@ func _on_control_request(path: String, body: Dictionary) -> void:
 		controls_panel.desk.answer(path, false, {"error": "no control server: start with --control-url"}, ApiSource.now())
 
 
-## An answer lands on the desk and the panel redraws at once (the ARMED toggle must not wait for
-## the next poll).
+## An answer lands on the desk (which may hand back the arm that waited for a select: it goes
+## out at once) and the panel redraws at once (the ARMED toggle must not wait for the next poll).
 func _on_control_answer(path: String, ok: bool, answer: Dictionary) -> void:
-	controls_panel.desk.answer(path, ok, answer, ApiSource.now())
+	controls_panel.send(controls_panel.desk.answer(path, ok, answer, ApiSource.now()))
 	if controls_panel.visible:
 		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
+
+
+## What the controls follow: the body under the pointer (a moon or beacon from the overlay every
+## frame, a body of the view every few), else the followed body, else nothing. Its facts are
+## looked up when it changes and refreshed now and then.
+func _update_highlight() -> void:
+	_hover_tick += 1
+	var hover: Dictionary = moon_overlay.hover if moon_overlay.visible else {}
+	if hover.is_empty():
+		if _hover_tick % HOVER_EVERY == 0:
+			var mouse := get_viewport().get_mouse_position()
+			var spot := {} if moon_overlay.shielded(mouse) else Focus.nearest(_spots(world.build_count() <= HOVER_BUILD_LIMIT), mouse)
+			_hover = {"kind": spot["kind"], "id": spot["id"]} if not spot.is_empty() else {}
+		hover = _hover
+	var kind: String = hover["kind"] if not hover.is_empty() else (focus.kind if focus.active() else "")
+	var id: String = hover["id"] if not hover.is_empty() else (focus.id if focus.active() else "")
+	var key := "%s:%s" % [kind, id]
+	if key == _highlight_key and _hover_tick % FACTS_EVERY != 0:
+		return
+	_highlight_key = key
+	var entry := Celestials.describe(world, fleet_moons, kind, id) if kind else null
+	controls_panel.desk.set_highlight(kind, id, entry.name if entry else id, Celestials.facts(world, entry))
 
 
 ## The celestial list's keys: `l` opens or closes it; while it shows, its navigation keys (and Esc)
@@ -338,7 +369,7 @@ func _click(point: Vector2) -> void:
 	focus.toggle(spot["kind"], spot["id"])
 
 
-func _spots() -> Array[Dictionary]:
+func _spots(with_builds: bool = true) -> Array[Dictionary]:
 	var spots: Array[Dictionary] = []
 	_spot(spots, "sun", "", Vector3.ZERO, World.SUN_RADIUS)
 	for worker in world.workers.values():
@@ -349,6 +380,8 @@ func _spots() -> Array[Dictionary]:
 		_spot(spots, "beacon", beacon.id, beacon.position, WorldView.SUBSTITUTER_RADIUS)
 	for evaluation in world.evaluations.values():
 		_spot(spots, "evaluation", evaluation.id, evaluation.position, WorldView.EVALUATION_RADIUS)
+		if not with_builds:
+			continue
 		for build in evaluation.builds.values():
 			_spot(spots, "build", "%s/%s" % [evaluation.id, build.id], build.position, WorldView.BUILD_RADIUS)
 	return spots

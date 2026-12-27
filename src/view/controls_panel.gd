@@ -43,6 +43,9 @@ var _title_row := HBoxContainer.new()
 var _badges: Array[Label] = []
 var _cluster := Label.new()
 var _selection := Label.new()
+## What is highlighted and its read-only facts; the groups below are that kind's.
+var highlight_label := Label.new()
+var facts_label := Label.new()
 var _groups := VBoxContainer.new()
 var _group_titles: Array[Label] = []
 var _group_lines: Array[Label] = []
@@ -87,8 +90,14 @@ func _init() -> void:
 	column.add_child(_title_row)
 	_style(_cluster, 10, DIM)
 	_style(_selection, 11, TEXT)
+	_style(highlight_label, 11, DetectionOverlay.ACCENT, true)
+	highlight_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_style(facts_label, 10, DIM)
+	facts_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_cluster)
 	column.add_child(_selection)
+	column.add_child(highlight_label)
+	column.add_child(facts_label)
 	_groups.add_theme_constant_override("separation", 4)
 	column.add_child(_groups)
 	_style(_jobs_title, 10, DIM)
@@ -220,8 +229,12 @@ func refresh(now: float, failing_for: float = 0.0) -> void:
 	_show_badges(desk.badges(now))
 	_cluster.text = controls.cluster if controls.cluster else "waiting for the control server"
 	_selection.text = controls.selection_text()
-	_show_groups(controls, now)
-	_show_jobs(controls)
+	highlight_label.text = desk.header_text()
+	var facts := desk.facts()
+	facts_label.text = "\n".join(facts)
+	facts_label.visible = not facts.is_empty()
+	_show_groups(desk.groups(), now)
+	_show_jobs(controls, desk.active_kind() == "moon")
 	_show_confirm(now)
 	var notice := desk.notice_text(now)
 	notice_label.text = notice
@@ -261,20 +274,24 @@ func _show_badges(badges: Array[Dictionary]) -> void:
 			_badges[index].add_theme_color_override("font_color", TONES.get(badges[index]["tone"], TEXT))
 
 
-## The groups' titles, live lines and buttons: rebuilt when the set of controls changes, updated otherwise.
-func _show_groups(controls: Controls, now: float) -> void:
+## The shown groups (the highlighted kind's) with their titles, live lines and buttons: rebuilt
+## when the set of controls changes, updated otherwise.
+func _show_groups(groups: Array[Controls.Group], now: float) -> void:
 	var ids: Array[String] = []
-	for action in controls.actions():
-		ids.append(action.id)
-	if ids != _action_ids or controls.groups.size() != _group_titles.size():
-		_rebuild_groups(controls)
-	for index in controls.groups.size():
-		var group := controls.groups[index]
+	var actions: Array[Controls.Action] = []
+	for group in groups:
+		for action in group.actions:
+			ids.append(action.id)
+			actions.append(action)
+	if ids != _action_ids or groups.size() != _group_titles.size():
+		_rebuild_groups(groups)
+	for index in groups.size():
+		var group := groups[index]
 		_group_titles[index].text = group.title
 		_group_lines[index].text = "\n".join(group.lines)
 		_group_lines[index].visible = not group.lines.is_empty()
 	var open := desk.open_pending(now)
-	for action in controls.actions():
+	for action in actions:
 		var button: Button = action_buttons[action.id]
 		var armed := open != null and open.id == action.id
 		button.text = "%s  FIRE %s (%.0f s)" % [action.key, action.label, ceilf(open.left(now))] if armed else action.caption()
@@ -283,7 +300,7 @@ func _show_groups(controls: Controls, now: float) -> void:
 		button.add_theme_stylebox_override("normal", _box(Color(TONES["armed"], 0.35) if armed else Color(1, 1, 1, 0.06), Color(TONES["armed"], 0.9) if armed else Color(1, 1, 1, 0.18)))
 
 
-func _rebuild_groups(controls: Controls) -> void:
+func _rebuild_groups(groups: Array[Controls.Group]) -> void:
 	for child in _groups.get_children():
 		_groups.remove_child(child)
 		child.free()
@@ -291,7 +308,7 @@ func _rebuild_groups(controls: Controls) -> void:
 	_group_lines.clear()
 	action_buttons.clear()
 	_action_ids.clear()
-	for group in controls.groups:
+	for group in groups:
 		var title := _label(group.title, 10, DetectionOverlay.ACCENT, true)
 		_group_titles.append(title)
 		_groups.add_child(title)
@@ -307,13 +324,14 @@ func _rebuild_groups(controls: Controls) -> void:
 			_groups.add_child(button)
 
 
-## The jobs on the selected node, a flat button each: a click selects the job.
-func _show_jobs(controls: Controls) -> void:
+## The jobs on the selected node, a flat button each: a click selects the job. Shown while the
+## panel is on a fleet host.
+func _show_jobs(controls: Controls, shown_kind: bool) -> void:
 	var jobs: Array[Dictionary] = []
-	if controls.selected_node:
+	if controls.selected_node and shown_kind:
 		jobs = controls.jobs_on(controls.selected_node)
 	_jobs_title.text = "jobs on %s" % controls.selected_node if controls.selected_node else "jobs: select a node"
-	_jobs_title.visible = controls.known()
+	_jobs_title.visible = controls.known() and shown_kind
 	while job_buttons.size() < mini(jobs.size(), JOB_ROWS):
 		var button := _button("", 10)
 		button.flat = true

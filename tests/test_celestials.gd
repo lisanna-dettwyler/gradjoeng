@@ -30,6 +30,35 @@ func kinds(listing: Celestials.Listing) -> Array:
 	return listing.rows.map(func(entry: Celestials.Entry) -> String: return entry.kind)
 
 
+func test_describe_finds_one_body_of_every_kind_and_facts_read_it() -> void:
+	var world := world_with_bodies()
+	var moons := moons_with_hosts()
+	equal(Celestials.label_of("moon"), "slurm node")
+	equal(Celestials.label_of("beacon"), "substituter")
+	equal(Celestials.label_of("odd"), "odd")
+	var sun := Celestials.describe(world, moons, "sun", "")
+	equal([sun.kind, sun.name], ["sun", Header.TITLE])
+	equal(Celestials.facts(world, sun), PackedStringArray(["server: %s" % Header.TITLE, "state: server", "1 workers · 1 evaluations · 1 caches"]))
+	var worker := Celestials.describe(world, moons, "worker", "w1")
+	equal(Celestials.facts(world, worker), PackedStringArray(["worker: worker one", "state: connected", "id: w1"]))
+	var moon := Celestials.describe(world, moons, "moon", "arm-0")
+	equal(Celestials.facts(world, moon), PackedStringArray(["slurm node: arm-0", "state: allocated", "4/16 cpus · 1 jobs · copying in"]))
+	equal(Celestials.describe(world, null, "moon", "arm-0"), null, "no fleet: no moon")
+	var evaluation := Celestials.describe(world, moons, "evaluation", "e1")
+	equal(Celestials.facts(world, evaluation), PackedStringArray(["evaluation: gobgp.nix", "state: queued", "3 builds · 1 building · 2 queued", "id: e1"]))
+	var cache := Celestials.describe(world, moons, "cache", "c1")
+	equal([cache.kind, cache.id], ["cache", "c1"])
+	var beacon := Celestials.describe(world, moons, "beacon", "cache.nixos.org")
+	var beacon_facts := Celestials.facts(world, beacon)
+	equal(beacon_facts.slice(0, 3), PackedStringArray(["substituter: cache.nixos.org", "state: upstream cache", "×1 · last hello-2.12"]))
+	check(beacon_facts.size() > 3, "a substituter adds its stats")
+	var build := Celestials.describe(world, moons, "build", "e1/b1")
+	equal(Celestials.facts(world, build), PackedStringArray(["build: build b1", "state: building", "in gobgp.nix", "id: e1/b1"]))
+	equal(Celestials.describe(world, moons, "build", "e1/nope"), null)
+	equal(Celestials.describe(world, moons, "worker", "w9"), null)
+	equal(Celestials.facts(world, null), PackedStringArray())
+
+
 func test_lists_every_kind_in_order_and_keeps_builds_out_without_a_query() -> void:
 	var listing := Celestials.list(world_with_bodies(), moons_with_hosts(), "")
 	equal(kinds(listing), ["sun", "worker", "moon", "moon", "evaluation", "cache", "beacon"])

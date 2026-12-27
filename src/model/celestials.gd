@@ -12,6 +12,8 @@ extends RefCounted
 
 ## Kinds in the order the list shows them.
 const KINDS := ["sun", "worker", "moon", "evaluation", "cache", "beacon", "build"]
+## What each kind is, in the operator's words.
+const LABELS := {"sun": "server", "worker": "worker", "moon": "slurm node", "evaluation": "evaluation", "cache": "cache", "beacon": "substituter", "build": "build"}
 ## Builds listed at most, and only while a query narrows them.
 const BUILD_CAP := 200
 ## The states an evaluation's detail names first.
@@ -43,34 +45,30 @@ var query := ""
 var cursor := 0
 
 
+## What a kind is, in the operator's words (the kind itself when unknown).
+static func label_of(kind: String) -> String:
+	return LABELS.get(kind, kind)
+
+
 ## Every body now, unfiltered, builds included (the caller filters; see list()).
 static func entries(world: World, moons: FleetMoons, with_builds: bool) -> Array[Entry]:
 	var result: Array[Entry] = []
-	result.append(_entry("sun", "", Header.TITLE, "server", "%d workers · %d evaluations · %d caches" % [world.workers.size(), world.evaluations.size(), world.caches.size()]))
+	result.append(_sun(world))
 	for worker in world.workers.values():
-		var state := "offline" if not worker.connected else ("unstable" if worker.unstable else "connected")
-		result.append(_entry("worker", worker.id, world.worker_label(worker), state, worker_detail(worker)))
+		result.append(_worker(world, worker))
 	if moons:
 		for moon in moons.ordered():
-			var host: Fleet.Host = moon.host
-			var detail := "%d/%d cpus · %d jobs" % [host.cpus_alloc, host.cpus_total, host.job_ids.size()] if host else ""
-			if host and host.activity:
-				detail += " · " + host.activity
-			result.append(_entry("moon", moon.name, moon.name, moon.state, detail))
+			result.append(_moon(moon))
 	for evaluation in world.evaluations.values():
-		result.append(_entry("evaluation", evaluation.id, evaluation_name(world, evaluation), evaluation.phase, evaluation_detail(evaluation)))
+		result.append(_evaluation(world, evaluation))
 	for cache in world.caches.values():
-		result.append(_entry("cache", cache.id, world.cache_label(cache), "cache", "binary cache of the instance"))
+		result.append(_cache(world, cache))
 	for beacon in world.substituters.ordered():
-		var detail := "×%d" % maxi(beacon.count, beacon.total)
-		if not beacon.recent.is_empty():
-			detail += " · last " + beacon.recent[0]
-		result.append(_entry("beacon", beacon.id, beacon.display, Substituters.kind_text(beacon.kind), detail))
+		result.append(_beacon(beacon))
 	if with_builds:
 		for evaluation in world.evaluations.values():
-			var owner := evaluation_name(world, evaluation)
 			for build in evaluation.builds.values():
-				result.append(_entry("build", "%s/%s" % [evaluation.id, build.id], world.names.get(build.id, "build %s" % build.id.substr(0, 8)), build.state, "in " + owner))
+				result.append(_build(world, evaluation, build))
 	result.sort_custom(func(a: Entry, b: Entry) -> bool:
 		var ka := KINDS.find(a.kind)
 		var kb := KINDS.find(b.kind)
@@ -93,6 +91,54 @@ static func list(world: World, moons: FleetMoons, query_: String) -> Listing:
 				continue
 		listing.rows.append(entry)
 	return listing
+
+
+## One body by kind and id (a build's id is evaluation/build), as its list row; null when it is
+## not there now.
+static func describe(world: World, moons: FleetMoons, kind: String, id: String) -> Entry:
+	match kind:
+		"sun":
+			return _sun(world)
+		"worker":
+			return _worker(world, world.workers[id]) if world.workers.has(id) else null
+		"moon":
+			if moons:
+				for moon in moons.ordered():
+					if moon.name == id:
+						return _moon(moon)
+		"evaluation":
+			return _evaluation(world, world.evaluations[id]) if world.evaluations.has(id) else null
+		"cache":
+			return _cache(world, world.caches[id]) if world.caches.has(id) else null
+		"beacon":
+			return _beacon(world.substituters.entries[id]) if world.substituters.entries.has(id) else null
+		"build":
+			var evaluation_id := id.get_slice("/", 0)
+			var build_id := id.get_slice("/", 1)
+			if world.evaluations.has(evaluation_id) and world.evaluations[evaluation_id].builds.has(build_id):
+				var evaluation: Bodies.Evaluation = world.evaluations[evaluation_id]
+				return _build(world, evaluation, evaluation.builds[build_id])
+	return null
+
+
+## The read-only facts of a body, one line each: what it is, its state, its detail, its id; a
+## substituter adds its stats.
+static func facts(world: World, entry: Entry) -> PackedStringArray:
+	var lines := PackedStringArray()
+	if entry == null:
+		return lines
+	lines.append("%s: %s" % [label_of(entry.kind), entry.name])
+	if entry.state:
+		lines.append("state: %s" % entry.state)
+	if entry.detail:
+		lines.append(entry.detail)
+	if entry.id and entry.id != entry.name:
+		lines.append("id: %s" % entry.id)
+	if entry.kind == "beacon" and world.substituters.entries.has(entry.id):
+		for line in Substituters.tooltip(world.substituters.entries[entry.id]):
+			if not line["text"] in lines:
+				lines.append(line["text"])
+	return lines
 
 
 static func words_of(query_: String) -> PackedStringArray:
@@ -149,6 +195,42 @@ static func evaluation_detail(evaluation: Bodies.Evaluation) -> String:
 			parts.append("%d %s" % [count, state])
 			named += 1
 	return " · ".join(parts)
+
+
+static func _sun(world: World) -> Entry:
+	return _entry("sun", "", Header.TITLE, "server", "%d workers · %d evaluations · %d caches" % [world.workers.size(), world.evaluations.size(), world.caches.size()])
+
+
+static func _worker(world: World, worker: Bodies.Worker) -> Entry:
+	var state := "offline" if not worker.connected else ("unstable" if worker.unstable else "connected")
+	return _entry("worker", worker.id, world.worker_label(worker), state, worker_detail(worker))
+
+
+static func _moon(moon: FleetMoons.Moon) -> Entry:
+	var host: Fleet.Host = moon.host
+	var detail := "%d/%d cpus · %d jobs" % [host.cpus_alloc, host.cpus_total, host.job_ids.size()] if host else ""
+	if host and host.activity:
+		detail += " · " + host.activity
+	return _entry("moon", moon.name, moon.name, moon.state, detail)
+
+
+static func _evaluation(world: World, evaluation: Bodies.Evaluation) -> Entry:
+	return _entry("evaluation", evaluation.id, evaluation_name(world, evaluation), evaluation.phase, evaluation_detail(evaluation))
+
+
+static func _cache(world: World, cache: Bodies.Cache) -> Entry:
+	return _entry("cache", cache.id, world.cache_label(cache), "cache", "binary cache of the instance")
+
+
+static func _beacon(beacon: Substituters.Entry) -> Entry:
+	var detail := "×%d" % maxi(beacon.count, beacon.total)
+	if not beacon.recent.is_empty():
+		detail += " · last " + beacon.recent[0]
+	return _entry("beacon", beacon.id, beacon.display, Substituters.kind_text(beacon.kind), detail)
+
+
+static func _build(world: World, evaluation: Bodies.Evaluation, build: Bodies.Build) -> Entry:
+	return _entry("build", "%s/%s" % [evaluation.id, build.id], world.names.get(build.id, "build %s" % build.id.substr(0, 8)), build.state, "in " + evaluation_name(world, evaluation))
 
 
 static func _entry(kind: String, id: String, name: String, state: String, detail: String) -> Entry:
