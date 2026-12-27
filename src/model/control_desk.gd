@@ -15,6 +15,9 @@ const PATH_ARM := "/control/arm"
 const PATH_FIRE := "/control/fire"
 const PATH_ARMED := "/control/armed"
 const PATH_SELECT := "/control/select"
+## Seconds between state polls while a fired control's outcome is awaited, and how long at most.
+const OUTCOME_POLL := 1.0
+const OUTCOME_WAIT := 180.0
 ## Seconds a notice stays on the panel.
 const NOTICE_SECONDS := 20.0
 ## The server's own words for a control held back by the toggle.
@@ -43,10 +46,20 @@ var _arm_after_select := ""
 ## Whether this console made the server's selection (a select it sent was taken): only then is
 ## that selection shown, as the fleet controls' target.
 var client_selected := false
+## The control fired (or refused) last: its id and target, the server's log position at the fire,
+## when, and its outcome: "" while the server's RESULT line is awaited, then that line's text; a
+## refusal or a held-back control lands here at once with `ok` false.
+var fired := {}
+## Lines for the feed since the last take: {text, tone}.
+var _news: Array[Dictionary] = []
+## The control of the arm or fire last sent, for a refusal's outcome line.
+var _requested := ""
+var _hurried := -INF
 
 
 func update(snapshot: Controls) -> void:
 	controls = snapshot
+	_take_outcome()
 	if pending and controls.action_of(pending.id) == null:
 		pending = null
 
@@ -106,9 +119,72 @@ func header_text() -> String:
 	return NOTHING_HIGHLIGHTED
 
 
-## The highlighted body's read-only facts (the panel's inspect lines).
+## The highlighted body's read-only facts (the panel's inspect lines); a fleet host's end with its
+## newest inspect, the server's lines under `inspected <time>:`.
 func facts() -> PackedStringArray:
-	return highlight["lines"]
+	var lines := PackedStringArray(highlight["lines"])
+	if highlight["kind"] == "moon":
+		var inspection: Dictionary = controls.inspection_of(highlight["id"])
+		if not inspection.is_empty():
+			lines.append("inspected %s:" % inspection["at"])
+			lines.append_array(inspection["lines"])
+	return lines
+
+
+## The outcome line of a control: "" unless it is the one fired last; `running… N s` until the
+## server's RESULT line for it arrives, then that line's text (a refusal's words at once).
+func outcome_text(id: String, now: float) -> String:
+	if fired.is_empty() or fired["id"] != id:
+		return ""
+	if fired["done"]:
+		return fired["outcome"]
+	return "running… %d s" % int(now - fired["at"])
+
+
+## Whether the control's outcome line is bad news (a failure, a refusal, a held-back control).
+func outcome_error(id: String) -> bool:
+	return not fired.is_empty() and fired["id"] == id and not fired["ok"]
+
+
+## Whether the state should be polled now: once a second while a fired control's outcome is awaited.
+func wants_poll(now: float) -> bool:
+	if fired.is_empty() or fired["done"] or now - fired["at"] > OUTCOME_WAIT or now - _hurried < OUTCOME_POLL:
+		return false
+	_hurried = now
+	return true
+
+
+## The lines for the feed since the last take ({text, tone}), taken once.
+func take_news() -> Array[Dictionary]:
+	var news := _news.duplicate()
+	_news.clear()
+	return news
+
+
+func _outcome(id: String, target: String, outcome: String, ok: bool, done: bool, now: float) -> Dictionary:
+	return {"id": id, "target": target, "since_seq": controls.log_seq, "at": now, "outcome": outcome, "ok": ok, "done": done}
+
+
+## The fired control's RESULT line, once the state carries it: the first RESULT for the control and
+## its target after the FIRE line logged after the fire (older lines are another run's).
+func _take_outcome() -> void:
+	if fired.is_empty() or fired["done"]:
+		return
+	var fire_seq := -1
+	for row in controls.results:
+		var seq: int = row.get("seq", 0)
+		if seq <= fired["since_seq"]:
+			continue
+		var text: String = row["text"]
+		if text.begins_with("FIRE %s %s" % [fired["id"], fired["target"]]):
+			fire_seq = seq
+		elif fire_seq >= 0 and seq > fire_seq and text.begins_with("RESULT %s %s:" % [fired["id"], fired["target"]]):
+			var outcome := text.substr(text.find(":") + 1).strip_edges()
+			fired["outcome"] = outcome
+			fired["ok"] = not (outcome.begins_with("✗") or outcome.contains("failed") or outcome.contains("refused"))
+			fired["done"] = true
+			_news.append({"text": "%s %s: %s" % [fired["id"], fired["target"], outcome], "tone": "good" if fired["ok"] else "bad"})
+			return
 
 
 ## The server's fleet selection, shown only once this console made it: "" otherwise.
@@ -170,10 +246,13 @@ func activate(id: String, now: float) -> Dictionary:
 		awaiting = PATH_SELECT
 		return select
 	if not action.enabled:
-		_notify("%s: %s" % [action.label, action.hint if action.hint else "not available now"], true, now)
+		var why := action.hint if action.hint else "not available now"
+		_notify("%s: %s" % [action.label, why], true, now)
+		fired = _outcome(action.id, highlight["id"], why, false, true, now)
 		return {}
 	pending = null
 	awaiting = PATH_ARM
+	_requested = action.id
 	return {"path": PATH_ARM, "body": {"control": action.id}}
 
 
@@ -207,6 +286,7 @@ func fire(now: float) -> Dictionary:
 	if pending.reason and reason.strip_edges():
 		body["reason"] = reason.strip_edges()
 	awaiting = PATH_FIRE
+	_requested = pending.id
 	return {"path": PATH_FIRE, "body": body}
 
 
@@ -243,10 +323,14 @@ func answer(path: String, ok: bool, answer_: Dictionary, now: float) -> Dictiona
 	if path == awaiting:
 		awaiting = ""
 	if not ok:
+		var error := str(answer_.get("error", "refused"))
 		if path == PATH_ARM or path == PATH_FIRE:
 			pending = null
+			if _requested:
+				fired = _outcome(_requested, str(answer_.get("target", "")), error, false, true, now)
+				_news.append({"text": "%s refused: %s" % [_requested, error], "tone": "bad"})
 		_arm_after_select = ""
-		_notify(str(answer_.get("error", "refused")), true, now)
+		_notify(error, true, now)
 		return {}
 	match path:
 		PATH_ARM:
@@ -257,10 +341,17 @@ func answer(path: String, ok: bool, answer_: Dictionary, now: float) -> Dictiona
 			reason = ""
 			_notify("", false, now)
 		PATH_FIRE:
-			var fired := pending
+			var was := pending
 			pending = null
-			var what := "%s %s" % [str(answer_.get("control", fired.id if fired else "")), str(answer_.get("target", ""))]
-			_notify("FIRE %s sent" % what.strip_edges(), false, now)
+			var id := str(answer_.get("control", was.id if was else _requested))
+			var target := str(answer_.get("target", ""))
+			var what := ("%s %s" % [id, target]).strip_edges()
+			_notify("FIRE %s sent" % what, false, now)
+			var done := Controls._flag(answer_.get("done", false))
+			fired = _outcome(id, target, str(answer_.get("action", "")) if done else "", true, done, now)
+			_news.append({"text": "%s sent" % what, "tone": "text"})
+			if done:
+				_news.append({"text": "%s: %s" % [what, fired["outcome"]], "tone": "good"})
 		PATH_ARMED:
 			controls.armed = Controls._flag(answer_.get("armed", false))
 			controls.armed_for = Controls._number(answer_.get("armed_for"))

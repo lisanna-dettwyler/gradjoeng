@@ -13,7 +13,7 @@ extends RefCounted
 ## Seconds an arm stays open when the server names no window of its own.
 const ARM_SECONDS := 10.0
 ## Newest results kept for the panel.
-const RESULTS := 8
+const RESULTS := 12
 ## The toggle's key and the panel's own key; every action carries its key from the server.
 const KEY_ARMED := "A"
 const KEY_PANEL := "C"
@@ -97,6 +97,10 @@ var groups: Array[Group] = []
 ## Newest last: {at, text}.
 var results: Array[Dictionary] = []
 var poll_error := ""
+## The server's log position at this snapshot (`log_seq`); every result row carries its `seq`.
+var log_seq := 0
+## The newest inspect of each fleet host: {node: {at, ok, summary, lines}}.
+var inspections := {}
 ## When the snapshot arrived (unix seconds); the countdowns run from it.
 var received := 0.0
 
@@ -155,16 +159,31 @@ static func parse(snapshot: Variant) -> Controls:
 				group.actions.append(action)
 		controls.groups.append(group)
 	for row in _rows(snapshot.get("results")):
-		controls.results.append({"at": _text(row.get("at")), "text": _text(row.get("text"))})
+		controls.results.append({"seq": int(_number(row.get("seq"))), "at": _text(row.get("at")), "text": _text(row.get("text"))})
 	if controls.results.size() > RESULTS:
 		controls.results = controls.results.slice(controls.results.size() - RESULTS)
 	controls.poll_error = _text(snapshot.get("poll_error"))
+	controls.log_seq = int(_number(snapshot.get("log_seq")))
+	var inspections: Variant = snapshot.get("inspections")
+	if inspections is Dictionary:
+		for node in inspections:
+			var entry: Variant = inspections[node]
+			if entry is Dictionary:
+				var lines := PackedStringArray()
+				for line in (entry.get("lines") if entry.get("lines") is Array else []):
+					lines.append(str(line))
+				controls.inspections[str(node)] = {"at": _text(entry.get("at")), "ok": _flag(entry.get("ok", false)), "summary": _text(entry.get("summary")), "lines": lines}
 	return controls
 
 
 ## Whether a server has answered at all.
 func known() -> bool:
 	return answered
+
+
+## The newest inspect of a fleet host ({} without one).
+func inspection_of(node: String) -> Dictionary:
+	return inspections.get(node, {})
 
 
 ## Seconds the ARMED toggle still has at `now`, counted down from the snapshot; 0 when off.

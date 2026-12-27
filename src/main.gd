@@ -146,6 +146,8 @@ func _process(delta: float) -> void:
 	_update_highlight()
 	effects.tick(ApiSource.now())
 	effects_overlay.show_effects(effects, _locate, ApiSource.now())
+	if control_poll and controls_panel.desk.wants_poll(ApiSource.now()):
+		control_poll.poll()
 	if controls_panel.visible:
 		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
 	if celestial_list.visible:
@@ -434,6 +436,7 @@ func _open_control(options: Cli) -> void:
 func _on_controls(snapshot: Controls) -> void:
 	controls = snapshot
 	controls_panel.desk.update(snapshot)
+	_control_news()
 
 
 func _on_control_request(path: String, body: Dictionary) -> void:
@@ -447,8 +450,15 @@ func _on_control_request(path: String, body: Dictionary) -> void:
 ## out at once) and the panel redraws at once (the ARMED toggle must not wait for the next poll).
 func _on_control_answer(path: String, ok: bool, answer: Dictionary) -> void:
 	controls_panel.send(controls_panel.desk.answer(path, ok, answer, ApiSource.now()))
+	_control_news()
 	if controls_panel.visible:
 		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
+
+
+## What the desk has for the feed: a fire sent, its outcome, a refusal.
+func _control_news() -> void:
+	for line in controls_panel.desk.take_news():
+		world.note(line["text"], line["tone"])
 
 
 ## What the controls follow: the body under the pointer (a moon or beacon from the overlay every

@@ -173,3 +173,25 @@ func test_panel_opens_without_a_server_and_says_so() -> void:
 	equal(panel_.status_label.text, "waiting for the control server's first answer")
 	panel_.tab.free()
 	panel_.free()
+
+
+func test_the_outcome_line_sits_under_the_fired_control() -> void:
+	var panel_ := panel()
+	panel_.desk.press("i", 100.0)
+	panel_.desk.answer("/control/arm", true, {"control": "inspect", "target": "n1", "confirm": "lab: I inspects n1", "runs": "kubectl get pod w-n1", "seconds": 10.0}, 100.5)
+	panel_.desk.press("I", 101.0)
+	panel_.desk.answer("/control/fire", true, {"control": "inspect", "target": "n1", "started": true}, 101.5)
+	panel_.refresh(103.5)
+	equal(panel_.outcome_labels["inspect"].text, "↳ running… 2 s")
+	check(panel_.outcome_labels["inspect"].visible and not panel_.outcome_labels["drain"].visible, "under the fired control only")
+	var script: GDScript = load("res://tests/test_controls.gd")
+	var snapshot: Dictionary = script.snapshot()
+	snapshot["log_seq"] = 8
+	snapshot["results"] = [{"seq": 7, "at": "11:02PM", "text": "FIRE inspect n1: kubectl get pod w-n1"}, {"seq": 8, "at": "11:02PM", "text": "RESULT inspect n1: ✓ n1: Running · 0 restarts · 3h 2m · has nix-daemon"}]
+	panel_.desk.update(Controls.parse(snapshot))
+	panel_.refresh(104.0)
+	equal(panel_.outcome_labels["inspect"].text, "↳ ✓ n1: Running · 0 restarts · 3h 2m · has nix-daemon")
+	panel_.desk.press("k", 105.0)
+	panel_.refresh(105.0)
+	equal(panel_.outcome_labels["cancel"].text, "↳ select a job", "a held-back control says why under itself")
+	check(not panel_.outcome_labels["inspect"].visible, "one outcome line at a time")

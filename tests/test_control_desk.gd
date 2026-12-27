@@ -246,3 +246,54 @@ func test_a_dispatching_worker_shows_its_role_groups_and_is_selected_before_the_
 	desk_.set_highlight("worker", "w7", "plain", PackedStringArray(), "")
 	var shown := desk_.groups()
 	equal([shown.size(), shown[0].title, shown[0].lines], [1, "WORKER", PackedStringArray([ControlDesk.NO_ACTIONS])], "a worker with no role has no controls yet")
+
+
+func test_the_fired_controls_outcome_shows_under_it_and_reaches_the_feed() -> void:
+	var desk_ := desk()
+	desk_.controls.log_seq = 5
+	equal(desk_.press("i", 100.0), {"path": "/control/arm", "body": {"control": "inspect"}}, "n1 is the server's node already")
+	desk_.answer("/control/arm", true, {"control": "inspect", "target": "n1", "confirm": "lab: I inspects n1", "runs": "kubectl get pod w-n1", "seconds": 10.0}, 100.5)
+	equal(desk_.press("I", 101.0), {"path": "/control/fire", "body": {"control": "inspect"}})
+	desk_.answer("/control/fire", true, {"control": "inspect", "target": "n1", "started": true}, 101.5)
+	equal(desk_.outcome_text("inspect", 103.5), "running… 2 s")
+	equal(desk_.outcome_text("drain", 103.5), "", "only the fired control carries it")
+	check(desk_.wants_poll(102.6) and not desk_.wants_poll(102.9) and desk_.wants_poll(103.7), "the state is polled every second while the outcome is awaited")
+	equal(desk_.take_news(), [{"text": "inspect n1 sent", "tone": "text"}])
+	var script: GDScript = load("res://tests/test_controls.gd")
+	var snapshot: Dictionary = script.snapshot()
+	snapshot["log_seq"] = 5
+	snapshot["results"] = [{"seq": 4, "at": "11:00PM", "text": "RESULT inspect n1: ✗ n1: an old one"}]
+	desk_.update(Controls.parse(snapshot))
+	equal(desk_.outcome_text("inspect", 104.0), "running… 2 s", "a RESULT from before the fire is not this one")
+	snapshot["log_seq"] = 8
+	snapshot["results"] = [{"seq": 6, "at": "11:02PM", "text": "ARM inspect n1: lab: I inspects n1"}, {"seq": 7, "at": "11:02PM", "text": "FIRE inspect n1: kubectl get pod w-n1"},
+		{"seq": 8, "at": "11:02PM", "text": "RESULT inspect n1: ✓ n1: Running · 0 restarts · 3h 2m · has nix-daemon"}]
+	snapshot["inspections"] = {"n1": {"node": "n1", "at": "11:02PM", "ok": true, "summary": "✓ n1: Running · 0 restarts · 3h 2m · has nix-daemon",
+		"lines": ["pod w-n1: Running · ready · 0 restarts · 3h 2m", "has nix-daemon"]}}
+	desk_.update(Controls.parse(snapshot))
+	equal(desk_.outcome_text("inspect", 110.0), "✓ n1: Running · 0 restarts · 3h 2m · has nix-daemon")
+	check(not desk_.outcome_error("inspect") and not desk_.wants_poll(111.0), "landed: no error, no more hurry")
+	equal(desk_.take_news(), [{"text": "inspect n1: ✓ n1: Running · 0 restarts · 3h 2m · has nix-daemon", "tone": "good"}])
+	equal(desk_.take_news(), [], "news is taken once")
+	equal(desk_.facts(), PackedStringArray(["inspected 11:02PM:", "pod w-n1: Running · ready · 0 restarts · 3h 2m", "has nix-daemon"]), "the inspect lines join the host's facts")
+	desk_.set_highlight("moon", "n2", "n2")
+	equal(desk_.facts(), PackedStringArray(), "another host has none")
+
+
+func test_a_refusal_and_a_held_back_control_show_their_reason_under_the_control() -> void:
+	var desk_ := desk()
+	equal(desk_.press("k", 100.0), {}, "cancel needs a job")
+	equal(desk_.outcome_text("cancel", 100.0), "select a job", "the server's own hint, right under the control")
+	check(desk_.outcome_error("cancel"))
+	desk_.press("D", 101.0)
+	desk_.answer("/control/arm", false, {"error": "lab: drain n1 refused: the node is down"}, 101.5)
+	equal(desk_.outcome_text("drain", 102.0), "lab: drain n1 refused: the node is down")
+	check(desk_.outcome_error("drain") and desk_.notice_error)
+	equal(desk_.take_news(), [{"text": "drain refused: lab: drain n1 refused: the node is down", "tone": "bad"}])
+	check(not desk_.wants_poll(102.0), "nothing to wait for")
+	desk_.press("D", 103.0)
+	desk_.answer("/control/arm", true, ARM, 103.5)
+	desk_.press("D", 104.0)
+	desk_.answer("/control/fire", true, {"control": "scale_up", "target": "pool-a", "started": true, "done": true, "action": "hold target 3 -> 4 for 30 min"}, 104.5)
+	equal(desk_.outcome_text("scale_up", 105.0), "hold target 3 -> 4 for 30 min", "a fire the server finished at once carries its action")
+	equal(desk_.take_news(), [{"text": "scale_up pool-a sent", "tone": "text"}, {"text": "scale_up pool-a: hold target 3 -> 4 for 30 min", "tone": "good"}])

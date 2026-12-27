@@ -5,7 +5,8 @@
 class_name ControlsPanel
 extends PanelContainer
 ## The controls panel at the right edge: the ARMED badge, the selection, each control
-## group's live lines and a plain button per control (its dashboard key first), the jobs on the
+## group's live lines and a plain button per control (its dashboard key first) with the fired
+## control's outcome under it, the jobs on the
 ## selected node, the confirm box while an arm is pending (the server's confirm text, the exact
 ## command the fire runs, the countdown, a reason line when the control takes one, FIRE and CANCEL),
 ## the notice and the newest results. Plain and operator-grade: no motion in the action path. The
@@ -52,6 +53,8 @@ var _groups := VBoxContainer.new()
 var _group_titles: Array[Label] = []
 var _group_lines: Array[Label] = []
 var action_buttons := {}
+## The outcome line under each control's button, by control id (shown for the one fired last).
+var outcome_labels := {}
 var _action_ids: Array[String] = []
 var _jobs_title := Label.new()
 var _jobs := VBoxContainer.new()
@@ -302,6 +305,11 @@ func _show_groups(groups: Array[Controls.Group], now: float) -> void:
 		button.disabled = not action.enabled and not armed
 		button.tooltip_text = action.hint if not action.enabled else ("runs on the second press" if action.two_press else "")
 		button.add_theme_stylebox_override("normal", _box(Color(TONES["armed"], 0.35) if armed else Color(1, 1, 1, 0.06), Color(TONES["armed"], 0.9) if armed else Color(1, 1, 1, 0.18)))
+		var outcome: Label = outcome_labels[action.id]
+		var outcome_text := desk.outcome_text(action.id, now)
+		outcome.text = "↳ %s" % outcome_text if outcome_text else ""
+		outcome.visible = outcome_text != ""
+		outcome.add_theme_color_override("font_color", TONES["error"] if desk.outcome_error(action.id) else TEXT)
 
 
 func _rebuild_groups(groups: Array[Controls.Group]) -> void:
@@ -311,6 +319,7 @@ func _rebuild_groups(groups: Array[Controls.Group]) -> void:
 	_group_titles.clear()
 	_group_lines.clear()
 	action_buttons.clear()
+	outcome_labels.clear()
 	_action_ids.clear()
 	for group in groups:
 		var title := _label(group.title, 9, DetectionOverlay.ACCENT, true)
@@ -326,6 +335,11 @@ func _rebuild_groups(groups: Array[Controls.Group]) -> void:
 			action_buttons[action.id] = button
 			_action_ids.append(action.id)
 			_groups.add_child(button)
+			var outcome := _label("", 9, TEXT)
+			outcome.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			outcome.visible = false
+			outcome_labels[action.id] = outcome
+			_groups.add_child(outcome)
 
 
 ## The jobs on the selected node, a flat button each: a click selects the job. Shown while the
