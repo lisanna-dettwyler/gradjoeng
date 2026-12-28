@@ -117,3 +117,67 @@ func test_the_feed_rows_match_the_build_id_too_are_bounded_and_parse() -> void:
 	equal(fleet.cached.size(), 1)
 	equal([fleet.cached[0].build, fleet.cached[0].derivation, fleet.cached[0].at, fleet.cached[0].cache], ["db1", "d1", "t", "main"])
 	equal(Fleet.parse({}).cached.size(), 0)
+
+
+func status(id: String, status_: String) -> Fleet.EvaluationStatus:
+	var row := Fleet.EvaluationStatus.new()
+	row.id = id
+	row.status = status_
+	row.at = "2026-01-01T00:00:00Z"
+	return row
+
+
+func test_a_failed_dot_fades_out_in_its_orbit_over_a_minute_and_a_retry_brings_it_back() -> void:
+	var world := world_with_evaluation()
+	world.apply(Effects.BuildChanged.new("b1", "e1", "building", "db1"))
+	world.apply(Effects.BuildChanged.new("b1", "e1", "failed", "db1"))
+	step(world, 2.0, 0.1)
+	check(build(world).dying and build(world).electron.orbit.radius > 0.0 and not build(world).absorbed and build(world).visible, "it stays in orbit, seen")
+	step(world, World.DEAD_FADE / 2, 1.0)
+	check(build(world).alpha < 1.0 and build(world).alpha > 0.0, "half faded")
+	world.apply(Effects.BuildChanged.new("b1", "e1", "building", "db1"))
+	check(not build(world).dying and build(world).alpha == 1.0, "a retry brings it back whole")
+	world.apply(Effects.BuildChanged.new("b1", "e1", "dependency_failed", "db1"))
+	step(world, World.DEAD_FADE + 1.0, 1.0)
+	equal(build(world), null, "a minute later the dot is gone")
+	equal(world.build_count(), 0)
+	equal(world.evaluations["e1"].state_counts, {"dependency_failed": 1}, "the counts stay exact")
+
+
+func test_an_aborted_evaluation_loses_its_unfinished_dots_at_once_and_draws_none_later() -> void:
+	var world := world_with_evaluation()
+	world.apply(Effects.BuildChanged.new("b1", "e1", "queued", "db1"))
+	world.apply(Effects.BuildChanged.new("b2", "e1", "building", "db2"))
+	world.apply(Effects.BuildChanged.new("b3", "e1", "completed", "db3"))
+	var effects := world.fx.size()
+	world.observe_evaluations([status("e1", "ABORTED".to_lower()), status("e9", "aborted"), status("", "aborted")])
+	equal([world.evaluations["e1"].phase, world.fx.size()], ["aborted", effects], "settled, without fanfare")
+	equal(world.evaluations["e1"].builds.keys(), ["b3"], "the unfinished dots left, the finished one stays")
+	equal(world.evaluations["e1"].state_counts, {"aborted": 2, "completed": 1})
+	check(not world.evaluations.has("e9"), "the feed makes no bodies of its own")
+	world.apply(Effects.BuildChanged.new("b4", "e1", "queued", "db4"))
+	check(not world.evaluations["e1"].builds.has("b4"), "a late queued event of an aborted evaluation draws nothing")
+	world.apply(Effects.BuildChanged.new("b5", "e1", "failed", "db5"))
+	check(world.evaluations["e1"].builds.has("b5"), "a finished one still counts")
+	world.update(World.EVAL_LINGER + World.EVAL_FADE + 1.0)
+	check(not world.evaluations.has("e1"), "the evaluation fades like any finished one")
+	world.apply(Effects.BuildChanged.new("b6", "e1", "building", "db6"))
+	check(not world.evaluations.has("e1"), "nor does it come back for a late building event")
+	world.observe_evaluations([status("e1", "building")])
+	check(not world.evaluations.has("e1"), "a non-terminal row changes nothing")
+
+
+func test_a_live_abort_hides_the_unfinished_dots_too_and_the_feed_settles_a_finished_evaluation_quietly() -> void:
+	var world := world_with_evaluation()
+	world.apply(Effects.BuildChanged.new("b1", "e1", "queued", "db1"))
+	world.apply(Effects.EvaluationChanged.new("e1", "aborted"))
+	equal([world.evaluations["e1"].builds.size(), world.evaluations["e1"].state_counts], [0, {"aborted": 1}])
+	world.apply(Effects.BuildChanged.new("b2", "e1", "building", "db2"))
+	equal(world.evaluations["e1"].builds.size(), 0, "a late building event after a live abort draws nothing")
+	var quiet := world_with_evaluation()
+	quiet.apply(Effects.BuildChanged.new("b1", "e1", "building", "db1"))
+	var effects := quiet.fx.size()
+	quiet.observe_evaluations([status("e1", "completed")])
+	equal([quiet.evaluations["e1"].phase, quiet.fx.size(), quiet.evaluations["e1"].builds.has("b1"), quiet.evaluations["e1"].finished], ["completed", effects, true, true], "settled quietly; the building dot stays with it until it fades")
+	quiet.observe_evaluations([status("e1", "failed")])
+	equal(quiet.evaluations["e1"].phase, "completed", "a finished evaluation is not re-settled")

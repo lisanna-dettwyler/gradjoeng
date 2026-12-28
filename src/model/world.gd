@@ -24,8 +24,9 @@ const SUBSTITUTION_GRACE := 45.0
 ## Builds that streaked from the unknown-source beacon, by substitution key: a row that names
 ## one later moves its streak to the real source.
 const UNNAMED_REMEMBERED := 500
-## Feed rows remembered by derivation build, so a substitution the feed named before the event streaks at once.
-const SUBSTITUTIONS_REMEMBERED := 4000
+## Feed rows remembered by derivation build, so a substitution the feed named before the event streaks at once
+## (a lean feed serves each row once, so the memory spans a busy day).
+const SUBSTITUTIONS_REMEMBERED := 20000
 const EVAL_LINGER := 10.0
 const EVAL_FADE := 3.0
 const EVAL_STALE := 30.0
@@ -58,11 +59,17 @@ const SCORE_HALF := 600.0
 const CACHED_FADE := 1.2
 ## Derivation builds the fleet feed named as cached, remembered at most this many.
 const CACHED_REMEMBERED := 5000
+## Seconds a failed build's dot fades out in its orbit before it leaves (a retry brings it back).
+const DEAD_FADE := 60.0
+## Evaluations the feed or an event said are aborted, remembered so their builds' late events draw nothing.
+const ABORTED_REMEMBERED := 1000
 
 var time := 0.0
 ## The derivation builds (or build ids) the fleet feed reported as stored in a cache, oldest first,
 ## each with the name of the cache that holds it ("" when the feed did not say).
 var cached_ids := {}
+## The evaluations known to be aborted (the feed's rows or an event), newest last.
+var aborted_ids := {}
 var shake := 0.0
 ## The sources substituted builds streak in from (a beacon each, made on first use), how many streaks
 ## came per kind, the feed's rows by derivation build, the builds waiting for the feed to name their
@@ -360,6 +367,10 @@ func _evaluation_changed(change: Effects.EvaluationChanged) -> void:
 	if change.phase == evaluation.phase:
 		return
 	evaluation.phase = change.phase
+	if change.phase == "aborted":
+		_abort_builds(evaluation)
+	elif change.phase not in Bodies.TERMINAL_PHASES:
+		aborted_ids.erase(evaluation.id)
 	if change.phase not in WORKER_PHASES:
 		_send_home(evaluation)
 		SplitEvaluation.merge(self, evaluation)
@@ -379,6 +390,8 @@ func _evaluation_changed(change: Effects.EvaluationChanged) -> void:
 
 func _build_changed(change: Effects.BuildChanged) -> void:
 	var evaluation_id: String = change.evaluation_id if change.evaluation_id else build_owner.get(change.build_id, "")
+	if aborted_ids.has(evaluation_id) and change.state in UNFINISHED_BUILD_STATES:
+		return  # the evaluation is aborted: a late queued or building event draws no dot
 	if not evaluations.has(evaluation_id):
 		if not evaluation_id or change.state not in UNFINISHED_BUILD_STATES:
 			return
@@ -394,6 +407,7 @@ func _build_changed(change: Effects.BuildChanged) -> void:
 	var restarted := build.finished
 	build.state = change.state
 	build.alpha = 1.0
+	build.dead_at = time if change.state in EventParser.BAD else -1.0
 	if not build.finished:
 		build.stored = false
 	if restarted and not build.finished:
@@ -429,6 +443,57 @@ func observe_cached(rows: Array) -> void:
 			cached_ids[row.build] = row.cache
 	while cached_ids.size() > CACHED_REMEMBERED:
 		cached_ids.erase(cached_ids.keys()[0])
+
+
+## The fleet feed's word on the evaluations' status: an evaluation the view holds as active that
+## the feed's database shows finished settles (completed, failed, aborted) without the fanfare of
+## a live transition, and an aborted one loses its unfinished dots at once; later queued or
+## building events of an aborted evaluation draw nothing (the event stream never repeats an
+## abort, so a view that connected after it would keep those dots in orbit for good). The feed
+## makes no bodies of its own.
+func observe_evaluations(rows: Array) -> void:
+	for row in rows:
+		if not row is Fleet.EvaluationStatus or row.id.is_empty():
+			continue
+		if row.status == "aborted":
+			_remember_aborted(row.id)
+		if evaluations.has(row.id) and row.status in Bodies.TERMINAL_PHASES and not evaluations[row.id].finished:
+			_settle(evaluations[row.id], row.status)
+
+
+func _settle(evaluation: Bodies.Evaluation, phase: String) -> void:
+	evaluation.phase = phase
+	evaluation.idle = minf(evaluation.idle, EVAL_LINGER)
+	_send_home(evaluation)
+	SplitEvaluation.merge(self, evaluation)
+	if phase == "aborted":
+		_abort_builds(evaluation)
+	for build in evaluation.builds.values():
+		_send_build_home(evaluation, build)
+
+
+## An aborted evaluation's unfinished builds are aborted too: their dots leave at once, the counts say so.
+func _abort_builds(evaluation: Bodies.Evaluation) -> void:
+	_remember_aborted(evaluation.id)
+	for build in evaluation.builds.values().duplicate():
+		if not build.finished:
+			evaluation.count(build.id, "aborted")
+			build.state = "aborted"
+			_drop_build(evaluation, build)
+
+
+func _remember_aborted(evaluation_id: String) -> void:
+	aborted_ids[evaluation_id] = true
+	while aborted_ids.size() > ABORTED_REMEMBERED:
+		aborted_ids.erase(aborted_ids.keys()[0])
+
+
+## A dot leaves for good (the counts keep the build): nothing its derivation build was tied to stays.
+func _drop_build(evaluation: Bodies.Evaluation, build: Bodies.Build) -> void:
+	_unlink_derivation(build)
+	dispatched.erase(build.derivation_build)
+	assigned_evaluation.erase(build.derivation_build)
+	evaluation.builds.erase(build.id)
 
 
 ## A stored dot leaves: into the binary cache body that holds it when the view has one of that
@@ -723,9 +788,11 @@ func _send_home(evaluation: Bodies.Evaluation) -> void:
 		evaluation.electron.jump(SERVER, server_position, _server_orbit(evaluation.slot, evaluation.group))
 
 
+## A build returns to its evaluation: a finished one falls to the centre (and is absorbed there), an
+## active or a failed one to its orbit (a failed dot fades out there).
 func _send_build_home(evaluation: Bodies.Evaluation, build: Bodies.Build) -> void:
 	var host := evaluation_host(evaluation.id)
-	if build.finished:
+	if build.finished and not build.dying:
 		build.electron.jump(host, follow(evaluation.electron), Orbit.new(0.0, 0.0, 0.0, 0.0))
 	elif build.electron.host != host:
 		build.electron.jump(host, follow(evaluation.electron), _build_orbit(build.index))
@@ -948,6 +1015,11 @@ func _update_evaluations(dt: float) -> void:
 		evaluation.electron.update(dt)
 		SplitEvaluation.update(evaluation, dt)
 		for build in evaluation.builds.values().duplicate():
+			if build.dying:
+				build.alpha = 1.0 - clampf((time - build.dead_at) / DEAD_FADE, 0.0, 1.0)
+				if build.alpha <= 0.0:
+					_drop_build(evaluation, build)  # it failed and faded out: the dot leaves, the counts stay exact
+					continue
 			if build.absorbed and not build.stored and (build.state == "substituted" or cached_ids.has(build.derivation_build) or cached_ids.has(build.id)):
 				_mark_stored(build, "" if build.state == "substituted" else str(cached_ids.get(build.derivation_build, cached_ids.get(build.id, ""))))
 			if build.stored and build.bound:

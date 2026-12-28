@@ -129,7 +129,7 @@ static func mode_color(data: Dictionary) -> Color:
 
 
 ## The card: the caption (HEAL in the mode's colour: green live, amber observe, red off or open;
-## the rule and deny counts; the mode as the badge), then the hour's retry budget as a bar (green,
+## the rule and blacklist counts; the mode as the badge), then the hour's retry budget as a bar (green,
 ## amber past half, red when spent), the breaker as a dot with its count or its end, a pip per
 ## recent decision in its action's colour (a square for an operator's), and the last pass as a
 ## dot: fresh, stale, or in error. The decisions' words are the tooltip.
@@ -138,7 +138,7 @@ static func card(data: Dictionary) -> Dictionary:
 		return {}
 	var rules := int(data.get("rules", 0))
 	var deny := int(data.get("deny", 0))
-	var caption := {"name": "HEAL", "color": mode_color(data), "text": "%s · %d rules · %d denied" % [str(data.get("mode", "")) if data.get("mode", "") else "no mode", rules, deny], "badge": badge_of(data)}
+	var caption := {"name": "HEAL", "color": mode_color(data), "text": "%s · %d rules · %d blacklisted" % [str(data.get("mode", "")) if data.get("mode", "") else "no mode", rules, deny], "badge": badge_of(data)}
 	var rows: Array[Dictionary] = []
 	var used := int(data.get("used", 0))
 	var per_hour := int(data.get("per_hour", 0))

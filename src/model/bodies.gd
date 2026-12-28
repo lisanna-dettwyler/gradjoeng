@@ -118,6 +118,9 @@ class Build:
 	var alpha := 1.0
 	## The id of the binary cache the stored dot flies into ("" while it fades where it is).
 	var bound := ""
+	## World time the build failed (failed, dependency failed, timed out, aborted), -1 while it has
+	## not: the dot fades out in its orbit over World.DEAD_FADE seconds from then and leaves.
+	var dead_at := -1.0
 
 	var position: Vector3:
 		get:
@@ -130,6 +133,10 @@ class Build:
 	var finished: bool:
 		get:
 			return state in EventParser.GOOD or state in EventParser.BAD or state == "skipped"
+
+	var dying: bool:
+		get:
+			return dead_at >= 0.0
 
 	func _init(p_id: String, p_index: int, p_electron: Electron) -> void:
 		id = p_id

@@ -139,7 +139,7 @@ func test_idle_evaluation_despawns_after_30_seconds() -> void:
 	check(not world.evaluations.has("e1"), "despawned")
 
 
-func test_finished_builds_fall_into_their_evaluation() -> void:
+func test_finished_builds_fall_into_their_evaluation_and_failed_ones_fade_in_their_orbit() -> void:
 	for state in ["completed", "substituted", "failed", "dependency_failed", "aborted", "timeout", "skipped"]:
 		var world := World.new()
 		world.apply(queued("e1"))
@@ -153,6 +153,15 @@ func test_finished_builds_fall_into_their_evaluation() -> void:
 		step(world, 1.6)
 		var build: Bodies.Build = evaluation.builds["b1"]
 		equal(build.electron.host, World.evaluation_host("e1"), state)
+		if state in EventParser.BAD:
+			check(build.dying and not build.absorbed and build.electron.orbit.radius > 0.0, "%s fades in its orbit" % state)
+			equal(evaluation.visible_builds().map(func(b): return b.id), ["b1", "b2"], state)
+			for i in int(World.DEAD_FADE) + 2:
+				world.update(1.0)
+				evaluation.idle = 0.0
+			check(not evaluation.builds.has("b1"), "%s: the dot left a minute later" % state)
+			equal(evaluation.state_counts.get(state, 0), 1, "%s: still counted" % state)
+			continue
 		near(build.position.distance_to(evaluation.position), 0.0, 0.01, state)
 		check(build.absorbed, "%s absorbed" % state)
 		equal(evaluation.visible_builds().map(func(b): return b.id), ["b2"], state)
@@ -282,13 +291,19 @@ func test_finished_builds_do_not_board_on_dispatch() -> void:
 	equal(world.evaluations["e1"].builds["b1"].electron.host, "evaluation:e1")
 
 
-func test_finished_evaluation_calls_its_builds_home() -> void:
+func test_finished_evaluation_calls_its_builds_home_and_an_aborted_one_drops_the_unfinished() -> void:
 	var world := World.new()
 	world.apply(queued("e1"))
 	world.apply(Effects.BuildChanged.new("b1", "e1", "building", "d1"))
 	world.apply(Effects.JobDispatched.new("w1", "e1", "d1"))
-	world.apply(Effects.EvaluationChanged.new("e1", "aborted"))
+	world.apply(Effects.EvaluationChanged.new("e1", "completed"))
 	equal(world.evaluations["e1"].builds["b1"].electron.host, "evaluation:e1")
+	var aborted := World.new()
+	aborted.apply(queued("e2"))
+	aborted.apply(Effects.BuildChanged.new("b1", "e2", "building", "d1"))
+	aborted.apply(Effects.JobDispatched.new("w1", "e2", "d1"))
+	aborted.apply(Effects.EvaluationChanged.new("e2", "aborted"))
+	equal([aborted.evaluations["e2"].builds.size(), aborted.evaluations["e2"].state_counts], [0, {"aborted": 1}], "the building dot left at once, counted as aborted")
 
 
 func test_worker_orbits_are_shelled_and_stay_near_the_worker() -> void:
@@ -1108,15 +1123,20 @@ func test_fetch_progress_keeps_the_fetching_phase() -> void:
 		equal(world.evaluations["e1"].phase, "fetching")
 
 
-func test_restarted_build_leaves_the_centre_of_its_evaluation() -> void:
+func test_restarted_build_leaves_the_centre_of_its_evaluation_and_a_restarted_failed_one_is_whole_again() -> void:
 	var world := World.new()
 	world.apply(queued("e1"))
-	world.apply(Effects.BuildChanged.new("b1", "e1", "failed", "d1"))
+	world.apply(Effects.BuildChanged.new("b1", "e1", "completed", "d1"))
 	step(world, 3.0)
 	var build: Bodies.Build = world.evaluations["e1"].builds["b1"]
 	check(build.absorbed, "absorbed")
 	world.apply(Effects.BuildChanged.new("b1", "e1", "queued", "d1"))
 	check(not build.absorbed and build.electron.orbit.radius > 0.0, "orbits again")
+	world.apply(Effects.BuildChanged.new("b1", "e1", "failed", "d1"))
+	step(world, 3.0)
+	check(build.dying and not build.absorbed and build.electron.orbit.radius > 0.0 and build.alpha < 1.0, "fades in its orbit")
+	world.apply(Effects.BuildChanged.new("b1", "e1", "queued", "d1"))
+	check(not build.dying and not build.absorbed and build.alpha == 1.0 and build.electron.orbit.radius > 0.0, "orbits whole again")
 
 
 func test_only_finished_uploads_of_workers_end_the_push_drought() -> void:

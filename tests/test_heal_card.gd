@@ -60,7 +60,7 @@ func test_verdicts_are_looked_up_by_kind_and_id() -> void:
 
 func test_heal_card_rows_are_budget_breaker_verdicts_and_pass() -> void:
 	var card := HealFacts.card(HealFacts.parse(heal()))
-	equal([card["caption"]["name"], card["caption"]["text"], card["caption"]["badge"]], ["HEAL", "live · 26 rules · 5 denied", "LIVE"])
+	equal([card["caption"]["name"], card["caption"]["text"], card["caption"]["badge"]], ["HEAL", "live · 26 rules · 5 blacklisted", "LIVE"])
 	equal(card["caption"]["color"], Palette.TONES["good"])
 	var labels: Array = card["rows"].map(func(row: Dictionary) -> String: return row["label"])
 	equal(labels, ["budget", "breaker", "verdicts", "pass"])

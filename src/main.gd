@@ -437,6 +437,7 @@ func _open_fleet(options: Cli) -> void:
 	fleet_poll = FleetPoll.new(options.fleet_url, options.fleet_poll)
 	fleet_poll.fleet_ready.connect(fleet_panel.show_fleet)
 	fleet_poll.fleet_ready.connect(_on_fleet)
+	fleet_poll.rows_ready.connect(_on_fleet_rows)
 	add_child(fleet_poll)
 
 
@@ -449,8 +450,17 @@ func _on_fleet(snapshot: Fleet) -> void:
 	fleet_moons.observe(snapshot, Time.get_unix_time_from_system())
 	world.observe_substitutions(snapshot.substitutions, snapshot.substitution_sources)
 	world.observe_cached(snapshot.cached)
+	world.observe_evaluations(snapshot.evaluations)
 	controls_panel.set_fleet_jobs(fleet.jobs)
 	celestial_list.queues = fleet.queues
+
+
+## The rows a lean feed serves beside its document: the substitutions and the cached builds.
+func _on_fleet_rows(kind: String, rows: Array) -> void:
+	if kind == "substitutions":
+		world.observe_substitutions(rows)
+	elif kind == "cached":
+		world.observe_cached(rows)
 
 
 ## The control server: its state feeds the header's ops row and the controls panel (which exists

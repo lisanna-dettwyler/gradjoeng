@@ -74,6 +74,15 @@ class Substitution:
 	var cache_id := ""
 
 
+## The status of a recently updated evaluation as the feed's database has it (the feed's
+## `evaluations` rows): the id, the status by name (queued, evaluating, fetching, building,
+## waiting, completed, failed, aborted) and when it last changed.
+class EvaluationStatus:
+	var id := ""
+	var status := ""
+	var at := ""
+
+
 ## A GitHub merge queue the feed serves, one per GitHub-connected project (the feed's
 ## `merge_queues` rows, see README): the project, the repository (`owner/name`) and its branch,
 ## the tasks that point at it, the entries in queue order (each a dictionary: the pull request's
@@ -106,6 +115,11 @@ var substitutions: Array[Substitution] = []
 var substitution_sources: Array[Dictionary] = []
 ## The recent builds whose output a binary cache of the instance holds (the feed's `cached` rows).
 var cached: Array[Cached] = []
+## The feed's word on the recently updated evaluations' status (empty without it).
+var evaluations: Array[EvaluationStatus] = []
+## Whether the feed left the `substitutions` and `cached` lists out (a lean document): the rows
+## come from the feed's `/substitutions` and `/cached` routes instead, see FleetPoll.
+var lean := false
 ## The dispatchers, exec hosts and autoscale numbers the feed serves (empty without them).
 var topology := Topology.new()
 var polled_at := ""
@@ -170,26 +184,11 @@ static func parse(snapshot: Variant) -> Fleet:
 		job.activity_kind = str(row.get("activity_kind", ""))
 		if job.id:
 			fleet.jobs.append(job)
-	for row in _rows(snapshot.get("substitutions")):
-		var substitution := Substitution.new()
-		substitution.build = str(row.get("build", ""))
-		substitution.derivation = str(row.get("derivation", ""))
-		substitution.name = str(row.get("name", ""))
-		substitution.at = str(row.get("at", ""))
-		substitution.source = str(row.get("source", ""))
-		substitution.kind = str(row.get("kind", "")).to_lower()
-		substitution.via = str(row.get("via", ""))
-		substitution.cache_id = str(row.get("cache_id", ""))
-		if substitution.build:
-			fleet.substitutions.append(substitution)
-	for row in _rows(snapshot.get("cached")):
-		var entry := Cached.new()
-		entry.build = str(row.get("build", ""))
-		entry.derivation = str(row.get("derivation", ""))
-		entry.at = str(row.get("at", ""))
-		entry.cache = str(row.get("cache", ""))
-		if entry.build:
-			fleet.cached.append(entry)
+	fleet.substitutions = substitutions_of(snapshot.get("substitutions"))
+	fleet.cached = cached_of(snapshot.get("cached"))
+	fleet.evaluations = evaluations_of(snapshot.get("evaluations"))
+	var lean: Variant = snapshot.get("lean", false)
+	fleet.lean = lean is bool and lean
 	for row in _rows(snapshot.get("substitution_sources")):
 		var source := str(row.get("source", ""))
 		if source:
@@ -215,6 +214,63 @@ static func parse(snapshot: Variant) -> Fleet:
 			fleet.queues.append(queue)
 	fleet.hosts.sort_custom(func(a: Host, b: Host) -> bool: return a.name.naturalnocasecmp_to(b.name) < 0)
 	return fleet
+
+
+## The feed's substitution rows (dictionaries) as Substitution objects, a row without a build dropped.
+static func substitutions_of(list: Variant) -> Array[Substitution]:
+	var result: Array[Substitution] = []
+	for row in _rows(list):
+		var substitution := Substitution.new()
+		substitution.build = str(row.get("build", ""))
+		substitution.derivation = str(row.get("derivation", ""))
+		substitution.name = str(row.get("name", ""))
+		substitution.at = str(row.get("at", ""))
+		substitution.source = str(row.get("source", ""))
+		substitution.kind = str(row.get("kind", "")).to_lower()
+		substitution.via = str(row.get("via", ""))
+		substitution.cache_id = str(row.get("cache_id", ""))
+		if substitution.build:
+			result.append(substitution)
+	return result
+
+
+## The feed's cached rows as Cached objects, a row without a build dropped.
+static func cached_of(list: Variant) -> Array[Cached]:
+	var result: Array[Cached] = []
+	for row in _rows(list):
+		var entry := Cached.new()
+		entry.build = str(row.get("build", ""))
+		entry.derivation = str(row.get("derivation", ""))
+		entry.at = str(row.get("at", ""))
+		entry.cache = str(row.get("cache", ""))
+		if entry.build:
+			result.append(entry)
+	return result
+
+
+## The feed's evaluation rows as EvaluationStatus objects, a row without an id or a status dropped.
+static func evaluations_of(list: Variant) -> Array[EvaluationStatus]:
+	var result: Array[EvaluationStatus] = []
+	for row in _rows(list):
+		var status := EvaluationStatus.new()
+		status.id = str(row.get("id", ""))
+		status.status = str(row.get("status", "")).to_lower()
+		status.at = str(row.get("at", ""))
+		if status.id and status.status:
+			result.append(status)
+	return result
+
+
+## The feed's URL asking for a lean document: `lean=1` joins the query.
+static func lean_url(url: String) -> String:
+	return url + ("&" if "?" in url else "?") + "lean=1"
+
+
+## A route beside the feed's (`/substitutions` beside `/fleet`): the query dropped, the last path segment replaced.
+static func sibling_url(url: String, name: String) -> String:
+	var path := url.get_slice("?", 0).rstrip("/")
+	var cut := path.rfind("/")
+	return (path.left(cut) if cut > path.find("://") + 2 else path) + "/" + name
 
 
 ## One queue entry as the feed serves it, every field typed and present.

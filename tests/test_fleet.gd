@@ -169,3 +169,22 @@ func test_fleet_health_marks_a_stale_feed_calmly_and_writes_one_line_each_way() 
 	equal(health.observe(live, 160.0), [{"text": "fleet feed live again after 50 s", "tone": "good"}], "one line on coming back")
 	equal(health.observe(live, 170.0), [])
 	equal(health.dim(), 1.0)
+
+
+func test_parse_reads_the_evaluations_status_the_lean_mark_and_names_the_routes_beside_the_feed() -> void:
+	var fleet := Fleet.parse({"lean": true, "evaluations": [{"id": "e1", "status": "ABORTED", "at": "2026-01-01T00:00:01Z"}, {"id": "", "status": "building"}, {"id": "e2"}, "junk"]})
+	equal(fleet.lean, true)
+	equal(fleet.evaluations.map(func(row: Fleet.EvaluationStatus) -> Array: return [row.id, row.status, row.at]), [["e1", "aborted", "2026-01-01T00:00:01Z"]])
+	equal([Fleet.parse(snapshot()).lean, Fleet.parse(snapshot()).evaluations.size(), Fleet.parse({"lean": "yes"}).lean], [false, 0, false])
+	equal(Fleet.substitutions_of(snapshot()["substitutions"]).map(func(row: Fleet.Substitution) -> String: return row.build), ["d9", "d8"])
+	equal(Fleet.cached_of([{"build": "db1", "cache": "main"}, {"build": ""}, 3]).map(func(row: Fleet.Cached) -> String: return row.cache), ["main"])
+	equal(Fleet.lean_url("http://h:1/fleet"), "http://h:1/fleet?lean=1")
+	equal(Fleet.lean_url("http://h:1/fleet?x=1"), "http://h:1/fleet?x=1&lean=1")
+	equal(Fleet.sibling_url("http://h:1/fleet?x=1", "cached"), "http://h:1/cached")
+	equal(Fleet.sibling_url("http://h:1/", "substitutions"), "http://h:1/substitutions")
+	equal(Fleet.sibling_url("http://h:1", "substitutions"), "http://h:1/substitutions")
+	var poll := FleetPoll.new("http://h:1/fleet", 5.0)
+	equal(poll.route_url("cached"), "http://h:1/cached?since=")
+	poll.since["cached"] = "2026-01-01T00:00:01Z"
+	equal(poll.route_url("cached"), "http://h:1/cached?since=2026-01-01T00%3A00%3A01Z")
+	poll.free()
