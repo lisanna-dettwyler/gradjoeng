@@ -104,6 +104,10 @@ var log_seq := 0
 var inspections := {}
 ## The smart-retry healer's numbers (HealFacts.parse of the snapshot's `heal` object; {} without one).
 var heal := {}
+## The AUTOVON controls' state (AutovonFacts.parse of the snapshot's `autovon` object; {} without one).
+var autovon := {}
+## The pull request of the merge-queue entry the server holds with its selected queue (0 for none).
+var selected_pr := 0
 ## When the snapshot arrived (unix seconds); the countdowns run from it.
 var received := 0.0
 
@@ -129,6 +133,7 @@ static func parse(snapshot: Variant) -> Controls:
 		controls.selected_id = _text(selected.get("id"))
 		controls.selected_name = _text(selected.get("name"))
 		controls.selected_role = _text(selected.get("role")).to_lower()
+		controls.selected_pr = int(_number(selected.get("pr")))
 	for row in _rows(snapshot.get("nodes")):
 		controls.nodes.append({"name": _text(row.get("name")), "state": _text(row.get("state")), "reason": _text(row.get("reason")), "partition": _text(row.get("partition"))})
 	for row in _rows(snapshot.get("jobs")):
@@ -177,6 +182,7 @@ static func parse(snapshot: Variant) -> Controls:
 					lines.append(str(line))
 				controls.inspections[str(node)] = {"at": _text(entry.get("at")), "ok": _flag(entry.get("ok", false)), "summary": _text(entry.get("summary")), "lines": lines}
 	controls.heal = HealFacts.parse(snapshot.get("heal"))
+	controls.autovon = AutovonFacts.parse(snapshot.get("autovon"))
 	return controls
 
 

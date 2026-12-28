@@ -173,7 +173,8 @@ static func badge_of(data: Dictionary, selected: bool, autovon: Dictionary) -> A
 ## by state, checks or estimate, the state's word and the estimate as the value), the head's
 ## checks as pips (red failing, amber running), the feed's read as a dot (fresh, stale, or the
 ## error), and the AUTOVON controls' state as a dot when the control server reports them. The
-## entries' words are the tooltip; every glyph's hover box carries the entry's facts.
+## entries' words are the tooltip; every glyph's hover box carries the entry's facts. A click on
+## a lane tile picks that entry for the AUTOVON controls (the panel maps the tile to `entries`).
 static func card(data: Dictionary, selected: bool = false, autovon: Dictionary = {}, outlined: int = 0) -> Dictionary:
 	if data.is_empty():
 		return {}
@@ -219,21 +220,23 @@ static func card(data: Dictionary, selected: bool = false, autovon: Dictionary =
 	return {"caption": caption, "rows": rows, "tooltip": words_of(entries)}
 
 
-## The AUTOVON controls' state as a dot: paused amber, a bump running in the accent, else green
-## with the last bump's words (the whole summary in the hover box).
+## The AUTOVON controls' state as a dot (the server's `autovon` object, AutovonFacts.parse): paused
+## amber, a write running in the accent, no controls dim, else green with the picked entry or the
+## last bump's words (the bump log's tail in the hover box).
 static func autovon_row(autovon: Dictionary) -> Dictionary:
 	var last := str(autovon.get("last", ""))
-	var tip := PackedStringArray()
-	if last:
-		tip.append(last.left(120))
-	if str(autovon.get("target", "")):
-		tip.append("target %s" % str(autovon["target"]).left(60))
+	var tip: PackedStringArray = autovon.get("log", PackedStringArray())
+	if tip.is_empty() and last:
+		tip = PackedStringArray([last.left(120)])
+	var picked := AutovonFacts.target_words(autovon)
+	if not autovon.get("enabled", true):
+		return CardRows.dot("autovon", DIM, "no controls", tip)
 	if autovon.get("paused", false):
 		return CardRows.dot("autovon", Header.TONES["warn"], "paused · writes refused", tip)
 	if str(autovon.get("busy", "")):
 		return CardRows.dot("autovon", DetectionOverlay.ACCENT, str(autovon["busy"]).left(40), tip)
-	if not autovon.get("enabled", true):
-		return CardRows.dot("autovon", DIM, "no controls", tip)
+	if picked:
+		return CardRows.dot("autovon", Palette.TONES["good"], "live · picked %s" % picked.left(30), tip)
 	return CardRows.dot("autovon", Palette.TONES["good"], ("live · " + last.left(36)) if last else "live · no bump yet", tip)
 
 

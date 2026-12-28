@@ -6,8 +6,8 @@ class_name TreeLayout
 extends RefCounted
 ## The tree view: every body in one indented tree in screen space, the server at the root; under
 ## it the workers, each with the fleet hosts it dispatches to and its guests; the hosts without a
-## dispatcher; the binary caches; the substituters; the evaluations newest first, each with its
-## builds while they fit. The rows keep a fixed pitch in one column, the pitch shrinking and then
+## dispatcher; the binary caches; the substituters; the merge queues; the evaluations newest
+## first, each with its builds while they fit. The rows keep a fixed pitch in one column, the pitch shrinking and then
 ## more columns opening when they outgrow it. The bodies glide between their orbits and their
 ## rows: `blend` runs from 0 (the solar system) to 1 (the tree), every body's position reads
 ## through `at` (its orbit eased toward its row's place in the world, the row projected at the
@@ -22,7 +22,7 @@ const INDENT := 22.0
 const LEFT := 12.0
 const LABEL_GAP := 6.0
 ## Body radii in the tree, in pixels, per kind; a fleet moon's follows its size.
-const PIXELS := {"sun": 7.0, "worker": 6.0, "cache": 6.0, "beacon": 5.0, "evaluation": 4.5, "moon": 4.5, "vm": 3.5, "build": 3.0}
+const PIXELS := {"sun": 7.0, "worker": 6.0, "cache": 6.0, "beacon": 5.0, "queue": 5.5, "evaluation": 4.5, "moon": 4.5, "vm": 3.5, "build": 3.0}
 const MOON_PIXELS := Vector2(3.5, 5.5)
 ## Seconds a row takes to glide to a new place when the tree reflows.
 const REFLOW := 0.25
@@ -159,6 +159,11 @@ static func rows(world: World, fleet: Fleet, moons: FleetMoons, limit: int) -> A
 		_row(result, "cache", cache.id, 1, ROOT, world.cache_label(cache), Palette.CACHE, "binary cache · %d fetched" % world.substituters.folded_count(cache.id))
 	for beacon in world.substituters.ordered():
 		_row(result, "beacon", beacon.id, 1, ROOT, beacon.display, beacon.color, "%d fetched · %s" % [beacon.count, Substituters.kind_text(beacon.kind)])
+	var queues: Array = fleet.queues.duplicate()
+	queues.sort_custom(func(a: Fleet.Queue, b: Fleet.Queue) -> bool: return a.label.naturalnocasecmp_to(b.label) < 0)
+	for queue in queues:
+		if queue.repo:
+			_row(result, "queue", queue.repo, 1, ROOT, queue.label if queue.label else queue.repo, Palette.kind("queue"), "merge queue · %d queued · %s" % [maxi(queue.total, queue.entries.size()), queue.branch])
 	var evaluations := world.evaluations.values()
 	evaluations.sort_custom(func(a: Bodies.Evaluation, b: Bodies.Evaluation) -> bool: return a.born > b.born if a.born != b.born else a.id < b.id)
 	var room := limit - result.size() - evaluations.size()

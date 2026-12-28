@@ -61,6 +61,9 @@ const BUILDING_SPIN := 2.6
 const BUILDING_RING := 2.3
 const SUBSTITUTER_RADIUS := 1.1
 const SUBSTITUTER_TEXT := 1.0
+## The merge queues' lanes in the band: their radius for the hit test and their text.
+const QUEUE_RADIUS := 1.4
+const QUEUE_TEXT := 1.0
 
 var glows := SpriteBatch.new(GLOW_SHADER)
 var bodies := SpriteBatch.new(BODY_SHADER)
@@ -78,6 +81,11 @@ var chromosphere := MeshInstance3D.new()
 var lens := ColorRect.new()
 var satellites := {}
 var stacks := {}
+var lanes := {}
+## The merge queues (Fleet.Queue) and their bodies (QueueBodies), handed over by the owner with
+## every fleet feed; the lanes draw from both.
+var queues: Array = []
+var queue_bodies: QueueBodies = null
 var eye := Vector3.ZERO
 ## The tree view: the same bodies without the flash (no glow, comets, trails, sparks,
 ## prominences, sky or lens), two-tone discs in muted colours, no labels of its own (the
@@ -151,6 +159,7 @@ func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	_server(world)
 	_caches(world)
 	_substituters(world)
+	_queues()
 	_workers(world)
 	_evaluations(world)
 	_vms(world)
@@ -528,6 +537,41 @@ func _substituters(world: World) -> void:
 		shown[entry.id] = true
 	for id in stacks:
 		stacks[id].visible = shown.has(id)
+
+
+## The merge queues as lanes in the band beyond the caches: the cells from the head in the
+## entries' state colours, a glow that swells as the queue changes, the depth above and the
+## project beneath; a lane whose queue left the feed is hidden.
+func _queues() -> void:
+	var shown := {}
+	if queue_bodies:
+		var by_repo := {}
+		for queue in queues:
+			by_repo[queue.repo] = queue
+		for body in queue_bodies.ordered():
+			var queue: Fleet.Queue = by_repo.get(body.id)
+			var at: Vector3 = body.position
+			var flash: float = 0.0 if flat else body.flash
+			var colors := []
+			if queue:
+				for index in mini(queue.entries.size(), QueueLane.SLOTS):
+					colors.append(tint(QueueFacts.color_of(str(queue.entries[index].get("state", "")))))
+			var color := tint(colors[0] if not colors.is_empty() else Palette.kind("queue"))
+			glows.add(at, 1.2 + flash * 1.8, Palette.shade(color, 0.2 + flash * 0.7))
+			_lane(body.id).place(at, flash, colors, QueueLane.SIZE * TreeLayout.radius("queue", QUEUE_RADIUS) / QUEUE_RADIUS)
+			var depth := "%d queued" % (maxi(queue.total, queue.entries.size()) if queue else 0) if queue and queue.known else "no read"
+			labels.show_text(depth, at + Vector3.UP * 1.5, Color(color, 0.6 + flash * 0.4), QUEUE_TEXT * 0.85)
+			labels.show_text(body.label, at + Vector3.DOWN * 1.7, Color(Palette.kind("queue"), 0.5 + flash * 0.5), QUEUE_TEXT)
+			shown[body.id] = true
+	for id in lanes:
+		lanes[id].visible = shown.has(id)
+
+
+func _lane(repo: String) -> QueueLane:
+	if not lanes.has(repo):
+		lanes[repo] = QueueLane.new()
+		add_child(lanes[repo])
+	return lanes[repo]
 
 
 func _stack(source_id: String) -> CacheStack:

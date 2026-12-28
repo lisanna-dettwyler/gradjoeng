@@ -37,7 +37,7 @@ const JOB_ROWS := 6
 ## Lines an outcome shows under its control before an ellipsis (the whole text is in the feed).
 const OUTCOME_LINES := 3
 ## The groups drawn as a card in place of their lines (see _group_card_of).
-const CARD_GROUPS := ["heal"]
+const CARD_GROUPS := ["heal", "autovon"]
 ## Pixels a page key leaves of the previous page.
 const PAGE_OVERLAP := 20.0
 const TEXT := Color("e6e6f5")
@@ -159,6 +159,7 @@ func _init() -> void:
 	column.add_child(highlight_label)
 	column.add_child(facts_label)
 	column.add_child(card)
+	card.cell_clicked.connect(_on_card_cell)
 	column.add_child(queue_card)
 	_groups.add_theme_constant_override("separation", 3)
 	column.add_child(_groups)
@@ -461,7 +462,7 @@ func card_shown() -> bool:
 
 ## The panel's copy buttons: the cards', the output pane's, the confirm box's.
 func copy_buttons() -> Array:
-	var buttons := [card.copy_button, job_card.copy_button, output.copy_all, output.copy_page, runs_copy]
+	var buttons := [card.copy_button, queue_card.copy_button, job_card.copy_button, output.copy_all, output.copy_page, runs_copy]
 	for group_card in group_cards.values():
 		buttons.append(group_card.copy_button)
 	return buttons
@@ -536,7 +537,9 @@ func _card_of(controls: Controls) -> Dictionary:
 		"beacon":
 			return BeaconFacts.card(card_data)
 		"queue":
-			return QueueFacts.card(card_data, controls.selected_kind == "queue" and controls.selected_id == id)
+			var selected := controls.selected_kind == "queue" and controls.selected_id == id
+			var picked := desk.pick_number(id)
+			return QueueFacts.card(card_data, selected, controls.autovon, picked if picked > 0 else (controls.selected_pr if selected else 0))
 	return {}
 
 
@@ -555,7 +558,24 @@ func _extra_card_of() -> Dictionary:
 func _group_card_of(group: Controls.Group) -> Dictionary:
 	if group.id == "heal":
 		return HealFacts.card(desk.controls.heal)
+	if group.id == "autovon":
+		return AutovonFacts.card(desk.controls.autovon)
 	return {}
+
+
+## A click on a cell of the body's card: on a merge queue's lane (its first row) the tile's entry
+## is picked and the server asked to hold it (ControlDesk.pick_entry).
+func _on_card_cell(key: String) -> void:
+	if card_kind != "queue":
+		return
+	var parts := key.split(":")
+	if parts.size() != 2 or parts[0] != "0" or not parts[1].is_valid_int():
+		return
+	var entries: Array = card_data.get("entries", [])
+	var index := int(parts[1])
+	if index < 0 or index >= entries.size():
+		return
+	send(desk.pick_entry(str(card_data.get("id", "")), str(card_data.get("label", card_data.get("id", ""))), entries[index]))
 
 
 ## When an arm's confirm box or a fire's outcome appears, it scrolls into view (two frames on,
@@ -633,7 +653,9 @@ func _show_groups(groups: Array[Controls.Group], now: float) -> void:
 		button.text = "%s  FIRE %s (%.0f s)" % [action.key, action.label, ceilf(open.left(now))] if armed else action.caption()
 		button.disabled = not desk.usable(action) and not armed
 		button.tooltip_text = desk.usable_hint(action)
-		button.add_theme_stylebox_override("normal", _box(Color(TONES["armed"], 0.35) if armed else Color(1, 1, 1, 0.06), Color(TONES["armed"], 0.9) if armed else Color(1, 1, 1, 0.18)))
+		var fill := Color(TONES["armed"], 0.35) if armed else (Color(TONES["error"], 0.16) if action.elevated else Color(1, 1, 1, 0.06))
+		var edge := Color(TONES["armed"], 0.9) if armed else (Color(TONES["error"], 0.7) if action.elevated else Color(1, 1, 1, 0.18))
+		button.add_theme_stylebox_override("normal", _box(fill, edge))
 		var outcome: Label = outcome_labels[action.id]
 		var outcome_text := desk.outcome_text(action.id, now)
 		outcome.text = "↳ %s" % outcome_text if outcome_text else ""

@@ -23,6 +23,10 @@ const MAX_CELLS := 24
 const FONT_SIZE := 9
 const BACK := Color(1, 1, 1, 0.1)
 
+## A left click on a drawn cell: its key (cells_of), for the owner (a merge queue's lane tile
+## picks that entry).
+signal cell_clicked(key: String)
+
 var card := {}
 ## The caption's copy button: shown when the card names a `copy` ({what, text}).
 var copy_button := CopyButton.new()
@@ -50,6 +54,14 @@ func show_card(p_card: Dictionary) -> void:
 
 func _place_copy() -> void:
 	copy_button.position = Vector2(size.x - CopyButton.SIZE, 0.0)
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var cell := cell_at(event.position)
+		if not cell.is_empty():
+			cell_clicked.emit(str(cell["key"]))
+			accept_event()
 
 
 ## The hover cells of a card laid out `width` wide: {key, rect, lines} per caption, bar, pip, tile,

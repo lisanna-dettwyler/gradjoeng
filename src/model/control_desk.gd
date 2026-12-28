@@ -45,6 +45,10 @@ var awaiting := ""
 var highlight := {"kind": "", "id": "", "name": "", "lines": PackedStringArray(), "role": ""}
 ## An arm that waits for the server to take the highlighted body as its selection first.
 var _arm_after_select := ""
+## The merge-queue entry the operator picked on a queue's lane (a click): the queue's id and the
+## entry's number, title, state and position; the server takes it with the queue's select, and
+## the entry controls (the bump, remove, re-queue, the direct merge) run on it. {} for none.
+var pick := {}
 ## Whether this console made the server's selection (a select it sent was taken): only then is
 ## that selection shown, as the fleet controls' target.
 ## The control fired (or refused) last: its id and target, the server's log position at the fire,
@@ -298,9 +302,39 @@ func _selection_for(action: Controls.Action) -> Dictionary:
 		return select_node(highlight["id"])
 	if kind == "worker" and action.needs in ["partition", "exec_host"] and controls.selected_id != highlight["id"]:
 		return select_worker(highlight["id"], highlight["name"])
+	if kind == "queue" and (controls.selected_id != highlight["id"] or controls.selected_pr != pick_number(highlight["id"])):
+		return select_queue(highlight["id"], highlight["name"])
 	if action.needs in BODY_NEEDS and controls.selected_id != highlight["id"]:
 		return select_body(kind, highlight["id"], highlight["name"])
 	return {}
+
+
+## The number of the entry picked on this queue's lane (0 for none, or a pick on another queue).
+func pick_number(queue_id: String) -> int:
+	return int(pick.get("number", 0)) if str(pick.get("id", "")) == queue_id else 0
+
+
+## A click on an entry of the highlighted queue's lane: the pick, and the select that hands it to
+## the server ({} when the server holds it already). The entry: {number, title, state, position}.
+func pick_entry(queue_id: String, queue_name: String, entry: Dictionary) -> Dictionary:
+	pick = {"id": queue_id, "number": int(entry.get("number", 0)), "title": str(entry.get("title", "")), "state": str(entry.get("state", "")), "position": int(entry.get("position", 0))}
+	if controls.selected_kind == "queue" and controls.selected_id == queue_id and controls.selected_pr == pick["number"]:
+		return {}
+	if awaiting:
+		return {}
+	awaiting = PATH_SELECT
+	return select_queue(queue_id, queue_name)
+
+
+## A merge queue (its repository) as the server's target, with the entry picked on its lane.
+func select_queue(id: String, name: String) -> Dictionary:
+	var body := {"kind": "queue", "id": id, "name": name}
+	if pick_number(id) > 0:
+		body["pr"] = pick["number"]
+		body["title"] = pick["title"]
+		body["state"] = pick["state"]
+		body["position"] = pick["position"]
+	return {"path": PATH_SELECT, "body": body}
 
 
 ## The second press: the fire, with the reason line when the action carries one.
@@ -404,6 +438,7 @@ func answer(path: String, ok: bool, answer_: Dictionary, now: float) -> Dictiona
 			controls.selected_id = str(answer_.get("id", controls.selected_id))
 			controls.selected_name = str(answer_.get("name", controls.selected_name))
 			controls.selected_role = str(answer_.get("role", controls.selected_role)).to_lower()
+			controls.selected_pr = int(Controls._number(answer_.get("pr", controls.selected_pr)))
 			if _arm_after_select:
 				var next := _arm_after_select
 				_arm_after_select = ""

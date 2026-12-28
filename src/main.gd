@@ -15,6 +15,8 @@ var paused := false
 var file_source: FileSource
 var rig: CameraRig
 var view: WorldView
+## The merge queues as bodies in the band (QueueBodies): placed from every fleet feed.
+var queue_bodies := QueueBodies.new()
 var hud: Hud
 var metrics: MetricsPoll
 var directory: NameDirectory
@@ -139,6 +141,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if not paused:
 		world.update(minf(delta, MAX_STEP))
+		queue_bodies.tick(minf(delta, MAX_STEP))
 	transmission.update(delta)
 	focus.update(delta, Vector3.ZERO if flat else _focused_position())
 	rig.anchor = focus.centre
@@ -294,6 +297,8 @@ func _radius_of(kind: String, id: String) -> float:
 			return TreeLayout.radius("moon", size, TreeLayout.moon_pixels(size))
 		"beacon":
 			return TreeLayout.radius("beacon", WorldView.SUBSTITUTER_RADIUS)
+		"queue":
+			return TreeLayout.radius("queue", WorldView.QUEUE_RADIUS)
 	return 1.0
 
 
@@ -453,6 +458,9 @@ func _on_fleet(snapshot: Fleet) -> void:
 	world.observe_evaluations(snapshot.evaluations)
 	controls_panel.set_fleet_jobs(fleet.jobs)
 	celestial_list.queues = fleet.queues
+	queue_bodies.place(fleet.queues, world.time)
+	view.queues = fleet.queues
+	view.queue_bodies = queue_bodies
 
 
 ## The rows a lean feed serves beside its document: the substitutions and the cached builds.
@@ -736,6 +744,9 @@ func _spots(with_builds: bool = true) -> Array[Dictionary]:
 	var beacon_radius := _radius_of("beacon", "")
 	for beacon in world.substituters.ordered():
 		_spot(spots, "beacon", beacon.id, beacon.position, beacon_radius)
+	var queue_radius := _radius_of("queue", "")
+	for body in queue_bodies.ordered():
+		_spot(spots, "queue", body.id, body.position, queue_radius)
 	var evaluation_radius := _radius_of("evaluation", "")
 	var build_radius := _radius_of("build", "")
 	for evaluation in world.evaluations.values():
@@ -797,6 +808,9 @@ func _position_of(kind: String, id: String) -> Variant:
 		"beacon":
 			if world.substituters.entries.has(id):
 				return world.substituters.entries[id].position
+		"queue":
+			if queue_bodies.has(id):
+				return queue_bodies.position_of(id)
 	return null
 
 
