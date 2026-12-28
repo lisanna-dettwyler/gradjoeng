@@ -19,7 +19,11 @@ const MARGIN := Vector2(14, 8)
 const HEADER := 20.0
 const ROW_LABEL := 52.0
 const TILE := Vector2(64, 36)
+## The narrowest tile that still carries its host's name; below it (down to TILE_FLOOR, when the
+## rows would pass MAX_ROWS otherwise) the name is read by hovering.
 const TILE_MIN_WIDTH := 40.0
+const TILE_FLOOR := 20.0
+const MAX_ROWS := 3
 const GAP := 5.0
 const NAME_SIZE := 9
 const ROW_HEIGHT := TILE.y + NAME_SIZE + 8.0
@@ -143,18 +147,24 @@ static func height_for(rows: int) -> float:
 static func tile_width(available: float, columns: int) -> float:
 	if columns < 1:
 		return TILE.x
-	return clampf((available + GAP) / columns - GAP, TILE_MIN_WIDTH, TILE.x)
+	return clampf((available + GAP) / columns - GAP, TILE_FLOOR, TILE.x)
 
 
 ## The tiles per row for `count` hosts in `available` pixels: all on one row while each keeps
-## TILE_MIN_WIDTH, else as many rows as that takes, the hosts spread evenly over them.
+## TILE_MIN_WIDTH, else as many rows as that takes, the hosts spread evenly over them; past
+## MAX_ROWS the tiles narrow (to TILE_FLOOR at the least, nameless) so the band keeps its height
+## and the view its room.
 static func columns_for(available: float, count: int) -> int:
 	if count < 1:
 		return 0
 	var most := maxi(1, floori((available + GAP) / (TILE_MIN_WIDTH + GAP)))
 	if count <= most:
 		return count
-	return ceili(float(count) / ceili(float(count) / most))
+	var rows := ceili(float(count) / most)
+	if rows > MAX_ROWS:
+		var tight := maxi(1, floori((available + GAP) / (TILE_FLOOR + GAP)))
+		rows = maxi(MAX_ROWS, ceili(float(count) / tight))
+	return ceili(float(count) / rows)
 
 
 static func rows_for(available: float, count: int) -> int:
@@ -576,7 +586,8 @@ func _draw_tile(host: Fleet.Host, rect: Rect2, now: float) -> void:
 		var puck_alpha := (0.55 + 0.45 * beat) * (QUIET if quiet else 1.0) * dim
 		draw_circle(center, PUCK + PUCK_PULSE * beat, Color(Palette.PROGRESS, puck_alpha))
 		_pucks.append({"center": center, "job": jobs[index]})
-	draw_string(Hud.monospace(), Vector2(rect.position.x, rect.end.y + NAME_SIZE + 3.0), _name_text(host.name, rect.size.x), HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE, Color(TEXT, alpha))
+	if rect.size.x >= TILE_MIN_WIDTH:
+		draw_string(Hud.monospace(), Vector2(rect.position.x, rect.end.y + NAME_SIZE + 3.0), _name_text(host.name, rect.size.x), HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE, Color(TEXT, alpha))
 	_tiles.append({"rect": rect, "host": host})
 
 

@@ -33,7 +33,7 @@ func test_the_band_is_a_strip_until_its_details_open() -> void:
 func test_tile_width_fills_then_clamps() -> void:
 	near(FleetPanel.tile_width(1000.0, 4), FleetPanel.TILE.x)
 	near(FleetPanel.tile_width(500.0, 10), (500.0 + FleetPanel.GAP) / 10 - FleetPanel.GAP)
-	near(FleetPanel.tile_width(100.0, 50), FleetPanel.TILE_MIN_WIDTH)
+	near(FleetPanel.tile_width(100.0, 50), FleetPanel.TILE_FLOOR, 1e-6, "never narrower than the floor")
 	near(FleetPanel.tile_width(100.0, 0), FleetPanel.TILE.x)
 
 
@@ -237,6 +237,11 @@ func test_a_big_fleet_wraps_its_tiles_onto_more_rows_so_every_name_reads() -> vo
 	equal(FleetPanel.rows_for(1920.0, 64), 2, "sixty-four take two rows at 1920")
 	equal(FleetPanel.columns_for(1920.0, 64), 32, "spread evenly over them")
 	equal(FleetPanel.rows_for(1200.0, 64), 3)
+	equal(FleetPanel.rows_for(1200.0, 128), FleetPanel.MAX_ROWS, "128 hosts: the rows stop at the cap")
+	var narrow := FleetPanel.columns_for(1200.0, 128)
+	equal(narrow, 43, "and the tiles narrow to fit")
+	check(FleetPanel.tile_width(1200.0, narrow) < FleetPanel.TILE_MIN_WIDTH and FleetPanel.tile_width(1200.0, narrow) >= FleetPanel.TILE_FLOOR, "nameless tiles above the floor")
+	equal(FleetPanel.rows_for(1200.0, 400), 9, "past what the floor holds in three rows (48 a row), more rows")
 	equal(FleetPanel.columns_for(100.0, 0), 0)
 	var fleet := Fleet.parse({"nodes": many_hosts(64, "x86", "x86_64") + many_hosts(1, "arm", "aarch64")})
 	equal(FleetPanel.rows_of(fleet, 1280.0), 1 + FleetPanel.rows_for(1280.0 - FleetPanel.MARGIN.x - FleetPanel.ROW_LABEL - FleetPanel.MARGIN.x, 64))

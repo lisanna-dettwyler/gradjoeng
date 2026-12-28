@@ -40,11 +40,12 @@ const LOCAL_SPIN := 0.22
 const LOCAL_TILT := 0.42
 const REPARENT := 4.0
 ## A crowd shares its ring in shells: SPACING world units along a shell per moon (at scale 1), the
-## shells SHELL_GAP apart, each turned a little against the last. A crowd whose shells outgrow
-## their room shrinks its moons, by SCALE_STEP at a time, never below SCALE_MIN (then the shells
+## shells SHELL_GAP apart, each turned a little against the last; both clear the largest moon's
+## activity ring (SIZE_MAX * ACTIVITY_REACH * 2 = 4.6 across). A crowd whose shells outgrow their
+## room shrinks its moons, by SCALE_STEP at a time, never below SCALE_MIN (then the shells
 ## overflow). The pool rings at the centre may reach POOL_LIMIT (inside the worker ring).
-const SPACING := 4.0
-const SHELL_GAP := 2.8
+const SPACING := 4.6
+const SHELL_GAP := 4.2
 const SHELL_TURN := 0.37
 const SCALE_MIN := 0.45
 const SCALE_STEP := 0.08
