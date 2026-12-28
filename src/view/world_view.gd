@@ -36,8 +36,10 @@ const BUILD_RADIUS := 0.17
 const SHARD_RADIUS := 0.26
 const MOON_RADIUS := 0.5
 const MOTE_RADIUS := 0.09
-## A moon's activity ring: its sprite's radius over the moon's (the bands sit just outside the limb).
+## A moon's activity ring: its sprite's radius over the moon's (the bands sit just outside the limb),
+## and the band's outer edge over the sprite's radius, as the ring shader draws it.
 const ACTIVITY_REACH := 2.0
+const ACTIVITY_OUTER := 0.95
 ## The show environment's tonemap exposure; the activity ring undoes it to keep its colours.
 const SHOW_EXPOSURE := 5.2
 ## A moon's name in a crowd: its text shrinks with the moon, to this share at the least.
@@ -816,6 +818,12 @@ static func activity_of(moon: FleetMoons.Moon) -> PackedByteArray:
 	return FleetMoons.packed_of(moon)
 
 
+## A moon's radius as drawn now: its size at its crowd's scale, in the tree its row's pixels.
+static func moon_radius(moon: FleetMoons.Moon) -> float:
+	var scaled: float = moon.size * moon.scale
+	return TreeLayout.radius("moon", scaled, TreeLayout.moon_pixels(scaled))
+
+
 ## The fleet's hosts as moons: a faint ring per pool shell at the centre and one per orbit shell
 ## around each worker that has moons, the moon lit by its pool colour while it builds, a solid
 ## activity ring around it (no glow: an arc per state the host is in, as long as its share, a
@@ -834,8 +842,7 @@ func _fleet_moons(moons: FleetMoons) -> void:
 			continue
 		var color: Color = moons.color_of(moon)
 		var alpha: float = moon.alpha * TreeLayout.alpha("moon", moon.name)
-		var scaled: float = moon.size * moon.scale
-		var size := TreeLayout.radius("moon", scaled, TreeLayout.moon_pixels(scaled))
+		var size := moon_radius(moon)
 		var shade := Palette.shade(color, 0.35 + 0.65 * moon.lit)
 		var detailed := moons.labelled(moon)
 		if flat:

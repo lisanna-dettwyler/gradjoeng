@@ -62,6 +62,8 @@ var build_links: BuildLinks:
 	get:
 		return system.build_links
 var moon_overlay: MoonOverlay
+## The labels on the activity rings of the moons in focus (RingLabelOverlay, under the tooltip).
+var ring_labels: RingLabelOverlay
 var fleet: Fleet:
 	get:
 		return system.fleet
@@ -134,8 +136,10 @@ var ship_box := HoverBox.new()
 var _ship_hover_key := ""
 var _ship_hover_since := 0.0
 var _ship_hover_tick := 0
-## The evaluation under the pointer (for the activity links), looked up every SHIP_HOVER_EVERY frames.
+## The evaluation under the pointer (for the activity links), looked up every SHIP_HOVER_EVERY
+## frames, and the moon whose tree row is under it ("" when none), looked up with it.
 var _hovered_evaluation := ""
+var _hovered_row_moon := ""
 var _link_hover_tick := 0
 ## Whether the highlight is a picked body (the list's row, the followed one) rather than the server
 ## the camera rests on when nothing is picked: only a picked body wears the marker.
@@ -168,6 +172,9 @@ func _ready() -> void:
 	moon_overlay = MoonOverlay.new()
 	moon_overlay.host_selected.connect(_on_host_selected)
 	hud.attach_overlay(moon_overlay)
+	ring_labels = RingLabelOverlay.new()
+	ring_labels.shields = moon_overlay.shields
+	hud.attach_overlay(ring_labels)
 	controls_panel = ControlsPanel.new()
 	controls_panel.visible = false
 	controls_panel.configured = options.control_url != ""
@@ -281,6 +288,7 @@ func _apply_system_ui() -> void:
 	if fleet_panel:
 		fleet_panel.show_fleet(fleet)
 	moon_overlay.band = fleet_panel
+	ring_labels.band = fleet_panel
 	_highlight_key = ""
 	TreeLayout.clear()
 	_tree_placed = {}
@@ -321,6 +329,8 @@ func _process(delta: float) -> void:
 	if fleet_moons:
 		fleet_moons.hovered = str(moon_overlay.hover.get("id", "")) if moon_overlay.hover.get("kind", "") == "moon" else ""
 	_track_link_hover()
+	ring_labels.shift = _shift()
+	ring_labels.track(fleet_moons, rig, _focused_moons() if moon_overlay.visible else [], delta)
 	_watch_link()
 	if control_poll:
 		control_state = controls.header(ApiSource.now())
@@ -345,26 +355,28 @@ func _process(delta: float) -> void:
 func _track_link_hover() -> void:
 	if build_links == null:
 		return
-	if build_links.links.is_empty():
-		_hovered_evaluation = ""
-		if build_links.any_lit():
-			build_links.light([], [])
-		return
 	_link_hover_tick += 1
-	var hovered_moon := fleet_moons.hovered if fleet_moons else ""
+	var any_links := not build_links.links.is_empty()
 	if _link_hover_tick % SHIP_HOVER_EVERY == 0:
 		var mouse := get_viewport().get_mouse_position()
 		_hovered_evaluation = ""
+		_hovered_row_moon = ""
 		var row := _row_under(mouse)
 		if not row.is_empty():
 			if row["kind"] == "evaluation":
 				_hovered_evaluation = str(row["id"])
 			elif row["kind"] == "moon":
-				hovered_moon = str(row["id"])
-		elif not moon_overlay.shielded(mouse):
+				_hovered_row_moon = str(row["id"])
+		elif any_links and not moon_overlay.shielded(mouse):
 			var spot := Focus.nearest(_spots(false), mouse)
 			if not spot.is_empty() and spot["kind"] == "evaluation":
 				_hovered_evaluation = str(spot["id"])
+	if not any_links:
+		_hovered_evaluation = ""
+		if build_links.any_lit():
+			build_links.light([], [])
+		return
+	var hovered_moon := _hovered_row_moon if _hovered_row_moon else (fleet_moons.hovered if fleet_moons else "")
 	var evaluations := []
 	var nodes := []
 	if _hovered_evaluation:
@@ -381,6 +393,20 @@ func _track_link_hover() -> void:
 		elif kind == "moon":
 			nodes.append(id)
 	build_links.light(evaluations, nodes)
+
+
+## The moons in focus: the hovered one (its disc, or its row in the tree), the selected host and
+## the highlighted body when it is a moon; their activity rings carry labels (RingLabelOverlay).
+func _focused_moons() -> Array:
+	var names := []
+	for name in [fleet_moons.hovered if fleet_moons else "", _hovered_row_moon, selected_host]:
+		if name and not names.has(name):
+			names.append(name)
+	if _highlight_picked and _highlight_key.begins_with("moon:"):
+		var id := _highlight_key.substr(5)
+		if not names.has(id):
+			names.append(id)
+	return names
 
 
 ## The current system's bodies on screen as one box (an empty rect while the tree is up or
@@ -743,6 +769,7 @@ func _open_fleet(pair: Cli.Connection, star: StarSystem) -> void:
 		fleet_panel.host_selected.connect(_on_host_selected)
 		fleet_panel.cycle_requested.connect(_cycle_fleet_panel)
 		moon_overlay.band = fleet_panel
+		ring_labels.band = fleet_panel
 	star.fleet_moons = FleetMoons.new()
 	star.log_tail.base = LogTail.bridge_base(pair.fleet_url)
 	star.fleet_poll = FleetPoll.new(pair.fleet_url, pair.fleet_poll)
