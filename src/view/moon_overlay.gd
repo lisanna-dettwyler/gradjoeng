@@ -46,6 +46,7 @@ func track(moons: FleetMoons, fleet: Fleet, camera: Camera3D, substituters: Subs
 	_fleet = fleet
 	_spots.clear()
 	if not visible:
+		hover = {}
 		return
 	if substituters:
 		for entry in substituters.ordered():

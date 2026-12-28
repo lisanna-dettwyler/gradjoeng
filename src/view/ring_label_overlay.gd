@@ -62,7 +62,7 @@ func _place(moon: FleetMoons.Moon, camera: Camera3D, font: Font) -> void:
 	if camera.is_position_behind(at):
 		return
 	var centre := camera.unproject_position(at)
-	var reach := WorldView.moon_radius(moon) * WorldView.ACTIVITY_REACH * WorldView.ACTIVITY_OUTER
+	var reach := WorldView.moon_ring_radius(moon) * WorldView.ACTIVITY_OUTER
 	var radius := centre.distance_to(camera.unproject_position(at + camera.global_basis.x * reach))
 	if not RingLabels.shown_at(radius):
 		return

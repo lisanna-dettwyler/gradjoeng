@@ -849,10 +849,19 @@ static func activity_of(moon: FleetMoons.Moon) -> PackedByteArray:
 	return FleetMoons.packed_of(moon)
 
 
-## A moon's radius as drawn now: its size at its crowd's scale, in the tree its row's pixels.
+## A moon's radius as drawn now: its size at its crowd's scale; in the tree its row's glyph,
+## small enough for its ring to clear it (TreeLayout.glyph_pixels).
 static func moon_radius(moon: FleetMoons.Moon) -> float:
 	var scaled: float = moon.size * moon.scale
-	return TreeLayout.radius("moon", scaled, TreeLayout.moon_pixels(scaled))
+	return TreeLayout.radius("moon", scaled, TreeLayout.glyph_pixels(TreeLayout.moon_pixels(scaled)))
+
+
+## A moon's activity ring radius (its sprite's) as drawn now: ACTIVITY_REACH of the moon's; in
+## the tree capped to fit its row (TreeLayout.ring_pixels), so neighbouring rows' rings never
+## overlap.
+static func moon_ring_radius(moon: FleetMoons.Moon) -> float:
+	var scaled: float = moon.size * moon.scale
+	return TreeLayout.radius("moon", scaled * ACTIVITY_REACH, TreeLayout.ring_pixels(TreeLayout.moon_pixels(scaled)))
 
 
 ## The fleet's hosts as moons: a faint ring per pool shell at the centre and one per orbit shell
@@ -883,7 +892,7 @@ func _fleet_moons(moons: FleetMoons) -> void:
 			if detailed and moon.jobs > 0:
 				for mote in FleetMoons.motes(moon, moons.time):
 					bodies.add(mote, MOTE_RADIUS * 1.5 * moon.scale, Color(Palette.PROGRESS, alpha), Color(0.3, 0, 0, 0))
-		activity.add_ring(moon.position, size * ACTIVITY_REACH, Color(tint(color), alpha), activity_of(moon))
+		activity.add_ring(moon.position, moon_ring_radius(moon), Color(tint(color), alpha), activity_of(moon))
 		if detailed:
 			var label := Color(color if moon.lit > FleetMoons.BUSY_LIT else LABEL, alpha * (0.45 + 0.55 * moon.lit))
 			labels.show_text(moon.name, moon.position + Vector3.DOWN * (size + 0.7), label, FLEET_MOON_TEXT * lerpf(CROWD_TEXT, 1.0, moon.scale))

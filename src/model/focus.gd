@@ -91,6 +91,26 @@ static func nearest(spots: Array[Dictionary], point: Vector2) -> Dictionary:
 const ALIKE := 0.75
 
 
+## What the activity links light and the moons' ring labels show: {evaluations, nodes} from what
+## is in focus this frame and nothing else: the moon under the pointer (its disc, or its row in
+## the tree), the evaluation under the pointer, and the held body (`held`: the followed one or
+## the list's row as "kind:id", "" for none) when it is a moon or an evaluation. A host selection
+## the focus has left, or a view left behind, lights nothing.
+static func lit(hovered_moon: String, hovered_row_moon: String, hovered_evaluation: String, held: String) -> Dictionary:
+	var nodes := []
+	var evaluations := []
+	for name in [hovered_moon, hovered_row_moon]:
+		if name and not nodes.has(name):
+			nodes.append(name)
+	if hovered_evaluation:
+		evaluations.append(hovered_evaluation)
+	if held.begins_with("moon:") and not nodes.has(held.substr(5)):
+		nodes.append(held.substr(5))
+	elif held.begins_with("evaluation:") and not evaluations.has(held.substr(11)):
+		evaluations.append(held.substr(11))
+	return {"evaluations": evaluations, "nodes": nodes}
+
+
 static func _wins(spot: Dictionary, distance: float, best: Dictionary, best_distance: float) -> bool:
 	if spot["radius"] < best["radius"] * ALIKE:
 		return true

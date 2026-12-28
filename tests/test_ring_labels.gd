@@ -192,7 +192,7 @@ func test_the_overlay_places_labels_against_the_projected_ring_and_nothing_unfoc
 	camera.free()
 
 
-func test_the_focused_moons_are_the_hovered_the_selected_and_the_highlighted() -> void:
+func test_the_focused_moons_are_the_hovered_and_the_held_never_a_selection_the_focus_left() -> void:
 	var main: Node3D = load("res://src/main.gd").new()
 	main.systems.append(StarSystem.new(0))
 	main.system.fleet_moons = FleetMoons.new()
@@ -201,12 +201,13 @@ func test_the_focused_moons_are_the_hovered_the_selected_and_the_highlighted() -
 	equal(main._focused_moons(), ["x86-1"], "the hovered moon")
 	main._hovered_row_moon = "x86-1"
 	main.selected_host = "x86-2"
+	equal(main._focused_moons(), ["x86-1"], "the hovered once; a selection the focus has left is not in focus")
 	main._highlight_picked = true
 	main._highlight_key = "moon:x86-3"
-	equal(main._focused_moons(), ["x86-1", "x86-2", "x86-3"], "the hovered (once), the selected and the highlighted")
+	equal(main._focused_moons(), ["x86-1", "x86-3"], "the hovered and the held")
 	main._highlight_key = "evaluation:e1"
-	equal(main._focused_moons(), ["x86-1", "x86-2"], "a highlighted evaluation focuses no moon")
+	equal(main._focused_moons(), ["x86-1"], "a held evaluation focuses no moon")
 	main._highlight_picked = false
 	main._highlight_key = "moon:x86-3"
-	equal(main._focused_moons(), ["x86-1", "x86-2"], "the server's own highlight is not a pick")
+	equal(main._focused_moons(), ["x86-1"], "the server's own highlight is not a pick")
 	main.free()

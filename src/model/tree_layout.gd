@@ -25,11 +25,20 @@ const LABEL_GAP := 6.0
 ## Body radii in the tree, in pixels, per kind; a fleet moon's follows its size.
 const PIXELS := {"sun": 7.0, "worker": 6.0, "cache": 6.0, "beacon": 5.0, "queue": 5.5, "evaluation": 4.5, "moon": 4.5, "vm": 3.5, "ship": 3.5, "build": 3.0}
 const MOON_PIXELS := Vector2(3.5, 5.5)
+## A moon's activity ring in the tree: RING_REACH of its glyph (WorldView.ACTIVITY_REACH, the
+## ring's reach over the moon) but never more than RING_SHARE of the row pitch, so the rings of
+## neighbouring rows stay apart and the label beside the glyph stays clear; the glyph under it
+## shrinks to RING_CLEAR of the ring so the ring's band clears the disc.
+const RING_REACH := 2.0
+const RING_SHARE := 0.42
+const RING_CLEAR := 0.68
 ## Seconds a row takes to glide to a new place when the tree reflows.
 const REFLOW := 0.25
 const ROOT := "sun:"
 
 static var blend := 0.0
+## The row pitch of the last layout in pixels (place sets it).
+static var pitch := PITCH_MAX
 ## World units per screen pixel at the tree's depth (the view sets it).
 static var unit := 0.08
 ## "kind:id" -> the row's place on screen (the goal), its eased place (the slot), and the slot's
@@ -68,6 +77,17 @@ static func moon_pixels(size: float) -> float:
 	return lerpf(MOON_PIXELS.x, MOON_PIXELS.y, clampf((size - FleetMoons.SIZE_MIN) / (FleetMoons.SIZE_MAX - FleetMoons.SIZE_MIN), 0.0, 1.0))
 
 
+## A moon's activity ring radius in the tree, in pixels, for a glyph of `glyph` pixels: RING_REACH
+## of the glyph, capped at RING_SHARE of the row pitch; and the glyph's own radius under that
+## ring, RING_CLEAR of it at most.
+static func ring_pixels(glyph: float) -> float:
+	return minf(glyph * RING_REACH, RING_SHARE * pitch)
+
+
+static func glyph_pixels(glyph: float) -> float:
+	return minf(glyph, ring_pixels(glyph) * RING_CLEAR)
+
+
 ## How visible a body is: one without a row (a build past the tree's room) fades out with the tree.
 static func alpha(kind: String, id: String) -> float:
 	if blend <= 0.0 or targets.has(key_of(kind, id)):
@@ -84,6 +104,7 @@ static func clear() -> void:
 	goals.clear()
 	slots.clear()
 	targets.clear()
+	pitch = PITCH_MAX
 
 
 ## The rows' new places on screen: a new row starts in its place, a known one glides over.
@@ -288,12 +309,12 @@ static func _jobs(world: World) -> Dictionary:
 static func place(rows_: Array[Dictionary], room: Rect2) -> Dictionary:
 	var count := rows_.size()
 	var columns := 1
-	var pitch := PITCH_MAX
+	var pitch_ := PITCH_MAX
 	var height := maxf(room.size.y, 1.0)
 	if count * PITCH_MAX > height:
 		columns = clampi(ceili(count * PITCH_MIN / height), 1, COLUMNS)
-		pitch = clampf(height / ceilf(float(count) / columns), PITCH_MIN, PITCH_MAX)
-	var per_column := maxi(floori(height / pitch), 1)
+		pitch_ = clampf(height / ceilf(float(count) / columns), PITCH_MIN, PITCH_MAX)
+	var per_column := maxi(floori(height / pitch_), 1)
 	var shown := mini(count, per_column * columns)
 	var width := minf(room.size.x / columns, COLUMN_MAX)
 	var left := room.position.x
@@ -305,7 +326,7 @@ static func place(rows_: Array[Dictionary], room: Rect2) -> Dictionary:
 		var line := index % per_column
 		var r := radius_px(row["kind"], row.get("size", 0.0))
 		var x := left + column * width + LEFT + float(row["depth"]) * INDENT + r
-		var y := room.position.y + pitch * (line + 0.5)
+		var y := room.position.y + pitch_ * (line + 0.5)
 		row["column"] = column
 		row["radius"] = r
 		row["room"] = left + (column + 1) * width - x - r - LABEL_GAP
@@ -322,7 +343,8 @@ static func place(rows_: Array[Dictionary], room: Rect2) -> Dictionary:
 		var column: int = row["column"]
 		edges.append({"parent": row["parent"], "child": row["key"], "column": column, "local": int(parent["column"]) == column,
 			"x": left + column * width + LEFT + float(parent["depth"]) * INDENT + float(parent["radius"])})
-	return {"slots": slots_, "rows": placed, "edges": edges, "pitch": pitch, "columns": columns, "dropped": count - shown, "top": room.position.y}
+		pitch = pitch_
+	return {"slots": slots_, "rows": placed, "edges": edges, "pitch": pitch_, "columns": columns, "dropped": count - shown, "top": room.position.y}
 
 
 static func radius_px(kind: String, size: float = 0.0) -> float:

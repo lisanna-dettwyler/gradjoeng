@@ -136,8 +136,9 @@ var ship_box := HoverBox.new()
 var _ship_hover_key := ""
 var _ship_hover_since := 0.0
 var _ship_hover_tick := 0
-## The evaluation under the pointer (for the activity links), looked up every SHIP_HOVER_EVERY
-## frames, and the moon whose tree row is under it ("" when none), looked up with it.
+## The evaluation under the pointer (for the activity links): its body in the solar system,
+## looked up every SHIP_HOVER_EVERY frames; its row in the tree, looked up every frame, as is
+## the moon whose row is under the pointer ("" when none).
 var _hovered_evaluation := ""
 var _hovered_row_moon := ""
 var _link_hover_tick := 0
@@ -357,7 +358,8 @@ func _track_link_hover() -> void:
 		return
 	_link_hover_tick += 1
 	var any_links := not build_links.links.is_empty()
-	if _link_hover_tick % SHIP_HOVER_EVERY == 0:
+	var in_tree := TreeLayout.blend >= 0.5
+	if in_tree or _link_hover_tick % SHIP_HOVER_EVERY == 0:
 		var mouse := get_viewport().get_mouse_position()
 		_hovered_evaluation = ""
 		_hovered_row_moon = ""
@@ -367,7 +369,7 @@ func _track_link_hover() -> void:
 				_hovered_evaluation = str(row["id"])
 			elif row["kind"] == "moon":
 				_hovered_row_moon = str(row["id"])
-		elif any_links and not moon_overlay.shielded(mouse):
+		elif not in_tree and any_links and not moon_overlay.shielded(mouse):
 			var spot := Focus.nearest(_spots(false), mouse)
 			if not spot.is_empty() and spot["kind"] == "evaluation":
 				_hovered_evaluation = str(spot["id"])
@@ -376,37 +378,27 @@ func _track_link_hover() -> void:
 		if build_links.any_lit():
 			build_links.light([], [])
 		return
-	var hovered_moon := _hovered_row_moon if _hovered_row_moon else (fleet_moons.hovered if fleet_moons else "")
-	var evaluations := []
-	var nodes := []
-	if _hovered_evaluation:
-		evaluations.append(_hovered_evaluation)
-	if hovered_moon:
-		nodes.append(hovered_moon)
-	if selected_host:
-		nodes.append(selected_host)
-	if _highlight_picked and _highlight_key:
-		var kind := _highlight_key.get_slice(":", 0)
-		var id := _highlight_key.substr(kind.length() + 1)
-		if kind == "evaluation":
-			evaluations.append(id)
-		elif kind == "moon":
-			nodes.append(id)
-	build_links.light(evaluations, nodes)
+	var lit := _focus_lit()
+	build_links.light(lit["evaluations"], lit["nodes"])
 
 
-## The moons in focus: the hovered one (its disc, or its row in the tree), the selected host and
-## the highlighted body when it is a moon; their activity rings carry labels (RingLabelOverlay).
+## What is in focus this frame (Focus.lit): the hovered moon and evaluation and the held body;
+## never a selection the focus has left.
+func _focus_lit() -> Dictionary:
+	return Focus.lit(fleet_moons.hovered if fleet_moons else "", _hovered_row_moon, _hovered_evaluation, _highlight_key if _highlight_picked else "")
+
+
+## The held body's key as _update_highlight keeps it, from the focus alone (for a test without
+## the panels).
+func _update_highlight_key_for_test() -> void:
+	_highlight_picked = focus.active()
+	_highlight_key = "%s:%s" % [focus.kind, focus.id] if focus.active() else ""
+
+
+## The moons in focus: the hovered one (its disc, or its row in the tree) and the held body when
+## it is a moon (Focus.lit); their activity rings carry labels (RingLabelOverlay).
 func _focused_moons() -> Array:
-	var names := []
-	for name in [fleet_moons.hovered if fleet_moons else "", _hovered_row_moon, selected_host]:
-		if name and not names.has(name):
-			names.append(name)
-	if _highlight_picked and _highlight_key.begins_with("moon:"):
-		var id := _highlight_key.substr(5)
-		if not names.has(id):
-			names.append(id)
-	return names
+	return _focus_lit()["nodes"]
 
 
 ## The current system's bodies on screen as one box (an empty rect while the tree is up or
@@ -1117,10 +1109,7 @@ func _click_body(kind: String, id: String) -> void:
 		_pick_ship(id)
 		return
 	if kind == "moon":
-		if focus.is_on("moon", id):
-			focus.toggle("moon", id)
-		else:
-			_on_host_selected(id)
+		_on_host_selected(id)
 		return
 	if focus.kind == "moon" and fleet_moons:
 		selected_host = fleet_moons.select("")
