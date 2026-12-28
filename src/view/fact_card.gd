@@ -108,8 +108,24 @@ static func cells_of(p_card: Dictionary, width: float) -> Array[Dictionary]:
 					x += badge_width + 6.0
 			"dot":
 				cells.append({"key": str(row_index), "rect": Rect2(LABEL_WIDTH, y, span, ROW), "lines": _tip(row.get("tip", PackedStringArray()), [_words(label, str(row.get("text", "")))])})
+			"spark":
+				cells.append({"key": str(row_index), "rect": Rect2(LABEL_WIDTH, y, span, ROW), "lines": _tip(row.get("tip", PackedStringArray()), [_words(label, value)])})
 		y += ROW
 	return cells
+
+
+## A series as points across `box`, `count` samples wide, `top` at the box's top edge; the series'
+## last sample lands on the right edge, a shorter series ends early.
+static func spark_points(series: PackedInt32Array, box: Rect2, count: int, top: int) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	if series.is_empty() or count < 2:
+		return points
+	var step := box.size.x / (count - 1)
+	var first := count - series.size()
+	for index in series.size():
+		var share := clampf(float(series[index]) / maxi(top, 1), 0.0, 1.0)
+		points.append(Vector2(box.position.x + (first + index) * step, box.end.y - share * box.size.y))
+	return points
 
 
 ## The cell under a point of this card ({} for none).
@@ -176,8 +192,16 @@ func _draw() -> void:
 				_tiles(y, row.get("items", []), int(row.get("tick", -1)))
 			"badges":
 				var x := LABEL_WIDTH
-				for text in row.get("items", []):
-					x += _badge(Vector2(x, y + 2.0), str(text), row.get("tone", ControlsPanel.TEXT)) + 6.0
+				var items: Array = row.get("items", [])
+				var tones: Array = row.get("tones", [])
+				for index in items.size():
+					var tone: Color = tones[index] if index < tones.size() else row.get("tone", ControlsPanel.TEXT)
+					var drawn := _badge(Vector2(x, y + 2.0), str(items[index]), tone)
+					if int(row.get("picked", -1)) == index:
+						draw_rect(Rect2(x - 1.5, y + 0.5, drawn + 3.0, 14.0), DetectionOverlay.ACCENT, false, 1.0)
+					x += drawn + 6.0
+			"spark":
+				_spark(y, row)
 			"dot":
 				draw_circle(Vector2(LABEL_WIDTH + 4.0, y + 7.0), 3.0, row.get("color", ControlsPanel.TEXT))
 				draw_string(font, Vector2(LABEL_WIDTH + 12.0, y + 11.0), str(row.get("text", "")), HORIZONTAL_ALIGNMENT_LEFT, int(width - LABEL_WIDTH - 12.0), FONT_SIZE, ControlsPanel.TEXT)
@@ -200,6 +224,33 @@ func _bar(y: float, share: float, color: Color) -> void:
 	var width := size.x - VALUE_WIDTH - 6.0 - left
 	draw_rect(Rect2(left, y + 3.5, width, BAR_HEIGHT), BACK)
 	draw_rect(Rect2(left, y + 3.5, width * clampf(share, 0.0, 1.0), BAR_HEIGHT), color)
+
+
+## The sparkline: the busy count as an area, the nodes as a line, the target as a line in the accent.
+func _spark(y: float, row: Dictionary) -> void:
+	var left := LABEL_WIDTH
+	var width := size.x - VALUE_WIDTH - 6.0 - left
+	var box := Rect2(left, y + 2.0, width, ROW - 4.0)
+	draw_rect(box, BACK)
+	var nodes: PackedInt32Array = row.get("nodes", PackedInt32Array())
+	var busy: PackedInt32Array = row.get("busy", PackedInt32Array())
+	var target: PackedInt32Array = row.get("target", PackedInt32Array())
+	var top := 1
+	for series: PackedInt32Array in [nodes, busy, target]:
+		for value in series:
+			top = maxi(top, value)
+	var count := maxi(nodes.size(), maxi(busy.size(), target.size()))
+	var area := spark_points(busy, box, count, top)
+	if area.size() >= 2:
+		area.append(Vector2(area[area.size() - 1].x, box.end.y))
+		area.append(Vector2(area[0].x, box.end.y))
+		draw_colored_polygon(area, Color(Palette.fleet("allocated"), 0.45))
+	var line := spark_points(nodes, box, count, top)
+	if line.size() >= 2:
+		draw_polyline(line, ControlsPanel.TEXT, 1.0)
+	var aim := spark_points(target, box, count, top)
+	if aim.size() >= 2:
+		draw_polyline(aim, DetectionOverlay.ACCENT, 1.0)
 
 
 func _pips(y: float, items: Array) -> void:

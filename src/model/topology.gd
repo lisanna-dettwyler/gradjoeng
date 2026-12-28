@@ -28,6 +28,10 @@ var dispatchers := {}
 var exec_hosts := {}
 ## Gate kind ("slurm", "exec") -> {known, stale, age_s, error, entries}.
 var autoscale := {}
+## The scaling objects behind each partition (the feed's `scaling`): known, error, polled_at and
+## the entries by partition (driver, replicas, ready, nodes, busy, target, min, max, paused,
+## instance_type, instance_options, history, nodegroup, capacity_type, last_scale).
+var scaling := {}
 var _patterns := {}
 
 
@@ -54,7 +58,22 @@ static func parse(snapshot: Variant) -> Topology:
 			topology.autoscale[str(kind)] = {"known": bool(gate.get("known", false)), "stale": bool(gate.get("stale", false)),
 				"age_s": float(gate.get("age_s")) if gate.get("age_s") is float or gate.get("age_s") is int else -1.0,
 				"error": str(gate.get("error", "")), "entries": entries}
+	var scaling: Variant = snapshot.get("scaling")
+	if scaling is Dictionary:
+		var entries := {}
+		var raw: Variant = scaling.get("entries")
+		if raw is Dictionary:
+			for which in raw:
+				if raw[which] is Dictionary:
+					entries[str(which)] = raw[which]
+		topology.scaling = {"known": bool(scaling.get("known", false)), "error": str(scaling.get("error", "")), "polled_at": str(scaling.get("polled_at", "")), "entries": entries}
 	return topology
+
+
+## The scaling objects behind a partition ({} when the feed has none).
+func scaling_of(which: String) -> Dictionary:
+	var entries: Dictionary = scaling.get("entries", {})
+	return entries.get(which, {})
 
 
 ## Whether the feed named any topology at all.

@@ -134,6 +134,10 @@ var runs_copy := CopyButton.new()
 var _runs := ""
 var countdown_label := Label.new()
 var reason_edit := LineEdit.new()
+## The instance type picked on a worker card, and the arm its text box was filled for.
+var picked_type := ""
+var _prefilled := ""
+const INSTANCE_CONTROL := "set_instance_type"
 var fire_button: Button
 var cancel_button: Button
 var notice_label := Label.new()
@@ -616,7 +620,7 @@ func _card_of(controls: Controls) -> Dictionary:
 		"moon":
 			return HostFacts.card(card_data, controls.inspection_of(id), controls.selected_node == id)
 		"worker":
-			return WorkerFacts.card(card_data, controls.selected_kind == "worker" and controls.selected_id == id)
+			return WorkerFacts.card(card_data, controls.selected_kind == "worker" and controls.selected_id == id, controls.selected_node, picked_type)
 		"sun":
 			return ServerFacts.card(card_data)
 		"exec":
@@ -658,18 +662,44 @@ func _group_card_of(group: Controls.Group) -> Dictionary:
 
 
 ## A click on a cell of the body's card: on a merge queue's lane (its first row) the tile's entry
-## is picked and the server asked to hold it (ControlDesk.pick_entry).
-func _on_card_cell(key: String) -> void:
-	if card_kind != "queue":
-		return
+## is picked and the server asked to hold it (ControlDesk.pick_entry); on a worker's pool tile
+## the host is picked as the server's node (the node controls' target); on a worker's type
+## badge the instance type is picked for the instance-type control (its text box takes it).
+func _on_card_cell(key: String, now: float = -1.0) -> void:
 	var parts := key.split(":")
-	if parts.size() != 2 or parts[0] != "0" or not parts[1].is_valid_int():
+	if parts.size() != 2 or not parts[0].is_valid_int() or not parts[1].is_valid_int():
 		return
-	var entries: Array = card_data.get("entries", [])
+	var row := int(parts[0])
 	var index := int(parts[1])
-	if index < 0 or index >= entries.size():
-		return
-	send(desk.pick_entry(str(card_data.get("id", "")), str(card_data.get("label", card_data.get("id", ""))), entries[index]))
+	match card_kind:
+		"queue":
+			var entries: Array = card_data.get("entries", [])
+			if row != 0 or index < 0 or index >= entries.size():
+				return
+			send(desk.pick_entry(str(card_data.get("id", "")), str(card_data.get("label", card_data.get("id", ""))), entries[index]))
+		"worker":
+			var rows: Array = card.card.get("rows", [])
+			if row < 0 or row >= rows.size():
+				return
+			match str(rows[row].get("label", "")):
+				"pool":
+					var names: PackedStringArray = card_data.get("pool_names", PackedStringArray())
+					if index >= 0 and index < names.size():
+						send(desk.select_node(names[index]))
+				"type":
+					var values: Array = rows[row].get("values", rows[row].get("items", []))
+					if index >= 0 and index < values.size():
+						pick_type(str(values[index]), ApiSource.now() if now < 0.0 else now)
+
+
+## The instance type picked on the worker card ("" for none): the instance-type control's text
+## box takes it when its arm opens, and at once while one is open.
+func pick_type(type: String, now: float) -> void:
+	picked_type = "" if picked_type == type else type
+	var open := desk.open_pending(now)
+	if open != null and open.id == INSTANCE_CONTROL and open.reason:
+		reason_edit.text = picked_type
+		desk.reason = picked_type
 
 
 ## When an arm's confirm box or a fire's outcome appears, it scrolls into view (two frames on,
@@ -930,6 +960,11 @@ func _show_confirm(now: float) -> void:
 		if reason_edit.text != "":
 			reason_edit.text = ""
 		return
+	var token := "%s:%f" % [open.id, open.since]
+	if token != _prefilled and open.id == INSTANCE_CONTROL and open.reason and picked_type and reason_edit.text == "":
+		reason_edit.text = picked_type
+		desk.reason = picked_type
+	_prefilled = token
 	confirm_label.text = open.confirm
 	runs_label.text = "runs: %s" % open.runs if open.runs else "runs: (the server named no command)"
 	_runs = open.runs

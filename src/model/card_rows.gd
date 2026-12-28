@@ -49,6 +49,46 @@ static func badges(label: String, items: Array[String], tone: Color, tips: Array
 	return {"label": label, "kind": "badges", "items": items, "tone": tone, "tips": tips}
 
 
+## A sparkline of the counts a partition's scaling kept (nodes, busy and target, one sample per
+## `step` seconds): the busy count as an area, the nodes as a line, the target as a line in the
+## accent.
+static func spark(label: String, history: Dictionary, value: String, tip: PackedStringArray = PackedStringArray()) -> Dictionary:
+	return {"kind": "spark", "label": label, "nodes": ints(history.get("nodes")), "busy": ints(history.get("busy")), "target": ints(history.get("target")), "value": value, "tip": tip}
+
+
+static func ints(raw: Variant) -> PackedInt32Array:
+	var result := PackedInt32Array()
+	if raw is Array:
+		for value in raw:
+			result.append(int(value) if value is float or value is int else 0)
+	return result
+
+
+## Badges each in its own tone, the `picked` one outlined in the accent; `tips` as for badges();
+## `values` what each badge stands for when that is longer than the word drawn.
+static func toned_badges(label: String, items: Array[String], tones: Array[Color], tips: Array = [], picked: int = -1, value: String = "", values: Array[String] = []) -> Dictionary:
+	var row := {"kind": "badges", "label": label, "items": items, "tone": tones[0] if not tones.is_empty() else Color.WHITE, "tones": tones, "tips": tips, "picked": picked}
+	if value:
+		row["value"] = value
+	if not values.is_empty():
+		row["values"] = values
+	return row
+
+
+## A price band against the type in use (the feed's 1 to 5) as a glyph: −− far cheaper, − cheaper,
+## = about the same, + dearer, ++ far dearer; "" for no band.
+const BANDS := ["", "−−", "−", "=", "+", "++"]
+const BAND_WORDS := ["no price known", "far cheaper than now", "cheaper than now", "about the price of now", "dearer than now", "far dearer than now"]
+
+
+static func band_glyph(band: int) -> String:
+	return BANDS[clampi(band, 0, 5)]
+
+
+static func band_word(band: int) -> String:
+	return BAND_WORDS[clampi(band, 0, 5)]
+
+
 static func dot(label: String, color: Color, text: String, tip: PackedStringArray = PackedStringArray()) -> Dictionary:
 	return {"label": label, "kind": "dot", "color": color, "text": text, "tip": tip}
 
@@ -126,7 +166,7 @@ static func slurm_gate(gate: Dictionary, slot_names: PackedStringArray = PackedS
 		if index < queue.size():
 			tip.append_array(PackedStringArray(queue[index]))
 		queue_tips.append(tip)
-	rows.append(pips("queue", pending, Palette.state("queued"), "%d · %d cpus" % [pending, number(gate, "pending_cpus")], "dot", queue_tips))
+	rows.append(pips("queue", pending, Palette.state("queued"), "%d · %d cpus" % [pending, number(gate, "pending_cpus")] if gate.has("pending_cpus") else str(pending), "dot", queue_tips))
 	var flags := flags_of(gate)
 	if flags.size() > 0:
 		rows.append(badges("", flags, Header.TONES["warn"]))

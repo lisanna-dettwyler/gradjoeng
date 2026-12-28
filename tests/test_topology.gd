@@ -84,3 +84,14 @@ func test_gate_numbers_become_facts_lines_and_their_status_says_why_they_are_mis
 	equal(Topology.value_text("want", "auto"), "auto")
 	equal(Topology.value_text("busy", 2.0), "2")
 	equal(Topology.lines("exec", {"state": "running", "work": 57, "open_attempts": 2, "idle_since": null, "want": "auto", "hold_until": 0}), PackedStringArray(["state: running", "work: 57", "open attempts: 2", "want: auto", "hold until: -"]))
+
+
+func test_the_fleet_snapshot_carries_the_scaling_objects_behind_each_partition() -> void:
+	var topology := Fleet.parse({"scaling": {"known": true, "error": "", "polled_at": "2026-01-01T00:00:00Z", "entries": {
+		"pool-a": {"driver": "keda", "replicas": 3, "ready": 3, "nodes": 3, "busy": 1, "target": 4, "min": 0, "max": 12, "paused": false, "instance_type": "m7i.2xlarge"},
+		"junk": "no"}}}).topology
+	equal(topology.scaling["known"], true)
+	equal(topology.scaling_of("pool-a")["driver"], "keda")
+	equal(topology.scaling_of("pool-b"), {}, "a partition without scaling objects")
+	equal(topology.scaling_of("junk"), {}, "a malformed entry is dropped")
+	equal(Fleet.parse({"nodes": []}).topology.scaling_of("pool-a"), {}, "a feed without scaling")
