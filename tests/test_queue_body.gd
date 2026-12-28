@@ -187,12 +187,8 @@ func test_the_view_draws_a_lane_per_queue_and_hides_the_lane_of_a_queue_that_lef
 	var lane: WarpGate = view.gates["org-a/repo-a"]
 	check(lane.visible)
 	equal(lane.position, bodies.position_of("org-a/repo-a"))
-	equal(lane._cells.size(), WarpGate.SLOTS)
-	equal(lane._cells[0].albedo_color, Color(QueueFacts.color_of("LOCKED"), 1.0), "the head cell wears the head's state colour")
-	equal(lane._cells[1].albedo_color, Color(QueueFacts.color_of("AWAITING_CHECKS"), 1.0))
-	equal(lane._cells[2].albedo_color, Color(QueueFacts.color_of("UNMERGEABLE"), 1.0))
-	equal(lane._cells[3].albedo_color, Color(WarpGate.EMPTY, 1.0), "the rest are empty")
-	check(WarpGate.lit(0, true, 1.0) > WarpGate.lit(1, true, 1.0) and WarpGate.lit(1, true, 0.0) > WarpGate.lit(4, false, 0.0), "the head is brightest, an empty cell dimmest")
+	equal(lane._ring.emission, Color(QueueFacts.color_of("LOCKED"), 1.0), "the hub lights in the head's state colour")
+	equal(lane._gate.albedo_color, Color(WarpGate.RAIL, 1.0), "the frame bare metal while something is queued")
 	equal(view.ship_nodes.size(), 3, "a ship per queued pull request")
 	var head: Dictionary = fleet_.queues[0].entries[0]
 	var head_id := QueueBodies.ship_id("org-a/repo-a", int(head["number"]))
@@ -241,10 +237,7 @@ func test_an_empty_queue_is_a_lit_gate_with_its_name_on_the_plate_at_the_caches_
 	check(WarpGate.presence(3, 1.0) > WarpGate.presence(3, 0.0), "the flash adds")
 	equal(lane._gate.emission, Color(Palette.kind("queue"), 1.0), "the gate glows in the queue's colour")
 	check(lane._gate.emission_energy_multiplier >= WarpGate.PRESENCE_EMPTY, "lit while empty")
-	equal(lane._plate.emission, Color(Palette.kind("queue"), 1.0), "so does the plate")
-	for cell in lane._cells:
-		equal(cell.albedo_color, Color(WarpGate.EMPTY, 1.0), "every cell empty")
-	check(lane.get_node("PylonL") != null and lane.get_node("PylonR") != null and lane.get_node("Plate") != null, "two pylons and a plate")
+	check(lane.get_node("PylonL") != null and lane.get_node("PylonR") != null and lane.get_node("Hub") != null, "two pylons and the hub")
 	equal(lane._portal.get_shader_parameter("activity"), WarpGate.activity_of("idle", 0), "nothing queued: idle")
 	var name_label: Label3D = null
 	var depth_label: Label3D = null
@@ -258,22 +251,34 @@ func test_an_empty_queue_is_a_lit_gate_with_its_name_on_the_plate_at_the_caches_
 	equal(name_label.modulate.a, 1.0, "the name at full strength")
 	var expected := LabelPool.PIXEL_SIZE * WorldView.CACHE_TEXT * LabelPool.scale_for(name_label.position.distance_to(view.labels.eye), view.labels.reference)
 	check(is_equal_approx(name_label.pixel_size, expected), "at the caches' label size")
-	var plate: Vector3 = lane.transform * Vector3(0, WarpGate.PLATE_AT, 0)
-	check(name_label.position.distance_to(plate) < 0.5, "on the plate: %s vs %s" % [name_label.position, plate])
+	var under: Vector3 = lane.transform * Vector3(0, WarpGate.NAME_AT, 0)
+	check(name_label.position.distance_to(under) < 0.5, "under the gate: %s vs %s" % [name_label.position, under])
 	check(depth_label.position.y > lane.position.y, "the depth over the gate")
 	check(depth_label.modulate.a >= 0.85, "the depth at full strength")
 	view.free()
 
 
-func test_the_gate_is_built_of_pylons_rings_a_portal_emitters_markers_and_lights_that_move_with_the_mode() -> void:
+func test_the_gate_is_built_of_pylons_rings_a_portal_emitters_and_lights_that_move_with_the_mode_and_no_box() -> void:
 	var gate := WarpGate.new()
 	var at := Vector3(12.0, 17.0, -38.0)
-	for part in ["PylonL", "PylonR", "CapL", "CapR", "StrutL", "BraceR", "Hub", "Segments", "Counter", "Running", "Portal", "Burst", "Plate", "Rail", "PortalLight", "LampL", "LampR"]:
+	for part in ["PylonL", "PylonR", "CapL", "CapR", "StrutL", "BraceR", "Hub", "Segments", "Counter", "Running", "Portal", "Burst", "PortalLight", "LampL", "LampR"]:
 		check(gate.get_node(part) != null, "the gate has a %s" % part)
 	for index in WarpGate.EMITTERS:
 		check(gate.get_node("Emitter%d" % index) != null and gate.get_node("Spoke%d" % index) != null)
-	for index in WarpGate.MARKERS:
-		check(gate.get_node("Marker%d" % index) != null)
+	for name in ["Rail", "Plate", "Cell0", "Marker0"]:
+		check(not gate.has_node(name), "no %s: no sill, cells, plate or lane markers" % name)
+	equal(_boxes(gate), [], "nothing on the gate is a box")
+	var arc: ArrayMesh = gate.get_node("Segments").get_child(0).mesh
+	var arrays := arc.surface_get_arrays(0)
+	equal(arrays[Mesh.ARRAY_VERTEX].size(), (WarpGate.ARC_STEPS + 1) * (WarpGate.ARC_SIDES + 1), "a segment is an arc tube")
+	equal(arrays[Mesh.ARRAY_INDEX].size(), WarpGate.ARC_STEPS * WarpGate.ARC_SIDES * 6)
+	var tube_ok := true
+	for index in arrays[Mesh.ARRAY_VERTEX].size():
+		var vertex: Vector3 = arrays[Mesh.ARRAY_VERTEX][index]
+		var level := Vector3(vertex.x, vertex.y, 0.0)
+		var spine := level.normalized() * WarpGate.SEGMENT_RADIUS
+		tube_ok = tube_ok and absf(level.length() - WarpGate.SEGMENT_RADIUS) <= WarpGate.SEGMENT_THICK + 1e-4 and absf(vertex.z) <= WarpGate.SEGMENT_DEEP + 1e-4 and arrays[Mesh.ARRAY_NORMAL][index].dot(vertex - spine) > 0.0
+	check(tube_ok, "the arc hugs the segment circle, no deeper than its section, its normals out of the tube")
 	equal(gate.get_node("Segments").get_child_count(), WarpGate.SEGMENTS)
 	equal(gate.get_node("Counter").get_child_count(), WarpGate.COUNTER_SEGMENTS)
 	equal(gate.get_node("Running").get_child_count(), WarpGate.RUNNING)
@@ -281,7 +286,7 @@ func test_the_gate_is_built_of_pylons_rings_a_portal_emitters_markers_and_lights
 	gate.place(at, 0.0, [], WarpGate.SIZE, Color.WHITE, 0.0, 0.0, 0.0, "idle", 10.0)
 	check(gate._portal_light.visible and gate.get_node("Segments").visible, "near: the lights and the small parts are on")
 	gate.place(at, 0.0, [], WarpGate.SIZE, Color.WHITE, 0.0, 0.0, 0.0, "idle", WarpGate.LOD_FAR + 1.0)
-	check(not gate._portal_light.visible and not gate._lamp_l.visible and not gate.get_node("Segments").visible and not gate.get_node("Marker0").visible, "far: they switch off")
+	check(not gate._portal_light.visible and not gate._lamp_l.visible and not gate.get_node("Segments").visible and not gate.get_node("Emitter0").visible, "far: they switch off")
 	gate.place(at, 0.0, [], WarpGate.SIZE, Color.WHITE, 0.0, 0.0, 0.0, "idle", 10.0)
 	var idle := gate._portal_light.light_energy
 	gate.place(at, 0.0, [Color.RED], WarpGate.SIZE, Color.WHITE, 0.0, 0.0, 0.0, "queued", 10.0)
@@ -313,12 +318,19 @@ func test_the_gate_is_built_of_pylons_rings_a_portal_emitters_markers_and_lights
 	var right_0: float = gate._lamp_r.light_energy
 	gate.place(at, 0.0, [Color.RED], WarpGate.SIZE, Color.WHITE, 0.16, 0.0, 0.0, "override", 10.0)
 	check((left_0 < right_0) != (gate._lamp_l.light_energy < gate._lamp_r.light_energy), "override: the lamps alternate")
-	var outward := QueueBodies.outward_of(at)
-	for index in WarpGate.MARKERS:
-		var marker: Vector3 = gate.transform * WarpGate.marker_at(index)
-		var slot := QueueBodies.ship_slot(at, outward, index) + Vector3.DOWN * WarpGate.MARKER_DROP * WarpGate.SIZE
-		check(marker.distance_to(slot) < 0.05, "marker %d lies under ship slot %d: %s vs %s" % [index, index, marker, slot])
+	gate.place(at, 0.0, [Color.RED], WarpGate.SIZE, Color.WHITE, 0.3, 0.0, 0.7, "merging", 10.0)
+	equal(gate._running[0].emission, Color(WarpGate.ALERT, 1.0), "a drop-out: the running lights blink red")
 	gate.free()
+
+
+## The names of the box meshes under `node`, through every child.
+static func _boxes(node: Node) -> Array:
+	var found := []
+	for child in node.get_children():
+		if child is MeshInstance3D and child.mesh is BoxMesh:
+			found.append(child.name)
+		found.append_array(_boxes(child))
+	return found
 
 
 static func _brightest(materials: Array[StandardMaterial3D]) -> int:

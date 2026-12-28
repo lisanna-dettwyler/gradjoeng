@@ -62,7 +62,7 @@ const BUILDING_RING := 2.3
 const SUBSTITUTER_RADIUS := 1.1
 const SUBSTITUTER_TEXT := 1.0
 ## The merge queues' gates in the band: their radius for the hit test and their depth's text (the
-## name sits on the gate's plate at the caches' label size).
+## name hangs under the gate at the caches' label size).
 const QUEUE_RADIUS := 2.2
 const QUEUE_TEXT := 1.0
 ## The ships in line at a gate: their radius for the hit test (world units), their number's text,
@@ -553,10 +553,10 @@ func _substituters(world: World) -> void:
 		stacks[id].visible = shown.has(id)
 
 
-## The merge queues as warp gates in the band beyond the caches (WarpGate: the cells from the head
-## in the entries' state colours, a glow that swells as the queue changes, the gate's moving parts
-## and lights in the queue's mode, a burst on a warp and a sputter on a drop-out), the depth over
-## the pylons and the project's name on the plate, full strength at the caches' label size whether
+## The merge queues as warp gates in the band beyond the caches (WarpGate: the hub lit in the
+## head's state colour, a glow that swells as the queue changes, the gate's moving parts and
+## lights in the queue's mode, a burst on a warp and a sputter on a drop-out), the depth over the
+## pylons and the project's name under the gate, full strength at the caches' label size whether
 ## or not anything is queued; a gate whose queue left the feed is hidden; a gate far from the eye,
 ## or in the tree, runs without its lights and small parts. Behind each gate its ships: a capsule
 ## per queued pull request in its state's colour, pointed at the gate, with its number beneath, a
@@ -584,12 +584,11 @@ func _queues(time: float = 0.0) -> void:
 			var mode: String = queue_modes.get(body.id, "")
 			if mode == "":
 				mode = "idle" if colors.is_empty() else ("merging" if str(queue.entries[0].get("state", "")) == "LOCKED" else "queued")
-			gate.place(at, flash, colors, WarpGate.SIZE * TreeLayout.radius("queue", QUEUE_RADIUS) / QUEUE_RADIUS, kind, time, 0.0 if flat else body.pulse, 0.0 if flat else body.sputter, mode, INF if flat else eye.distance_to(at))
+			gate.place(at, flash, colors, WarpGate.SIZE * TreeLayout.radius("queue", QUEUE_RADIUS) / QUEUE_RADIUS, color, time, 0.0 if flat else body.pulse, 0.0 if flat else body.sputter, mode, INF if flat else eye.distance_to(at))
 			_ships(body, shown_ships)
 			var depth := "%d queued" % (maxi(queue.total, queue.entries.size()) if queue else 0) if queue and queue.known else "no read"
 			labels.show_text(depth, gate.transform * Vector3(0, WarpGate.TOP, 0) + Vector3.UP * 0.6, Color(color, 0.85 + flash * 0.15), QUEUE_TEXT * 0.85)
-			var plate: Vector3 = gate.transform * Vector3(0, WarpGate.PLATE_AT, 0)
-			labels.show_text(body.label, plate + (labels.eye - plate).normalized() * 0.4, LABEL, CACHE_TEXT)
+			labels.show_text(body.label, gate.transform * Vector3(0, WarpGate.NAME_AT, 0), LABEL, CACHE_TEXT)
 			shown[body.id] = true
 	for id in gates:
 		gates[id].visible = shown.has(id)
