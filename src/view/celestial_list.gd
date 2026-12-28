@@ -33,6 +33,8 @@ const HINT := "↑↓ j k move · enter selects · / filters · esc closes"
 
 var model := Celestials.new()
 var listing := Celestials.Listing.new()
+## The fleet feed's merge queues (Fleet.Queue), listed as bodies; the owner sets them on each feed.
+var queues: Array = []
 var search: LineEdit
 var count_label: Label
 var note_label: Label
@@ -136,7 +138,7 @@ func refresh(world: World, moons: FleetMoons, now: float = -1.0) -> void:
 	_dirty = false
 	if now >= 0.0:
 		_refreshed_at = now
-	listing = Celestials.list(world, moons, model.query)
+	listing = Celestials.list(world, moons, model.query, queues)
 	var count := listing.rows.size()
 	model.clamp_cursor(count)
 	count_label.text = "%d listed" % count + (" · %d builds behind the filter" % listing.builds_total if listing.builds_total else "")

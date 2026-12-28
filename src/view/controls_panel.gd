@@ -75,6 +75,8 @@ var facts_label := Label.new()
 var card := FactCard.new()
 var card_kind := ""
 var card_data := {}
+## The merge queue an evaluation stands in, drawn under its card (QueueFacts.card with its entry outlined).
+var queue_card := FactCard.new()
 var _groups := VBoxContainer.new()
 var _group_titles: Array[Label] = []
 var _group_lines: Array[Label] = []
@@ -157,6 +159,7 @@ func _init() -> void:
 	column.add_child(highlight_label)
 	column.add_child(facts_label)
 	column.add_child(card)
+	column.add_child(queue_card)
 	_groups.add_theme_constant_override("separation", 3)
 	column.add_child(_groups)
 	column.add_child(output)
@@ -374,6 +377,10 @@ func refresh(now: float, failing_for: float = 0.0) -> void:
 		if not shown_card.is_empty():
 			shown_card["copy"] = copy_of(card_kind, card_data)
 		card.show_card(shown_card)
+	var extra := _extra_card_of() if card_ else {}
+	queue_card.visible = not extra.is_empty()
+	if queue_card.visible:
+		queue_card.show_card(extra)
 	_show_groups(desk.groups(), now)
 	_show_jobs(controls, desk.shows_node_jobs())
 	_show_confirm(now)
@@ -409,7 +416,7 @@ func hover_target(mouse: Vector2) -> Dictionary:
 	for tile in job_tiles:
 		if tile.visible and tile.get_global_rect().has_point(mouse):
 			return {"key": "tile:%s" % tile.facts.get("id", ""), "lines": tile.tip, "rect": tile.get_global_rect()}
-	for card_ in [card, job_card] + group_cards.values():
+	for card_ in [card, queue_card, job_card] + group_cards.values():
 		if card_.visible and card_.get_global_rect().has_point(mouse):
 			var cell: Dictionary = card_.cell_at(mouse - card_.global_position)
 			if not cell.is_empty():
@@ -493,13 +500,15 @@ static func copy_of(kind: String, data: Dictionary) -> Dictionary:
 			return {"what": "the server's link", "text": str(data.get("link", ""))}
 		"job":
 			return {"what": "the job's id and name", "text": ("%s %s" % [data.get("id", ""), data.get("name", "")]).strip_edges()}
+		"queue":
+			return {"what": "the repository", "text": str(data.get("repo", ""))}
 	return {}
 
 
 ## `y`: copies the shown card's id (the highlighted body's, else the selected job's); what it
 ## copied, "" for nothing.
 func copy_shown() -> String:
-	for card_ in [card, job_card]:
+	for card_ in [card, queue_card, job_card]:
 		if card_.visible and card_.copy_button.visible and card_.copy_button.copy():
 			return card_.copy_button.what
 	return ""
@@ -526,6 +535,18 @@ func _card_of(controls: Controls) -> Dictionary:
 				HealFacts.verdict_of(controls.heal, "build", [card_data.get("derivation_build", ""), card_data.get("build_id", "")]))
 		"beacon":
 			return BeaconFacts.card(card_data)
+		"queue":
+			return QueueFacts.card(card_data, controls.selected_kind == "queue" and controls.selected_id == id)
+	return {}
+
+
+## A second card under the body's: the merge queue an evaluation stands in, its entry outlined
+## ({} for every other body).
+func _extra_card_of() -> Dictionary:
+	if card_kind == "evaluation":
+		var link: Dictionary = card_data.get("queue", {})
+		if not link.is_empty():
+			return QueueFacts.card(link.get("queue", {}), false, {}, int(link.get("entry", {}).get("number", 0)))
 	return {}
 
 

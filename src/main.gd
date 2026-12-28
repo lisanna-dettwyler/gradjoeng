@@ -450,6 +450,7 @@ func _on_fleet(snapshot: Fleet) -> void:
 	world.observe_substitutions(snapshot.substitutions, snapshot.substitution_sources)
 	world.observe_cached(snapshot.cached)
 	controls_panel.set_fleet_jobs(fleet.jobs)
+	celestial_list.queues = fleet.queues
 
 
 ## The control server: its state feeds the header's ops row and the controls panel (which exists
@@ -580,7 +581,7 @@ func _update_highlight() -> void:
 		return
 	var moved := key != _highlight_key
 	_highlight_key = key
-	var entry := Celestials.describe(world, fleet_moons, kind, id) if kind else null
+	var entry := Celestials.describe(world, fleet_moons, kind, id, fleet.queues) if kind else null
 	var role: String = fleet.topology.role_of(id, world)["role"] if kind == "worker" else ""
 	controls_panel.desk.set_highlight(kind, id, entry.name if entry else id, Celestials.facts(world, entry, fleet, fleet_moons), role, entry.label if entry else "")
 	match kind:
@@ -595,7 +596,9 @@ func _update_highlight() -> void:
 		"cache":
 			controls_panel.show_card("cache", CacheFacts.of(world, fleet, id))
 		"evaluation":
-			controls_panel.show_card("evaluation", EvaluationFacts.of(world, id))
+			controls_panel.show_card("evaluation", EvaluationFacts.of(world, id, fleet))
+		"queue":
+			controls_panel.show_card("queue", QueueFacts.of(fleet, id, world))
 		"build":
 			controls_panel.show_card("build", BuildFacts.of(world, id))
 		"beacon":

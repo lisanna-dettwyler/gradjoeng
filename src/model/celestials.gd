@@ -11,9 +11,9 @@ extends RefCounted
 ## cursor walks it. Pure, no nodes.
 
 ## Kinds in the order the list shows them.
-const KINDS := ["sun", "worker", "exec", "moon", "evaluation", "cache", "beacon", "build"]
+const KINDS := ["sun", "worker", "exec", "moon", "evaluation", "queue", "cache", "beacon", "build"]
 ## What each kind is, in the operator's words.
-const LABELS := {"sun": "server", "worker": "worker", "exec": "exec job", "moon": "slurm node", "evaluation": "evaluation", "cache": "binary cache", "beacon": "substituter", "build": "build"}
+const LABELS := {"sun": "server", "worker": "worker", "exec": "exec job", "moon": "slurm node", "evaluation": "evaluation", "queue": "merge queue", "cache": "binary cache", "beacon": "substituter", "build": "build"}
 ## What a cache is for, by where it stands: the instance's own (finished builds go there) or an
 ## upstream the instance fetches from. A source of the instance's own kind seen through the feed is
 ## labelled a binary cache too, never a substituter.
@@ -90,8 +90,9 @@ static func short_name(kind: String, name: String) -> String:
 	return name
 
 
-## Every body now, unfiltered, builds included (the caller filters; see list()).
-static func entries(world: World, moons: FleetMoons, with_builds: bool) -> Array[Entry]:
+## Every body now, unfiltered, builds included (the caller filters; see list()); `queues` are the
+## fleet feed's merge queues (Fleet.Queue), one row each.
+static func entries(world: World, moons: FleetMoons, with_builds: bool, queues: Array = []) -> Array[Entry]:
 	var result: Array[Entry] = []
 	result.append(_sun(world))
 	for worker in world.workers.values():
@@ -103,6 +104,9 @@ static func entries(world: World, moons: FleetMoons, with_builds: bool) -> Array
 			result.append(_moon(moon, moons.color_of(moon)))
 	for evaluation in world.evaluations.values():
 		result.append(_evaluation(world, evaluation))
+	for queue in queues:
+		if queue is Fleet.Queue:
+			result.append(_queue(queue))
 	for cache in world.caches.values():
 		result.append(_cache(world, cache))
 	for beacon in world.substituters.ordered():
@@ -119,11 +123,11 @@ static func entries(world: World, moons: FleetMoons, with_builds: bool) -> Array
 
 
 ## The rows for the query: builds join only while a query narrows them, at most BUILD_CAP.
-static func list(world: World, moons: FleetMoons, query_: String) -> Listing:
+static func list(world: World, moons: FleetMoons, query_: String, queues: Array = []) -> Listing:
 	var listing := Listing.new()
 	var words := words_of(query_)
 	var with_builds := not words.is_empty()
-	for entry in entries(world, moons, with_builds):
+	for entry in entries(world, moons, with_builds, queues):
 		if not matches(entry, words):
 			continue
 		if entry.kind == "build":
@@ -137,8 +141,12 @@ static func list(world: World, moons: FleetMoons, query_: String) -> Listing:
 
 ## One body by kind and id (a build's id is evaluation/build), as its list row; null when it is
 ## not there now.
-static func describe(world: World, moons: FleetMoons, kind: String, id: String) -> Entry:
+static func describe(world: World, moons: FleetMoons, kind: String, id: String, queues: Array = []) -> Entry:
 	match kind:
+		"queue":
+			for queue in queues:
+				if queue is Fleet.Queue and queue.repo == id:
+					return _queue(queue)
 		"sun":
 			return _sun(world)
 		"worker":
@@ -353,6 +361,26 @@ static func _moon(moon: FleetMoons.Moon, color: Color = Palette.kind("moon")) ->
 
 static func _evaluation(world: World, evaluation: Bodies.Evaluation) -> Entry:
 	return _entry("evaluation", evaluation.id, evaluation_name(world, evaluation), evaluation.phase, evaluation_detail(evaluation), Palette.state(evaluation.phase) if Palette.STATES.has(evaluation.phase) else Palette.kind("evaluation"))
+
+
+## A merge queue: its project as the name, the depth as the state, the head entry as the detail
+## (or the feed's error), in the head entry's colour.
+static func _queue(queue: Fleet.Queue) -> Entry:
+	var head: Dictionary = queue.entries[0] if not queue.entries.is_empty() else {}
+	var state := "not read"
+	if queue.known:
+		state = "%d queued" % queue.total if queue.total > 0 else "empty"
+	elif queue.error:
+		state = "error"
+	var detail := "%s · " % queue.branch
+	if not head.is_empty():
+		detail += "head #%d %s · %s" % [int(head.get("number", 0)), str(head.get("word", "")), str(head.get("title", "")).left(40)]
+	elif queue.error:
+		detail += queue.error.left(60)
+	else:
+		detail += "no entry"
+	var color := QueueFacts.color_of(str(head.get("state", ""))) if not head.is_empty() else (Palette.kind("queue") if queue.known else Palette.TONES["bad"])
+	return _entry("queue", queue.repo, queue.label if queue.label else queue.repo, state, detail, color)
 
 
 static func _cache(world: World, cache: Bodies.Cache) -> Entry:

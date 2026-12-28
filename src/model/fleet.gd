@@ -74,8 +74,33 @@ class Substitution:
 	var cache_id := ""
 
 
+## A GitHub merge queue the feed serves, one per GitHub-connected project (the feed's
+## `merge_queues` rows, see README): the project, the repository (`owner/name`) and its branch,
+## the tasks that point at it, the entries in queue order (each a dictionary: the pull request's
+## number, title, url, author, branch and draft flag; the entry's state and its word, when it was
+## enqueued and how long ago, the estimate to merge, jump and solo, its place in a stack, the head
+## commit and its checks; the task and evaluation the pull request ties to), the depth, when and
+## how long ago the feed read it, and its error.
+class Queue:
+	var project := ""
+	var project_display := ""
+	var repo := ""
+	var repository := ""
+	var branch := ""
+	var label := ""
+	var tasks: PackedStringArray = []
+	var entries: Array[Dictionary] = []
+	var total := 0
+	var polled_at := ""
+	var age_s := -1.0
+	var error := ""
+	var known := false
+
+
 var hosts: Array[Host] = []
 var jobs: Array[Job] = []
+## The merge queues of the GitHub-connected projects (empty without a feed that serves them).
+var queues: Array[Queue] = []
 ## Newest first; and the feed's totals per source: [{source, kind, count}].
 var substitutions: Array[Substitution] = []
 var substitution_sources: Array[Dictionary] = []
@@ -169,8 +194,54 @@ static func parse(snapshot: Variant) -> Fleet:
 		var source := str(row.get("source", ""))
 		if source:
 			fleet.substitution_sources.append({"source": source, "kind": str(row.get("kind", "")).to_lower(), "count": _count(row.get("count"))})
+	for row in _rows(snapshot.get("merge_queues")):
+		var queue := Queue.new()
+		queue.project = str(row.get("project", ""))
+		queue.project_display = str(row.get("project_display", ""))
+		queue.repo = str(row.get("repo", ""))
+		queue.repository = str(row.get("repository", ""))
+		queue.branch = str(row.get("branch", ""))
+		queue.label = str(row.get("label", queue.project if queue.project else queue.repo))
+		queue.tasks = _names(row.get("tasks"))
+		for entry in _rows(row.get("entries")):
+			queue.entries.append(_queue_entry(entry))
+		queue.entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["position"] < b["position"])
+		queue.total = maxi(_count(row.get("total")), queue.entries.size())
+		queue.polled_at = str(row.get("polled_at", ""))
+		queue.age_s = float(row.get("age_s")) if row.get("age_s") is float or row.get("age_s") is int else -1.0
+		queue.error = str(row.get("error", ""))
+		queue.known = row.get("known", false) is bool and row.get("known", false)
+		if queue.repo:
+			fleet.queues.append(queue)
 	fleet.hosts.sort_custom(func(a: Host, b: Host) -> bool: return a.name.naturalnocasecmp_to(b.name) < 0)
 	return fleet
+
+
+## One queue entry as the feed serves it, every field typed and present.
+static func _queue_entry(row: Dictionary) -> Dictionary:
+	var checks: Variant = row.get("checks")
+	var failed := PackedStringArray()
+	if checks is Dictionary:
+		failed = _names(checks.get("failed"))
+	return {"id": str(row.get("id", "")), "position": _count(row.get("position")), "number": _count(row.get("number")),
+		"title": str(row.get("title", "")), "url": str(row.get("url", "")), "author": str(row.get("author", "")), "branch": str(row.get("branch", "")),
+		"draft": row.get("draft", false) is bool and row.get("draft", false), "state": str(row.get("state", "")).to_upper(), "word": str(row.get("word", "")),
+		"enqueued_at": str(row.get("enqueued_at", "")), "age_s": _count(row.get("age_s")) if row.get("age_s") is float or row.get("age_s") is int else -1,
+		"eta_s": _count(row.get("eta_s")) if row.get("eta_s") is float or row.get("eta_s") is int else -1,
+		"jump": row.get("jump", false) is bool and row.get("jump", false), "solo": row.get("solo", false) is bool and row.get("solo", false),
+		"stack": str(row.get("stack", "")), "head": str(row.get("head", "")),
+		"checks": {"state": str(checks.get("state", "")) if checks is Dictionary else "", "failed": failed,
+			"pending": _count(checks.get("pending")) if checks is Dictionary else 0, "passed": _count(checks.get("passed")) if checks is Dictionary else 0,
+			"total": _count(checks.get("total")) if checks is Dictionary else 0},
+		"task": str(row.get("task", "")), "task_id": str(row.get("task_id", "")), "evaluation": str(row.get("evaluation", ""))}
+
+
+## The merge queue of a repository (`owner/name`), null when the feed serves none.
+func queue_of(repo: String) -> Queue:
+	for queue in queues:
+		if queue.repo == repo:
+			return queue
+	return null
 
 
 static func normalize_state(raw: String) -> String:

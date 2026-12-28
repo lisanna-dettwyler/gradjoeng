@@ -13,7 +13,9 @@ const ACTIVE := ["building", "retrying"]
 const QUEUED := ["queued", "created", "waiting"]
 
 
-static func of(world: World, id: String) -> Dictionary:
+## With the fleet feed, `queue` is the merge-queue entry the evaluation stands for (QueueFacts.link_of;
+## {} without one).
+static func of(world: World, id: String, fleet: Fleet = null) -> Dictionary:
 	if world == null or not world.evaluations.has(id):
 		return {}
 	var evaluation: Bodies.Evaluation = world.evaluations[id]
@@ -27,7 +29,8 @@ static func of(world: World, id: String) -> Dictionary:
 		"finished": evaluation.finished, "busy": evaluation.busy, "counts": counts, "total": total, "dots": evaluation.builds.size(),
 		"shards": evaluation.shards.size(), "ended_shards": evaluation.ended_shards.size(), "uploads": evaluation.uploads.size(),
 		"worker": world.worker_label(worker) if worker else "", "idle": evaluation.idle,
-		"fade": world._get_evaluation_fade_delay(evaluation), "age": world.time - evaluation.born, "tips": tips_of(world, evaluation)}
+		"fade": world._get_evaluation_fade_delay(evaluation), "age": world.time - evaluation.born, "tips": tips_of(world, evaluation),
+		"queue": QueueFacts.link_of(fleet, world, id)}
 
 
 ## The hover lines behind the pips: the builds by their rows (active, queued, good, bad: the
@@ -67,8 +70,9 @@ static func sum(counts: Dictionary, states: Array) -> int:
 ## The card: the caption (the evaluation's name in its phase's colour, the phase and the build
 ## count, SELECTED while the server holds it), then the finished share as a bar (red once a build
 ## failed), a pip per active, queued, good and bad build, a pip per shard with how many ended, the
-## evaluating worker as a dot, a pip per cache uploaded to, and how long it has been quiet as a
-## bar that fills towards its fade.
+## evaluating worker as a dot, a pip per cache uploaded to, its merge-queue entry as a pip in the
+## entry's state colour when the evaluation stands for a queued pull request, and how long it has
+## been quiet as a bar that fills towards its fade.
 static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 	if data.is_empty():
 		return {}
@@ -98,6 +102,9 @@ static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 	var uploads := int(data.get("uploads", 0))
 	if uploads > 0:
 		rows.append(CardRows.pips("uploads", uploads, Palette.kind("cache"), str(uploads), "dot", data.get("tips", {}).get("uploads", [])))
+	var link: Dictionary = data.get("queue", {})
+	if not link.is_empty():
+		rows.append(QueueFacts.pip_row(link))
 	var idle := float(data.get("idle", 0.0))
 	rows.append(CardRows.bar("quiet", idle / maxf(float(data.get("fade", 1.0)), 1.0), ControlsPanel.DIM, CardRows.age(idle), PackedStringArray(["quiet for %s" % CardRows.age(idle), "fades after %s" % CardRows.age(float(data.get("fade", 0.0)))])))
 	return {"caption": caption, "rows": rows, "tooltip": ""}

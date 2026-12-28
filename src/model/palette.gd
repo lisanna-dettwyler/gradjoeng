@@ -31,7 +31,7 @@ const MESSAGES := [
 ]
 const TONES := {"good": Color("3cf082"), "bad": Color("ff465a"), "info": Color("aab4dc")}
 ## The colour of each kind of body where it has no state of its own (the list's glyphs).
-const KINDS := {"sun": Color("ff6a3d"), "worker": Color("7fe7ff"), "moon": Color("b5b5ff"), "evaluation": Color("ffc846"), "cache": Color("5096ff"), "beacon": Color("3ce1eb"), "build": Color("aab4dc")}
+const KINDS := {"sun": Color("ff6a3d"), "worker": Color("7fe7ff"), "moon": Color("b5b5ff"), "evaluation": Color("ffc846"), "cache": Color("5096ff"), "beacon": Color("3ce1eb"), "build": Color("aab4dc"), "queue": Color("c8a0ff")}
 const CPU_GRADIENT := [Color("32f078"), Color("3c96ff"), Color("ff3250")]
 const FLEET := {
 	"idle": Color("7882b4"),
