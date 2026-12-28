@@ -635,6 +635,9 @@ func _set_flat(on: bool, remember: bool = true) -> void:
 	_feeds_open = not on
 	for star in systems:
 		star.view.set_flat(on)
+		if star.build_links:
+			star.build_links.settle()
+	tree_overlay.show_links([])
 	if is_inside_tree():
 		_apply_visibility()
 	if hud:
@@ -674,7 +677,10 @@ func _tree_step(delta: float) -> void:
 		_tree_placed = TreeLayout.place(TreeLayout.rows(world, fleet, fleet_moons if moon_overlay.visible else null, TreeLayout.capacity(room), build_links), room)
 		TreeLayout.aim(_tree_placed["slots"])
 	TreeLayout.settle(delta)
-	tree_overlay.show_links(TreeLayout.link_lines(build_links, fleet_moons if moon_overlay.visible else null))
+	var lines: Array[Dictionary] = []
+	if flat:
+		lines = TreeLayout.link_lines(build_links, fleet_moons if moon_overlay.visible else null)
+	tree_overlay.show_links(lines, world.time)
 	var depth := rig.global_position.distance_to(rig.look_point())
 	TreeLayout.unit = rig.project_position(Vector2.ZERO, depth).distance_to(rig.project_position(Vector2.RIGHT, depth))
 	for key in TreeLayout.slots:

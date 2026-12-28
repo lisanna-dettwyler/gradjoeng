@@ -111,6 +111,16 @@ func update(dt: float) -> void:
 			link.alpha = move_toward(link.alpha, 1.0, dt / FADE_IN)
 
 
+## Ends every fade now (a switch between the views): the links fading out leave and the ones
+## fading in are lit, so the view switched to shows no line the other was finishing.
+func settle() -> void:
+	for key in links.keys():
+		if links[key].gone:
+			links.erase(key)
+		else:
+			links[key].alpha = 1.0
+
+
 ## The live links (not fading out), in key order.
 func active() -> Array[Link]:
 	var result: Array[Link] = []

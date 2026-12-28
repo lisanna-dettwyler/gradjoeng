@@ -144,14 +144,24 @@ func test_an_activity_link_is_a_ribbon_with_packets_lit_links_mark_their_ends_an
 	view.draw(world, Vector3(0, 0, 80), moons)
 	var ribbons_alone: int = view.ribbons._count
 	var links_alone: int = view.links._count
+	var lanes_alone: int = view.activity_lanes._count
 	var links := BuildLinks.new()
 	links.observe(fleet, world.evaluations, 0.0)
 	for i in 40:
 		links.update(0.05)
 	view.build_links = links
+	world.time = 0.3
 	view.draw(world, Vector3(0, 0, 80), moons)
-	equal(view.ribbons._count, ribbons_alone + 2, "a ribbon per link whose node the view has (the third job's node is no moon)")
-	equal(view.links._count, links_alone + 2, "and a lane of packets each")
+	equal(view.ribbons._count, ribbons_alone + 2, "a guide per link whose node the view has (the third job's node is no moon)")
+	equal(view.activity_lanes._count, lanes_alone + 2, "and a dashed lane each")
+	equal(view.links._count, links_alone, "the server's own links keep their batch")
+	var moon: FleetMoons.Moon = moons.moons["x86-0"]
+	var evaluation: Bodies.Evaluation = world.evaluations["e1"]
+	var periods: float = evaluation.position.distance_to(moon.position) / LinkDashes.period_for(WorldView.moon_radius(moon) * WorldView.ACTIVITY_REACH)
+	near(view.activity_lanes._buffer[lanes_alone * SpriteBatch.STRIDE + 3], periods, 1e-3, "the lane counts its dash periods along it, from the evaluation")
+	near(view.activity_lanes._buffer[lanes_alone * SpriteBatch.STRIDE + 10], 0.0, 1e-6)
+	near(view.activity_lanes.material_override.get_shader_parameter("offset"), LinkDashes.phase(0.3), 1e-6, "the dashes march with the world's time")
+	equal(view.activity_lanes.material_override.get_shader_parameter("dash"), LinkDashes.FILL)
 	links.light(["e1"], [])
 	view.draw(world, Vector3(0, 0, 80), moons)
 	equal(view.ribbons._count, ribbons_alone + 2 + 2 * WorldView.MARK_SEGMENTS, "lit: a mark around each node at the far end")
@@ -160,7 +170,37 @@ func test_an_activity_link_is_a_ribbon_with_packets_lit_links_mark_their_ends_an
 	equal(view.ribbons._count, ribbons_alone + 2 + WorldView.MARK_SEGMENTS, "a lit node marks the evaluation once")
 	TreeLayout.blend = 1.0
 	view.draw(world, Vector3(0, 0, 80), moons)
-	equal(view.links._count, 0, "in the tree the links batch is empty")
+	equal([view.links._count, view.activity_lanes._count], [0, 0], "in the tree the lanes are empty")
 	TreeLayout.blend = 0.0
 	TreeLayout.clear()
+	view.free()
+
+
+func test_a_switch_between_the_views_clears_the_other_views_lines_at_once() -> void:
+	var view := WorldView.new()
+	view._ready()
+	var world := World.new()
+	world.apply(Effects.EvaluationChanged.new("e1", "building"))
+	world.update(0.1)
+	var fleet := Fleet.parse({"nodes": [{"name": "x86-0", "arch": "x86_64"}], "jobs": [
+		{"id": "1", "name": "Nix Build - a.drv", "state": "running", "node": "x86-0", "evaluations": [{"id": "e1", "build": "b1", "name": "a"}]}]})
+	var moons := FleetMoons.new()
+	moons.observe(fleet, 0.0)
+	moons.update(0.05)
+	var links := BuildLinks.new()
+	links.observe(fleet, world.evaluations, 0.0)
+	links.update(0.1)
+	links.light(["e1"], [])
+	view.build_links = links
+	view.draw(world, Vector3(0, 0, 80), moons)
+	check(view.ribbons._count > 0 and view.activity_lanes._count > 0, "lines in the solar system")
+	view.set_flat(true)
+	equal([view.ribbons._count, view.activity_lanes._count, view.links._count], [0, 0, 0], "the switch empties the line batches at once")
+	equal([view.ribbons.multimesh.visible_instance_count, view.activity_lanes.multimesh.visible_instance_count, view.links.multimesh.visible_instance_count], [0, 0, 0], "and the meshes show none")
+	equal([view.ribbons.visible, view.links.visible, view.activity_lanes.visible], [false, false, false], "hidden in the tree")
+	view.draw(world, Vector3(0, 0, 80), moons)
+	equal([view.ribbons._count, view.activity_lanes._count, view.links._count], [0, 0, 0], "the tree's frames draw none, even before the blend has moved")
+	view.set_flat(false)
+	view.draw(world, Vector3(0, 0, 80), moons)
+	check(view.activity_lanes._count > 0 and view.ribbons._count > 0 and view.links.visible, "back in the solar system the lines return on the next frame")
 	view.free()

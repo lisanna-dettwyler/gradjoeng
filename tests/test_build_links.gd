@@ -22,6 +22,20 @@ func keys(links: BuildLinks) -> Array:
 	return links.active().map(func(link: BuildLinks.Link) -> String: return link.key())
 
 
+func test_settle_ends_every_fade_now() -> void:
+	var links := BuildLinks.new()
+	links.observe(snapshot([job("1", "x86-0", [{"id": "e1", "build": "b1", "name": "a"}]), job("2", "x86-1", [{"id": "e1", "build": "b2", "name": "b"}])]), {"e1": true}, 0.0)
+	step(links, BuildLinks.FADE_IN)
+	links.observe(snapshot([job("1", "x86-0", [{"id": "e1", "build": "b1", "name": "a"}]), job("3", "arm-0", [{"id": "e1", "build": "b3", "name": "c"}])]), {"e1": true}, 1.0)
+	step(links, 0.1)
+	check(links.links["e1|x86-1"].gone and links.links["e1|x86-1"].alpha > 0.0, "a link fading out")
+	check(links.links["e1|arm-0"].alpha < 1.0, "a link fading in")
+	links.settle()
+	equal(keys(links), ["e1|arm-0", "e1|x86-0"], "the fading-out link is gone")
+	check(not links.links.has("e1|x86-1"))
+	equal([links.links["e1|arm-0"].alpha, links.links["e1|x86-0"].alpha], [1.0, 1.0], "the rest are lit")
+
+
 func test_the_pairs_are_the_running_jobs_evaluations_the_view_knows_by_node() -> void:
 	var fleet := snapshot([
 		job("1", "x86-0", [{"id": "e1", "build": "b1", "name": "hello-1.0"}, {"id": "e2", "build": "b1", "name": "hello-1.0", "shared": true}]),

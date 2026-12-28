@@ -19,11 +19,16 @@ const DIM := Color("8c92a6")
 const EDGE := Color(0.62, 0.66, 0.78, 0.5)
 const EDGE_GAP := 2.0
 const ELLIPSIS := "…"
+## An activity link's line: its width and its strength; its dashes march (LinkDashes).
+const LINK_WIDTH := 1.5
+const LINK_TONE := 0.7
 
 var rows: Array[Dictionary] = []
 var edges: Array[Dictionary] = []
-## The lit activity links (TreeLayout.link_lines): a line from the evaluation's row to the node's.
+## The lit activity links (TreeLayout.link_lines): a dashed line from the evaluation's row to
+## the node's, its dashes marched by `phase` (periods, LinkDashes.phase of the time shown).
 var links: Array[Dictionary] = []
+var phase := 0.0
 var dropped := 0
 var top := 0.0
 var alpha := 0.0
@@ -52,9 +57,10 @@ func show_tree(placed: Dictionary, p_alpha: float) -> void:
 	queue_redraw()
 
 
-## The lit activity links to draw (show_tree redraws).
-func show_links(p_links: Array[Dictionary]) -> void:
+## The lit activity links to draw (show_tree redraws), their dashes marched to `time`.
+func show_links(p_links: Array[Dictionary], time: float = 0.0) -> void:
 	links = p_links
+	phase = LinkDashes.phase(time)
 
 
 ## The rails of the elbows, one per parent and column, "parent|column" -> {x, from, to}: at the
@@ -100,10 +106,17 @@ func _draw() -> void:
 	for link in links:
 		if not (slots.has(link["from"]) and slots.has(link["to"])):
 			continue
-		var tone := Color(link["color"], 0.55 * alpha * float(link.get("alpha", 1.0)))
+		var tone := Color(link["color"], LINK_TONE * alpha * float(link.get("alpha", 1.0)))
 		var from: Vector2 = slots[link["from"]]
 		var to: Vector2 = slots[link["to"]]
-		draw_line(from, to, tone, 1.0, true)
+		var span := to - from
+		var length := span.length()
+		if length > 0.0:
+			var along := span / length
+			var ring := float(_by_key.get(link["to"], {}).get("radius", TreeLayout.PIXELS.get("moon", 4.0))) * WorldView.ACTIVITY_REACH
+			var dashes := LinkDashes.segments(length, LinkDashes.period_for(ring), phase)
+			for index in range(0, dashes.size(), 2):
+				draw_line(from + along * dashes[index], from + along * dashes[index + 1], tone, LINK_WIDTH, true)
 		draw_circle(from, 2.5, tone)
 		draw_circle(to, 2.5, tone)
 	var font := Fonts.regular()

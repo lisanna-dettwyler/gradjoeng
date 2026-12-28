@@ -54,13 +54,13 @@ const LINK_DOT_SPACING := World.WORKER_RING / 40
 const LINK_DOT_SPEED := 7.5
 const SHOCK_WIDTH := 0.35
 const LINK_SHARDS := 16
-## An activity link (an evaluation to a node building for it): its ribbon's width, its packets'
-## width, how strong it shows at rest and lit, and the segments of the mark around a body at the
-## far end of a lit link.
-const ACTIVITY_LINK_WIDTH := 0.05
-const ACTIVITY_PACKET_WIDTH := 0.045
-const ACTIVITY_LINK_DIM := 0.22
-const ACTIVITY_LINK_LIT := 0.9
+## An activity link (an evaluation to a node building for it): its dashes' width as a share of
+## the node's ring radius, the guide's share of the dashes' strength, how strong it shows at
+## rest and lit, and the segments of the mark around a body at the far end of a lit link.
+const ACTIVITY_DASH_WIDTH := 0.12
+const ACTIVITY_GUIDE := 0.25
+const ACTIVITY_LINK_DIM := 0.55
+const ACTIVITY_LINK_LIT := 1.0
 const MARK_SEGMENTS := 20
 const STRIKES := 28.0
 const WARM := 0.85
@@ -98,7 +98,9 @@ var fleet_moons := SpriteBatch.new(MOON_SHADER)
 var activity := ActivityBatch.new(ACTIVITY_SHADER)
 var ribbons := RibbonBatch.new(RIBBON_SHADER)
 var links := RibbonBatch.new(LINK_SHADER)
-## The activity links of the system (the owner sets them; none without a fleet feed).
+## The activity links' dashed lanes (LinkDashes: the lane counts its periods, the shader's
+## offset is the phase) and the links themselves (the owner sets them; none without a fleet feed).
+var activity_lanes := RibbonBatch.new(LINK_SHADER)
 var build_links: BuildLinks
 var comets := SpriteBatch.new(COMET_SHADER, SpriteBatch.strip(Comet.TRAIL_SEGMENTS))
 var comet_heads := SpriteBatch.new(COMET_HEAD_SHADER)
@@ -146,7 +148,9 @@ var _flat_sun_material: StandardMaterial3D
 func _ready() -> void:
 	prominences.material_override.set_shader_parameter("radius", World.SUN_RADIUS)
 	links.material_override.set_shader_parameter("spacing", LINK_DOT_SPACING)
-	var children := [_lens(), _sun(), _sunlight(), _chromosphere(), prominences, orbits, links, ribbons, comets, comet_heads, glows, activity, bodies, planets, fleet_moons, labels]
+	activity_lanes.material_override.set_shader_parameter("spacing", 1.0)
+	activity_lanes.material_override.set_shader_parameter("dash", LinkDashes.FILL)
+	var children := [_lens(), _sun(), _sunlight(), _chromosphere(), prominences, orbits, links, activity_lanes, ribbons, comets, comet_heads, glows, activity, bodies, planets, fleet_moons, labels]
 	if with_environment:
 		children.push_front(_environment())
 	for child in children:
@@ -168,7 +172,7 @@ func set_dim(level: float) -> void:
 func _apply_dim() -> void:
 	if not _built:
 		return
-	for batch in [glows, activity, bodies, planets, fleet_moons, ribbons, links, comets, comet_heads, orbits, prominences]:
+	for batch in [glows, activity, bodies, planets, fleet_moons, ribbons, links, activity_lanes, comets, comet_heads, orbits, prominences]:
 		batch.dim = 1.0 - dim
 	labels.dim = 1.0 - dim
 	_light.light_energy = LIGHT_ENERGY * (1.0 - 0.85 * dim)
@@ -181,10 +185,21 @@ func set_lens(on: bool) -> void:
 	_apply_flat()
 
 
-## Turns the flat view on or off; nothing else (the camera, the selection) changes.
+## Turns the flat view on or off; nothing else (the camera, the selection) changes, but the
+## lines of the view left (the links, the ribbons, the dashed lanes) go at once rather than
+## fading across the switch: the next frame draws the view shown.
 func set_flat(on: bool) -> void:
+	if flat != on:
+		clear_lines()
 	flat = on
 	_apply_flat()
+
+
+## Empties the line batches (the ribbons, the links' packets, the activity lanes) now.
+func clear_lines() -> void:
+	for batch in [ribbons, links, activity_lanes]:
+		batch.begin()
+		batch.commit()
 
 
 func _apply_flat() -> void:
@@ -195,7 +210,7 @@ func _apply_flat() -> void:
 	sun.material_override = _flat_sun_material if flat else _sun_material
 	chromosphere.visible = not flat
 	lens.visible = not flat and lens_on
-	for batch in [glows, planets, fleet_moons, ribbons, comets, comet_heads, prominences, labels]:
+	for batch in [glows, planets, fleet_moons, ribbons, links, activity_lanes, comets, comet_heads, prominences, labels]:
 		batch.visible = not flat
 	bodies.material_override.set_shader_parameter("flatness", 1.0 if flat else 0.0)
 	activity.material_override.set_shader_parameter("flatness", 1.0 if flat else 0.0)
@@ -213,7 +228,7 @@ func transmit(transmission: Transmission) -> void:
 
 ## Where the view sits in the world (its system's place): the batches draw there (SpriteBatch).
 func set_origin(at: Vector3) -> void:
-	for batch in [glows, activity, bodies, planets, fleet_moons, ribbons, links, comets, comet_heads, orbits, prominences]:
+	for batch in [glows, activity, bodies, planets, fleet_moons, ribbons, links, activity_lanes, comets, comet_heads, orbits, prominences]:
 		batch.set_offset(at)
 
 
@@ -226,13 +241,16 @@ func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	activity.begin()
 	ribbons.begin()
 	links.begin()
+	activity_lanes.begin()
 	comets.begin()
 	orbits.begin()
 	prominences.begin()
 	labels.eye = p_eye
 	labels.begin()
-	_links(world)
-	_build_links(world, moons)
+	activity_lanes.material_override.set_shader_parameter("offset", LinkDashes.phase(world.time))
+	if not flat:
+		_links(world)
+		_build_links(world, moons)
 	_orbits(world)
 	_ripples(world)
 	if not flat:
@@ -256,6 +274,7 @@ func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	activity.commit()
 	ribbons.commit()
 	links.commit()
+	activity_lanes.commit()
 	comets.commit()
 	comet_heads.mirror(comets)
 	orbits.commit()
@@ -422,12 +441,15 @@ func _link(start: Vector3, end: Vector3, energy: float) -> void:
 		links.segment(from, to, packet, packet, 0.035, -1.0, Vector2(0.0, length) if direction > 0 else Vector2(length, 0.0))
 
 
-## The activity links: a thin ribbon in the node's pool colour from each evaluation to every
-## fleet host building for it, packets flowing along it from the evaluation to the node, faint
-## at rest (fainter for a shared build, and when something else is lit), bright and wider when
-## lit (the evaluation or the node is hovered, picked or selected), the bodies at the far ends
-## of the lit links wearing a level ring in that colour. Nothing in the tree (its overlay has
-## its own form). A link whose evaluation or node the view has no body for is not drawn.
+## The activity links: a dashed line in the node's pool colour from each evaluation to every
+## fleet host building for it, the dashes as long as their gaps and both scaled with the node's
+## ring (LinkDashes), marching from the evaluation to the node a dash length every half second
+## over a faint solid guide, dimmer at rest (dimmer still for a shared build, and when something
+## else is lit), bright and wider when lit (the evaluation or the node is hovered, picked or
+## selected), the bodies at the far ends of the lit links wearing a level ring in that colour.
+## Two segments per link: the guide (ribbons) and the lane (activity_lanes, whose shader dashes
+## it by the periods counted along it). Nothing in the tree (its overlay has its own form). A
+## link whose evaluation or node the view has no body for is not drawn.
 func _build_links(world: World, moons: FleetMoons) -> void:
 	if build_links == null or moons == null or build_links.links.is_empty():
 		return
@@ -449,10 +471,12 @@ func _build_links(world: World, moons: FleetMoons) -> void:
 		var level := ACTIVITY_LINK_LIT if lit else ACTIVITY_LINK_DIM * (0.6 if any_lit else 1.0) * (0.7 if link.shared else 1.0)
 		var from: Vector3 = evaluation.position
 		var to: Vector3 = moon.position
-		var base := Color(tint(color), strength * level * 0.45)
-		ribbons.segment(from, to, base, base, ACTIVITY_LINK_WIDTH * (1.8 if lit else 1.0))
-		var packet := Color(tint(color).lerp(Color.WHITE, 0.35 if lit else 0.1), strength * level)
-		links.segment(from, to, packet, packet, ACTIVITY_PACKET_WIDTH * (1.6 if lit else 1.0), -1.0, Vector2(0.0, from.distance_to(to)))
+		var ring := moon_radius(moon) * ACTIVITY_REACH
+		var width := ring * ACTIVITY_DASH_WIDTH * (1.8 if lit else 1.0)
+		var guide := Color(tint(color), strength * level * ACTIVITY_GUIDE)
+		ribbons.segment(from, to, guide, guide, width * 0.6)
+		var dash := Color(tint(color).lerp(Color.WHITE, 0.35 if lit else 0.1), strength * level)
+		activity_lanes.segment(from, to, dash, dash, width, -1.0, Vector2(0.0, from.distance_to(to) / LinkDashes.period_for(ring)))
 		if lit and build_links.lit_evaluations.has(link.evaluation):
 			marked["moon:" + link.node] = [to, moon.size * moon.scale * ACTIVITY_REACH * 1.15, color, strength]
 		if lit and build_links.lit_nodes.has(link.node):
