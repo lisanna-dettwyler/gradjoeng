@@ -189,6 +189,12 @@ func transmit(transmission: Transmission) -> void:
 	lens.material.set_shader_parameter("glitch", transmission.glitch)
 
 
+## Where the view sits in the world (its system's place): the batches draw there (SpriteBatch).
+func set_origin(at: Vector3) -> void:
+	for batch in [glows, bodies, planets, fleet_moons, ribbons, links, comets, comet_heads, orbits, prominences]:
+		batch.set_offset(at)
+
+
 func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	eye = p_eye
 	glows.begin()
@@ -439,7 +445,7 @@ func _fading_arc(points: PackedVector3Array, color: Color, width: float) -> void
 func _comets(world: World) -> void:
 	for comet in world.fx:
 		if comet is Comet and comet.age > 0.0:
-			comets.add_frame(comet.path(), Vector3(comet.tail, comet.progress, comet.size), comet.color)
+			comets.add_path(comet.path(), Vector3(comet.tail, comet.progress, comet.size), comet.color)
 
 
 func _echoes(world: World) -> void:

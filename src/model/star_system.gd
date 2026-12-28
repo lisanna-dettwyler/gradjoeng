@@ -165,5 +165,6 @@ func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
 
 ## Draws the system for an eye at `eye` (in the galaxy's space): the view sees it in its own.
 func draw(eye: Vector3, moons_shown: bool) -> void:
+	view.set_origin(global_position)
 	view.draw(world, eye - global_position, fleet_moons if moons_shown else null)
 	view.transmit(transmission)

@@ -19,7 +19,9 @@ func trail(points: PackedVector3Array, color: Color, width: float, first: int = 
 		segment(points[first + i], points[first + i + 1], Color(color, color.a * fade_from), Color(color, color.a * fade_to), width * maxf(fade_from, 0.2), width * maxf(fade_to, 0.2), Vector2(fade_from, fade_to))
 
 
-func segment(from: Vector3, to: Vector3, color_from: Color, color_to: Color, width_from: float, width_to: float = -1.0, along: Vector2 = Vector2(0, 1)) -> void:
+func segment(p_from: Vector3, p_to: Vector3, color_from: Color, color_to: Color, width_from: float, width_to: float = -1.0, along: Vector2 = Vector2(0, 1)) -> void:
+	var from := p_from + offset
+	var to := p_to + offset
 	var i := _reserve()
 	_buffer[i] = from.x
 	_buffer[i + 1] = to.x
