@@ -11,9 +11,9 @@ extends RefCounted
 ## cursor walks it. Pure, no nodes.
 
 ## Kinds in the order the list shows them.
-const KINDS := ["sun", "worker", "exec", "moon", "evaluation", "queue", "cache", "beacon", "build"]
+const KINDS := ["sun", "worker", "exec", "moon", "evaluation", "queue", "ship", "cache", "beacon", "build"]
 ## What each kind is, in the operator's words.
-const LABELS := {"sun": "server", "worker": "worker", "exec": "exec job", "moon": "slurm node", "evaluation": "evaluation", "queue": "merge queue", "cache": "binary cache", "beacon": "substituter", "build": "build"}
+const LABELS := {"sun": "server", "worker": "worker", "exec": "exec job", "moon": "slurm node", "evaluation": "evaluation", "queue": "merge queue", "ship": "pull request", "cache": "binary cache", "beacon": "substituter", "build": "build"}
 ## What a cache is for, by where it stands: the instance's own (finished builds go there) or an
 ## upstream the instance fetches from. A source of the instance's own kind seen through the feed is
 ## labelled a binary cache too, never a substituter.
@@ -107,6 +107,8 @@ static func entries(world: World, moons: FleetMoons, with_builds: bool, queues: 
 	for queue in queues:
 		if queue is Fleet.Queue:
 			result.append(_queue(queue))
+			for entry in queue.entries:
+				result.append(_ship(queue, entry))
 	for cache in world.caches.values():
 		result.append(_cache(world, cache))
 	for beacon in world.substituters.ordered():
@@ -147,6 +149,12 @@ static func describe(world: World, moons: FleetMoons, kind: String, id: String, 
 			for queue in queues:
 				if queue is Fleet.Queue and queue.repo == id:
 					return _queue(queue)
+		"ship":
+			for queue in queues:
+				if queue is Fleet.Queue and queue.repo == QueueBodies.repo_of(id):
+					for entry in queue.entries:
+						if int(entry.get("number", 0)) == QueueBodies.number_of(id):
+							return _ship(queue, entry)
 		"sun":
 			return _sun(world)
 		"worker":
@@ -365,6 +373,20 @@ static func _evaluation(world: World, evaluation: Bodies.Evaluation) -> Entry:
 
 ## A merge queue: its project as the name, the depth as the state, the head entry as the detail
 ## (or the feed's error), in the head entry's colour.
+## A queued pull request as a body: the ship waiting in line at its queue's gate.
+static func _ship(queue: Fleet.Queue, entry: Dictionary) -> Entry:
+	var number := int(entry.get("number", 0))
+	var state := str(entry.get("state", ""))
+	var word := str(entry.get("word", "")) if str(entry.get("word", "")) else state.to_lower()
+	var detail := "%s · %d/%d" % [queue.label if queue.label else queue.repo, int(entry.get("position", 0)), maxi(queue.total, queue.entries.size())]
+	if str(entry.get("author", "")):
+		detail += " · %s" % str(entry.get("author", ""))
+	var age := int(entry.get("age_s", -1))
+	if age >= 0:
+		detail += " · queued %s" % ("%dh %dm" % [age / 3600, (age % 3600) / 60] if age >= 3600 else "%dm" % (age / 60))
+	return _entry("ship", QueueBodies.ship_id(queue.repo, number), "#%d %s" % [number, str(entry.get("title", ""))], word, detail, QueueFacts.color_of(state))
+
+
 static func _queue(queue: Fleet.Queue) -> Entry:
 	var head: Dictionary = queue.entries[0] if not queue.entries.is_empty() else {}
 	var state := "not read"

@@ -65,6 +65,13 @@ const SUBSTITUTER_TEXT := 1.0
 ## name sits on the gate's plate at the caches' label size).
 const QUEUE_RADIUS := 2.2
 const QUEUE_TEXT := 1.0
+## The ships in line at a gate: their radius for the hit test (world units), their number's text,
+## and their trail (TRAIL_MAX ship lengths once a pull request has waited TRAIL_HOUR seconds).
+## A ship's mesh is in the gate's units and scaled with it (QueueLane.SIZE).
+const SHIP_RADIUS := 1.1
+const SHIP_TEXT := 0.8
+const TRAIL_MAX := 1.2
+const TRAIL_HOUR := 3600.0
 
 var glows := SpriteBatch.new(GLOW_SHADER)
 var bodies := SpriteBatch.new(BODY_SHADER)
@@ -83,6 +90,9 @@ var lens := ColorRect.new()
 var satellites := {}
 var stacks := {}
 var lanes := {}
+## The ships at the gates: a mesh per queued pull request by its id (QueueBodies.ship_id).
+var ship_nodes := {}
+var _ship_serial := 0
 ## The merge queues (Fleet.Queue) and their bodies (QueueBodies), handed over by the owner with
 ## every fleet feed; the lanes draw from both.
 var queues: Array = []
@@ -160,7 +170,7 @@ func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	_server(world)
 	_caches(world)
 	_substituters(world)
-	_queues()
+	_queues(world.time)
 	_workers(world)
 	_evaluations(world)
 	_vms(world)
@@ -540,12 +550,16 @@ func _substituters(world: World) -> void:
 		stacks[id].visible = shown.has(id)
 
 
-## The merge queues as gates in the band beyond the caches: the cells from the head in the
-## entries' state colours, a glow that swells as the queue changes, the depth over the posts and
-## the project's name on the plate, full strength at the caches' label size whether or not
-## anything is queued; a gate whose queue left the feed is hidden.
-func _queues() -> void:
+## The merge queues as warp gates in the band beyond the caches: the cells from the head in the
+## entries' state colours, a glow that swells as the queue changes, the portal shimmering and the
+## ring pulsing on a warp, the depth over the posts and the project's name on the plate, full
+## strength at the caches' label size whether or not anything is queued; a gate whose queue left
+## the feed is hidden. Behind each gate its ships: a capsule per queued pull request in its state's
+## colour, pointed at the gate, with its number beneath, a state dot above and a trail that
+## lengthens with the wait; a warping one streaks into the gate, a dropping one fades as it goes.
+func _queues(time: float = 0.0) -> void:
 	var shown := {}
+	var shown_ships := {}
 	if queue_bodies:
 		var by_repo := {}
 		for queue in queues:
@@ -562,7 +576,8 @@ func _queues() -> void:
 			var color: Color = colors[0] if not colors.is_empty() else kind
 			glows.add(at, 1.2 + flash * 1.8, Palette.shade(color, 0.2 + flash * 0.7))
 			var lane := _lane(body.id)
-			lane.place(at, flash, colors, QueueLane.SIZE * TreeLayout.radius("queue", QUEUE_RADIUS) / QUEUE_RADIUS, kind)
+			lane.place(at, flash, colors, QueueLane.SIZE * TreeLayout.radius("queue", QUEUE_RADIUS) / QUEUE_RADIUS, kind, time, 0.0 if flat else body.pulse)
+			_ships(body, shown_ships)
 			var depth := "%d queued" % (maxi(queue.total, queue.entries.size()) if queue else 0) if queue and queue.known else "no read"
 			labels.show_text(depth, lane.transform * Vector3(0, QueueLane.TOP, 0) + Vector3.UP * 0.6, Color(color, 0.85 + flash * 0.15), QUEUE_TEXT * 0.85)
 			var plate: Vector3 = lane.transform * Vector3(0, QueueLane.PLATE_AT, 0)
@@ -570,6 +585,64 @@ func _queues() -> void:
 			shown[body.id] = true
 	for id in lanes:
 		lanes[id].visible = shown.has(id)
+	for id in ship_nodes.keys():
+		if not shown_ships.has(id):
+			ship_nodes[id].queue_free()
+			ship_nodes.erase(id)
+
+
+func _ships(body: QueueBodies.Body, shown_ships: Dictionary) -> void:
+	var ship_scale := QueueLane.SIZE * TreeLayout.radius("ship", SHIP_RADIUS) / SHIP_RADIUS
+	var outward: Vector3 = body.outward()
+	var line := QueueBodies.line_of(outward)
+	var upright := Basis(Vector3.RIGHT, -PI / 2.0)
+	var in_line := Basis.looking_at(-line, Vector3.UP) * upright
+	var through := Basis.looking_at(-outward, Vector3.UP) * upright
+	for number in body.ships:
+		var ship: QueueBodies.Ship = body.ships[number]
+		var id := QueueBodies.ship_id(body.id, number)
+		var ship_at := TreeLayout.at("ship", id, ship.at)
+		var alpha := ship.alpha() * TreeLayout.alpha("ship", id)
+		var color := tint(QueueFacts.color_of(ship.state))
+		var node := _ship_node(id)
+		node.visible = alpha > 0.01
+		node.transform = Transform3D((through if ship.fate == "warp" else in_line).scaled(Vector3.ONE * ship_scale), ship_at)
+		var material: StandardMaterial3D = node.material_override
+		material.albedo_color = Color(color.darkened(0.2), alpha)
+		material.emission = Color(color, 1.0)
+		material.emission_energy_multiplier = 0.5 + ship.flash * 1.2 + (2.0 * ship.progress if ship.fate == "warp" else 0.0)
+		shown_ships[id] = true
+		if alpha <= 0.01:
+			continue
+		if not flat:
+			if ship.fate == "warp":
+				var streak := (0.5 + 2.5 * ship.progress) * ship_scale
+				ribbons.segment(ship_at + outward * streak, ship_at, Color(color, 0.0), Color(color.lightened(0.5), 0.9), 0.02, 0.2 * ship_scale)
+			elif ship.fate == "":
+				var trail := clampf(float(ship.age_s) / TRAIL_HOUR, 0.1, 1.0) * TRAIL_MAX * ship_scale
+				ribbons.dashed(ship_at + line * 0.6 * ship_scale, ship_at + line * (0.6 * ship_scale + trail), Color(color, 0.22 * alpha), 0.03 * ship_scale, 0.08 * ship_scale, 0.08 * ship_scale)
+			bodies.add(ship_at + Vector3.UP * 0.45 * ship_scale, 0.12 * ship_scale, Color(color, alpha), Color(0.3, 0, 0, 0))
+		labels.show_text("#%d" % number, ship_at + Vector3.DOWN * 0.5 * ship_scale, Color(color, alpha), SHIP_TEXT)
+
+
+func _ship_node(id: String) -> MeshInstance3D:
+	if not ship_nodes.has(id):
+		var mesh := CapsuleMesh.new()
+		mesh.radius = 0.22
+		mesh.height = 0.95
+		var material := StandardMaterial3D.new()
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.emission_enabled = true
+		material.metallic = 0.6
+		material.roughness = 0.4
+		var node := MeshInstance3D.new()
+		node.name = "Ship%d" % (_ship_serial + 1)
+		_ship_serial += 1
+		node.mesh = mesh
+		node.material_override = material
+		add_child(node)
+		ship_nodes[id] = node
+	return ship_nodes[id]
 
 
 func _lane(repo: String) -> QueueLane:

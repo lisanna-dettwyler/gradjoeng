@@ -58,6 +58,8 @@ func fall_back(p_kind: String, p_id: String) -> void:
 static func parent_of(p_kind: String, p_id: String) -> PackedStringArray:
 	if p_kind == "build" and "/" in p_id:
 		return PackedStringArray(["evaluation", p_id.get_slice("/", 0)])
+	if p_kind == "ship" and "#" in p_id:
+		return PackedStringArray(["queue", QueueBodies.repo_of(p_id)])
 	return PackedStringArray(["", ""])
 
 
@@ -70,7 +72,8 @@ func update(delta: float, body_at: Vector3) -> void:
 
 
 ## The spot ({kind, id, center, radius} in screen pixels) under the point: among the bodies within
-## reach, the smallest one (a build over the server it orbits), then the nearest; {} when none.
+## reach, a clearly smaller one (a build over the server it orbits) beats a larger whatever the
+## distance; bodies alike in size (ships in a line) go to the nearer centre; {} when none.
 static func nearest(spots: Array[Dictionary], point: Vector2) -> Dictionary:
 	var best := {}
 	var best_distance := INF
@@ -78,7 +81,19 @@ static func nearest(spots: Array[Dictionary], point: Vector2) -> Dictionary:
 		var distance := point.distance_to(spot["center"])
 		if distance > spot["radius"] + REACH:
 			continue
-		if best.is_empty() or spot["radius"] < best["radius"] or (spot["radius"] == best["radius"] and distance < best_distance):
+		if best.is_empty() or _wins(spot, distance, best, best_distance):
 			best = spot
 			best_distance = distance
 	return best
+
+
+## Radii within this ratio of each other count as alike.
+const ALIKE := 0.75
+
+
+static func _wins(spot: Dictionary, distance: float, best: Dictionary, best_distance: float) -> bool:
+	if spot["radius"] < best["radius"] * ALIKE:
+		return true
+	if best["radius"] < spot["radius"] * ALIKE:
+		return false
+	return distance < best_distance

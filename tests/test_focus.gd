@@ -47,6 +47,12 @@ func test_nearest_picks_the_body_under_the_pointer_and_prefers_the_smaller_one()
 	equal(Focus.nearest(spots, Vector2(300, 100 + 12 + Focus.REACH - 1))["kind"], "worker", "within reach of the edge")
 	equal(Focus.nearest(spots, Vector2(300, 100 + 12 + Focus.REACH + 1)), {}, "past the reach")
 	equal(Focus.nearest([], Vector2.ZERO), {})
+	var line: Array[Dictionary] = [
+		{"kind": "ship", "id": "r#1", "center": Vector2(100, 100), "radius": 9.0},
+		{"kind": "ship", "id": "r#2", "center": Vector2(110, 100), "radius": 8.5},
+	]
+	equal(Focus.nearest(line, Vector2(101, 100))["id"], "r#1", "alike in size: the nearer centre wins over the slightly smaller")
+	equal(Focus.nearest(line, Vector2(109, 100))["id"], "r#2")
 
 
 func test_wheel_notches_stay_in_range() -> void:

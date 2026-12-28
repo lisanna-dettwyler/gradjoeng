@@ -4,14 +4,16 @@
 
 class_name QueueLane
 extends Node3D
-## A merge queue as a lane: a gate facing the sun in the band beside the caches' satellites and
-## the substituters' stacks, a different shape again so the kinds tell apart at a glance (the
-## list's glyph is the same lane): a rail with SLOTS cells along it between two posts, and a name
-## plate beneath for the project. The cells fill from the head with the queued pull requests in
-## their state's colour (merging, ready, checks, queued, stuck), the head cell glowing, the empty
-## cells dim; the whole lane lights as the queue changes. An empty queue is no less a body: its
-## gate and plate carry the queue's own colour at a steady light, so it shows at a glance with
-## nothing in it, and the cells take the light over once entries come.
+## A merge queue as a warp gate facing the sun in the band beside the caches' satellites and the
+## substituters' stacks, a different shape again so the kinds tell apart at a glance (the list's
+## glyph is the same lane): two posts with a ring between them around a shimmering portal, a rail
+## with SLOTS cells along it at the sill, and a name plate beneath for the project. The cells fill
+## from the head with the queued pull requests in their state's colour (merging, ready, checks,
+## queued, stuck), the head cell glowing, the empty cells dim; the whole gate lights as the queue
+## changes, and the ring and portal pulse as a ship warps through (the view's ships wait in line
+## behind the gate). An empty queue is no less a body: its gate and plate carry the queue's own
+## colour at a steady light, so it shows at a glance with nothing in it, and the cells take the
+## light over once entries come.
 
 const SLOTS := 5
 const CELL := Vector3(0.3, 0.3, 0.3)
@@ -19,14 +21,24 @@ const GAP := 0.14
 const RAIL := Color("8a8f98")
 const EMPTY := Color("2a2f45")
 const SIZE := 3.0
-## The gate's posts at the rail's ends and the name plate under the rail.
-const POST := Vector3(0.1, 0.9, 0.1)
+## The gate's posts at the rail's ends, the ring between them (its radius and tube, its centre
+## over the rail) with the portal inside it, and the name plate under the rail.
+const POST := Vector3(0.1, 2.3, 0.1)
+const RING_RADIUS := 1.0
+const RING_TUBE := 0.06
+const RING_LIFT := 1.15
 const PLATE := Vector3(2.4, 0.5, 0.05)
 const PLATE_DROP := 0.95
+## The portal's idle shimmer: its speed, and how far a warp's pulse lifts the ring's and the
+## portal's light and swells the ring.
+const SHIMMER_SPEED := 2.3
+const PULSE_LIGHT := 2.5
+const PULSE_SWELL := 0.35
 ## Where the rail lies, the posts end and the plate sits, in the lane's own units from its centre
 ## (the view hangs the depth over TOP and the name on PLATE_AT).
 const RAIL_AT := -CELL.y / 2.0 - 0.08
 const TOP := RAIL_AT + POST.y
+const RING_AT := RAIL_AT + RING_LIFT
 const PLATE_AT := -CELL.y / 2.0 - PLATE_DROP
 const GLOW_REST := 0.15
 const GLOW_HEAD := 1.6
@@ -40,6 +52,9 @@ const PRESENCE_FLASH := 0.8
 var _cells: Array[StandardMaterial3D] = []
 var _gate: StandardMaterial3D
 var _plate: StandardMaterial3D
+var _ring: StandardMaterial3D
+var _portal: StandardMaterial3D
+var _ring_node: MeshInstance3D
 
 
 func _init() -> void:
@@ -58,6 +73,25 @@ func _init() -> void:
 	var plate := BoxMesh.new()
 	plate.size = PLATE
 	_part("Plate", plate, _plate, Vector3(0, PLATE_AT, 0))
+	var ring := TorusMesh.new()
+	ring.inner_radius = RING_RADIUS - RING_TUBE
+	ring.outer_radius = RING_RADIUS + RING_TUBE
+	_ring = _metal(RAIL, 0.9, 0.35)
+	_ring.emission_enabled = true
+	_ring_node = _part("Ring", ring, _ring, Vector3(0, RING_AT, -0.1))
+	_ring_node.rotation.x = PI / 2.0
+	var portal := CylinderMesh.new()
+	portal.top_radius = RING_RADIUS - RING_TUBE
+	portal.bottom_radius = RING_RADIUS - RING_TUBE
+	portal.height = 0.02
+	portal.radial_segments = 32
+	_portal = StandardMaterial3D.new()
+	_portal.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_portal.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_portal.albedo_color = Color(EMPTY, 0.15)
+	_portal.emission_enabled = true
+	var portal_node := _part("Portal", portal, _portal, Vector3(0, RING_AT, -0.1))
+	portal_node.rotation.x = PI / 2.0
 	for index in SLOTS:
 		var cell := BoxMesh.new()
 		cell.size = CELL
@@ -81,9 +115,15 @@ static func presence(filled: int, flash: float) -> float:
 	return (PRESENCE_EMPTY if filled == 0 else PRESENCE_FILLED) + PRESENCE_FLASH * flash
 
 
-## The lane at `at` facing the sun, its cells in the entries' colours from the head (the rest
-## empty), lit by the flash; the gate and plate in `color`, the queue's own.
-func place(at: Vector3, flash: float, colors: Array, size: float, color: Color) -> void:
+## The portal's light: an idle shimmer, lifted by a warp's pulse.
+static func shimmer(time: float, pulse: float) -> float:
+	return 0.35 + 0.15 * sin(time * SHIMMER_SPEED) + pulse * PULSE_LIGHT
+
+
+## The gate at `at` facing the sun, its cells in the entries' colours from the head (the rest
+## empty), lit by the flash; the gate, ring, portal and plate in `color`, the queue's own; the
+## portal shimmering with `time` and the ring swelling and both lighting with `pulse` (a warp).
+func place(at: Vector3, flash: float, colors: Array, size: float, color: Color, time: float = 0.0, pulse: float = 0.0) -> void:
 	transform = Transform3D(Basis.looking_at(-at, Vector3.UP).scaled(Vector3.ONE * size), at)
 	for index in _cells.size():
 		var material := _cells[index]
@@ -99,6 +139,13 @@ func place(at: Vector3, flash: float, colors: Array, size: float, color: Color) 
 	_plate.albedo_color = Color(color.darkened(0.6), 1.0)
 	_plate.emission = Color(color, 1.0)
 	_plate.emission_energy_multiplier = light * 0.25
+	_ring.albedo_color = Color(RAIL if not colors.is_empty() else color.darkened(0.3), 1.0)
+	_ring.emission = Color(color, 1.0)
+	_ring.emission_energy_multiplier = light + pulse * PULSE_LIGHT
+	_ring_node.scale = Vector3.ONE * (1.0 + PULSE_SWELL * pulse)
+	_portal.albedo_color = Color(color, 0.12 + 0.3 * pulse)
+	_portal.emission = Color(color, 1.0)
+	_portal.emission_energy_multiplier = shimmer(time, pulse)
 
 
 func _part(part_name: String, mesh: Mesh, material: Material, offset: Vector3) -> MeshInstance3D:

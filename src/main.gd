@@ -63,12 +63,19 @@ var panels := PanelStack.new()
 var _press_at := Vector2.INF
 ## Pixels a press may travel and still count as a click rather than a drag.
 const CLICK_SLACK := 4.0
-## The highlighted body's facts are read again every this many frames.
+## The highlighted body's facts are read again every this many frames; the ships are hit-tested
+## for their hover box every this many.
 const FACTS_EVERY := 30
+const SHIP_HOVER_EVERY := 4
 ## Frames between two resolutions of the fleet's dispatchers against the workers (names arrive late).
 const PARENTS_EVERY := 30
 var _highlight_tick := 0
 var _highlight_key := ""
+## The ships' hover box (on the HUD) and the ship the pointer has rested on, since when.
+var ship_box := HoverBox.new()
+var _ship_hover_key := ""
+var _ship_hover_since := 0.0
+var _ship_hover_tick := 0
 ## Whether the highlight is a picked body (the list's row, the followed one) rather than the server
 ## the camera rests on when nothing is picked: only a picked body wears the marker.
 var _highlight_picked := false
@@ -113,6 +120,7 @@ func _ready() -> void:
 	moon_overlay.shields.append(controls_panel)
 	moon_overlay.shields.append(controls_panel.tab)
 	moon_overlay.shields.append(controls_panel.handle)
+	hud.add_child(ship_box)
 	celestial_list = CelestialList.new()
 	celestial_list.visible = false
 	celestial_list.selected.connect(_on_celestial_selected)
@@ -158,6 +166,7 @@ func _process(delta: float) -> void:
 	if control_poll:
 		control_state = controls.header(ApiSource.now())
 	_update_highlight()
+	_track_ship_hover()
 	effects.tick(ApiSource.now())
 	effects_overlay.show_effects(effects, _locate, ApiSource.now())
 	effects_overlay.show_selection(_selection_spot(), ApiSource.now())
@@ -302,6 +311,8 @@ func _radius_of(kind: String, id: String) -> float:
 			return TreeLayout.radius("beacon", WorldView.SUBSTITUTER_RADIUS)
 		"queue":
 			return TreeLayout.radius("queue", WorldView.QUEUE_RADIUS)
+		"ship":
+			return TreeLayout.radius("ship", WorldView.SHIP_RADIUS)
 	return 1.0
 
 
@@ -595,6 +606,11 @@ func _update_highlight() -> void:
 		return
 	var moved := key != _highlight_key
 	_highlight_key = key
+	if kind == "ship":
+		# a followed ship wears the marker; the panel shows its queue (the card with the entry
+		# outlined, the AUTOVON controls on the picked entry)
+		kind = "queue"
+		id = QueueBodies.repo_of(id)
 	var entry := Celestials.describe(world, fleet_moons, kind, id, fleet.queues) if kind else null
 	var role: String = fleet.topology.role_of(id, world)["role"] if kind == "worker" else ""
 	controls_panel.desk.set_highlight(kind, id, entry.name if entry else id, Celestials.facts(world, entry, fleet, fleet_moons), role, entry.label if entry else "")
@@ -671,6 +687,8 @@ func _on_celestial_selected(kind: String, id: String, name: String) -> void:
 	if kind == "moon":
 		if not focus.is_on("moon", id):
 			_on_host_selected(id)
+	elif kind == "ship":
+		_pick_ship(id)
 	else:
 		if focus.kind == "moon" and fleet_moons:
 			selected_host = fleet_moons.select("")
@@ -719,9 +737,68 @@ func _click(point: Vector2) -> void:
 	var spot := Focus.nearest(_spots(), point)
 	if spot.is_empty():
 		return
+	if spot["kind"] == "ship":
+		_pick_ship(spot["id"])
+		return
 	if focus.kind == "moon" and fleet_moons:
 		selected_host = fleet_moons.select("")
 	focus.toggle(spot["kind"], spot["id"])
+
+
+## A click on a ship (or Enter on its row): the entry is picked on the server with its queue, as a
+## click on the lane tile does, and the camera follows the pull request's evaluation when the view
+## has it, else the ship itself.
+func _pick_ship(id: String) -> void:
+	var found := queue_bodies.ship_of(id)
+	if found.is_empty():
+		return
+	var ship: QueueBodies.Ship = found["ship"]
+	var body: QueueBodies.Body = found["body"]
+	if control_poll:
+		controls_panel.send(controls_panel.desk.pick_entry(body.id, body.label, ship.entry))
+	if focus.kind == "moon" and fleet_moons:
+		selected_host = fleet_moons.select("")
+	if ship.evaluation and world.evaluations.has(ship.evaluation):
+		focus.fall_back("evaluation", ship.evaluation)
+	else:
+		focus.fall_back("ship", id)
+
+
+## The ships under the pointer: the spots of the ships alone (the hover box's hit test).
+func _ship_spots() -> Array[Dictionary]:
+	var spots: Array[Dictionary] = []
+	var radius := _radius_of("ship", "")
+	for found in queue_bodies.ships():
+		_spot(spots, "ship", found["id"], TreeLayout.at("ship", found["id"], found["ship"].at), radius)
+	return spots
+
+
+## A ship under the pointer gets a hover box with its entry's facts after HoverBox.DWELL, beside
+## it (a click on the box copies them); the box alone, never the highlight: a hover changes nothing
+## an action key acts on. The box stays while the pointer is on it, goes when the pointer leaves
+## the ship.
+func _track_ship_hover() -> void:
+	_ship_hover_tick += 1
+	if _ship_hover_tick % SHIP_HOVER_EVERY != 0:
+		return
+	var mouse := get_viewport().get_mouse_position()
+	if ship_box.visible and ship_box.get_global_rect().has_point(mouse):
+		return
+	var spot := {} if moon_overlay.shielded(mouse) else Focus.nearest(_ship_spots(), mouse)
+	var key: String = spot["id"] if not spot.is_empty() else ""
+	var now := ApiSource.now()
+	if key != _ship_hover_key:
+		_ship_hover_key = key
+		_ship_hover_since = now
+		ship_box.hide_box()
+		return
+	if key == "" or ship_box.visible or now - _ship_hover_since < HoverBox.DWELL:
+		return
+	var found := queue_bodies.ship_of(key)
+	if found.is_empty():
+		return
+	var around := Rect2(spot["center"] - Vector2.ONE * spot["radius"], Vector2.ONE * spot["radius"] * 2.0)
+	ship_box.show_lines(QueueFacts.tip_of(found["ship"].entry, found["body"].count), around, around, get_viewport().get_visible_rect())
 
 
 func _spots(with_builds: bool = true) -> Array[Dictionary]:
@@ -743,6 +820,8 @@ func _spots(with_builds: bool = true) -> Array[Dictionary]:
 	var queue_radius := _radius_of("queue", "")
 	for body in queue_bodies.ordered():
 		_spot(spots, "queue", body.id, body.position, queue_radius)
+	for found in queue_bodies.ships():
+		_spot(spots, "ship", found["id"], TreeLayout.at("ship", found["id"], found["ship"].at), _radius_of("ship", ""))
 	var evaluation_radius := _radius_of("evaluation", "")
 	var build_radius := _radius_of("build", "")
 	for evaluation in world.evaluations.values():
@@ -807,6 +886,10 @@ func _position_of(kind: String, id: String) -> Variant:
 		"queue":
 			if queue_bodies.has(id):
 				return queue_bodies.position_of(id)
+		"ship":
+			var at: Variant = queue_bodies.ship_at(id)
+			if at != null:
+				return TreeLayout.at("ship", id, at)
 	return null
 
 

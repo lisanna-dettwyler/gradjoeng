@@ -99,6 +99,9 @@ class Queue:
 	var label := ""
 	var tasks: PackedStringArray = []
 	var entries: Array[Dictionary] = []
+	## The entries that left the queue since the feed's last read (the bridge's `left`), each
+	## told merged from removed by the pull request itself, see _departure.
+	var left: Array[Dictionary] = []
 	var total := 0
 	var polled_at := ""
 	var age_s := -1.0
@@ -205,6 +208,8 @@ static func parse(snapshot: Variant) -> Fleet:
 		for entry in _rows(row.get("entries")):
 			queue.entries.append(_queue_entry(entry))
 		queue.entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["position"] < b["position"])
+		for gone in _rows(row.get("left")):
+			queue.left.append(_departure(gone))
 		queue.total = maxi(_count(row.get("total")), queue.entries.size())
 		queue.polled_at = str(row.get("polled_at", ""))
 		queue.age_s = float(row.get("age_s")) if row.get("age_s") is float or row.get("age_s") is int else -1.0
@@ -290,6 +295,17 @@ static func _queue_entry(row: Dictionary) -> Dictionary:
 			"pending": _count(checks.get("pending")) if checks is Dictionary else 0, "passed": _count(checks.get("passed")) if checks is Dictionary else 0,
 			"total": _count(checks.get("total")) if checks is Dictionary else 0},
 		"task": str(row.get("task", "")), "task_id": str(row.get("task_id", "")), "evaluation": str(row.get("evaluation", ""))}
+
+
+## A departed entry of the feed's `left` list: the pull request's number and title, its last state
+## and word in the queue, its place, task and evaluation, when it left, and what became of it:
+## `merged` (true only when the bridge read the pull request merged), `pr_state` (merged, closed,
+## open, unknown), `merged_at`, and `error` when the read failed.
+static func _departure(row: Dictionary) -> Dictionary:
+	var merged: Variant = row.get("merged", false)
+	return {"number": _count(row.get("number")), "title": str(row.get("title", "")), "state": str(row.get("state", "")).to_upper(), "word": str(row.get("word", "")),
+		"position": _count(row.get("position")), "task": str(row.get("task", "")), "evaluation": str(row.get("evaluation", "")), "left_at": str(row.get("left_at", "")),
+		"merged": merged is bool and merged, "pr_state": str(row.get("pr_state", "unknown")), "merged_at": str(row.get("merged_at", "")), "error": str(row.get("error", ""))}
 
 
 ## The merge queue of a repository (`owner/name`), null when the feed serves none.

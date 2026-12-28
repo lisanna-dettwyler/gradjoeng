@@ -22,7 +22,7 @@ const INDENT := 22.0
 const LEFT := 12.0
 const LABEL_GAP := 6.0
 ## Body radii in the tree, in pixels, per kind; a fleet moon's follows its size.
-const PIXELS := {"sun": 7.0, "worker": 6.0, "cache": 6.0, "beacon": 5.0, "queue": 5.5, "evaluation": 4.5, "moon": 4.5, "vm": 3.5, "build": 3.0}
+const PIXELS := {"sun": 7.0, "worker": 6.0, "cache": 6.0, "beacon": 5.0, "queue": 5.5, "evaluation": 4.5, "moon": 4.5, "vm": 3.5, "ship": 3.5, "build": 3.0}
 const MOON_PIXELS := Vector2(3.5, 5.5)
 ## Seconds a row takes to glide to a new place when the tree reflows.
 const REFLOW := 0.25
@@ -163,7 +163,11 @@ static func rows(world: World, fleet: Fleet, moons: FleetMoons, limit: int) -> A
 	queues.sort_custom(func(a: Fleet.Queue, b: Fleet.Queue) -> bool: return a.label.naturalnocasecmp_to(b.label) < 0)
 	for queue in queues:
 		if queue.repo:
-			_row(result, "queue", queue.repo, 1, ROOT, queue.label if queue.label else queue.repo, Palette.kind("queue"), "merge queue · %d queued · %s" % [maxi(queue.total, queue.entries.size()), queue.branch])
+			var queue_key := _row(result, "queue", queue.repo, 1, ROOT, queue.label if queue.label else queue.repo, Palette.kind("queue"), "merge queue · %d queued · %s" % [maxi(queue.total, queue.entries.size()), queue.branch])
+			for entry in queue.entries:
+				var number := int(entry.get("number", 0))
+				if number > 0:
+					_row(result, "ship", QueueBodies.ship_id(queue.repo, number), 2, queue_key, "#%d %s" % [number, str(entry.get("title", "")).left(36)], QueueFacts.color_of(str(entry.get("state", ""))), "%s · %s" % [str(entry.get("word", "")), str(entry.get("author", ""))])
 	var evaluations := world.evaluations.values()
 	evaluations.sort_custom(func(a: Bodies.Evaluation, b: Bodies.Evaluation) -> bool: return a.born > b.born if a.born != b.born else a.id < b.id)
 	var room := limit - result.size() - evaluations.size()

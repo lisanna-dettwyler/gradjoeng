@@ -47,7 +47,9 @@ static func draw(canvas: CanvasItem, kind: String, centre: Vector2, size: float,
 		"queue":
 			for index in 3:
 				var slot := Rect2(centre.x - r * 0.95 + index * r * 0.68, centre.y - r * 0.3, r * 0.52, r * 0.6)
-				canvas.draw_rect(slot, Color(color, 1.0 if index == 0 else 0.55), index == 0, 1.0)
+				canvas.draw_rect(slot, Color(color, 1.0 if index == 0 else 0.55), index == 0, -1.0 if index == 0 else 1.0)
+		"ship":
+			canvas.draw_colored_polygon(PackedVector2Array([centre + Vector2(r * 0.95, 0.0), centre + Vector2(-r * 0.7, -r * 0.6), centre + Vector2(-r * 0.35, 0.0), centre + Vector2(-r * 0.7, r * 0.6)]), color)
 		_:
 			canvas.draw_rect(Rect2(centre - Vector2.ONE * r * 0.4, Vector2.ONE * r * 0.8), Color(color, 0.7), false, 1.0)
 
