@@ -606,8 +606,8 @@ func _substituters(world: World) -> void:
 ## head's state colour, a glow that swells as the queue changes, the gate's moving parts and
 ## lights in the queue's mode, a burst on a warp and a sputter on a drop-out), the depth over the
 ## pylons and the project's name under the gate, full strength at the caches' label size whether
-## or not anything is queued; a gate whose queue left the feed is hidden; a gate far from the eye,
-## or in the tree, runs without its lights and small parts. Behind each gate its ships: a capsule
+## or not anything is queued; a gate whose queue left the feed is hidden; a gate far from the eye
+## runs without its lights, its moving parts on at every zoom, and in the tree without both. Behind each gate its ships: a capsule
 ## per queued pull request in its state's colour, pointed at the gate, with its number beneath, a
 ## state dot above and a trail that lengthens with the wait; a warping one streaks into the gate,
 ## a dropping one fades as it goes.

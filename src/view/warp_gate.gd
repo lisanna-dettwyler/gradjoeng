@@ -24,8 +24,10 @@ extends Node3D
 ## (`sputter`) makes the emitters and portal flicker and the running lights blink red. The whole
 ## gate lights as the queue changes (`flash`). An empty queue is no less a body: the gate carries
 ## the queue's own colour at a steady light; with entries queued it carries the head's state
-## colour. Far from the eye (LOD_FAR) the lights and the small moving parts switch off, so a sky
-## full of gates costs little.
+## colour. Far from the eye the lights switch off (LOD_LIGHTS: their glow is lost in a few pixels)
+## and, farther than the camera ever goes, the small moving parts (LOD_DETAIL), so the gate
+## animates at every zoom it is drawn at and the tree view runs it still; a warp's burst grows with
+## the eye distance (burst_growth) so it reads when the gate is a few pixels.
 
 ## The head entries the gate reads (their state colours, the head's lighting the gate).
 const SLOTS := 5
@@ -79,10 +81,16 @@ const FOOT_AT := -0.23
 const TOP := FOOT_AT + PYLON_HEIGHT
 const RING_AT := FOOT_AT + RING_LIFT
 const NAME_AT := FOOT_AT - NAME_DROP
-## The lights a gate carries (the portal's and the two lamps), and the eye distance (world units)
-## beyond which they and the small moving parts switch off.
+## The lights a gate carries (the portal's and the two lamps) and the eye distance (world units)
+## beyond which they switch off; the distance beyond which the small moving parts switch off too
+## (the camera's farthest zoom puts a gate about 480 from the eye, so they stay at every zoom the
+## console reaches, and only the tree view, at INF, runs without them); the eye distance from
+## which a warp's burst grows with the distance, at most BURST_GROWTH times.
 const MAX_LIGHTS := 3
-const LOD_FAR := 110.0
+const LOD_LIGHTS := 200.0
+const LOD_DETAIL := 600.0
+const BURST_NEAR := 110.0
+const BURST_GROWTH := 5.0
 ## The segment rings' turn (radians a second) and the running lights' chase (radians a second) at
 ## no activity and at full; the shock ring's reach (in hub radii) at the end of a burst.
 const SPIN_IDLE := 0.25
@@ -365,15 +373,26 @@ static func chase_index(activity: float, time: float) -> int:
 	return wrapi(roundi(time * chase_of(activity) / TAU * RUNNING), 0, RUNNING)
 
 
+## How much a warp's burst grows for an eye `distance` away: as drawn up to BURST_NEAR, then with
+## the distance, at most BURST_GROWTH times, so the ring still spans a few pixels at the farthest
+## zoom (as drawn in the tree, at INF, where a gate never bursts).
+static func burst_growth(distance: float) -> float:
+	if not is_finite(distance):
+		return 1.0
+	return clampf(distance / BURST_NEAR, 1.0, BURST_GROWTH)
+
+
 ## The gate at `at`, upright, facing the sun (its own +Z is the level way out, the ships' line's
 ## root, see QueueBodies.outward_of), `colors` the head entries' state colours (their count is the
 ## depth the gate works at), lit by the flash; the gate in `color` (the head's state colour, or
 ## the queue's own when nothing is queued), in `mode`; the moving parts at `time`, bursting with
 ## `pulse` (a warp), sputtering with `sputter` (a drop-out); `distance` from the eye switches the
-## lights and the small moving parts off beyond LOD_FAR.
+## lights off beyond LOD_LIGHTS and the small moving parts beyond LOD_DETAIL, and grows the burst
+## past BURST_NEAR.
 func place(at: Vector3, flash: float, colors: Array, size: float, color: Color, time: float = 0.0, pulse: float = 0.0, sputter: float = 0.0, mode: String = "idle", distance: float = 0.0) -> void:
 	transform = Transform3D(Basis.looking_at(-QueueBodies.outward_of(at), Vector3.UP).scaled(Vector3.ONE * size), at)
-	var far := distance > LOD_FAR
+	var lights_on := distance <= LOD_LIGHTS
+	var detail_on := distance <= LOD_DETAIL
 	var activity := activity_of(mode, colors.size())
 	var lit_color := mode_color(mode, color)
 	var blink := blink_of(mode, time)
@@ -396,24 +415,25 @@ func place(at: Vector3, flash: float, colors: Array, size: float, color: Color, 
 	_cap_l.emission_energy_multiplier = (0.6 + activity + pulse) * (blink if mode != "override" else 0.4 + 0.6 * floorf(fmod(time, 0.3) / 0.15))
 	_cap_r.emission_energy_multiplier = (0.6 + activity + pulse) * (blink if mode != "override" else 1.0 - 0.6 * floorf(fmod(time, 0.3) / 0.15))
 	for light_ in _lights:
-		light_.visible = not far
+		light_.visible = lights_on
 	for node in _detail:
-		node.visible = not far
-	_burst_node.visible = pulse > 0.001 and not far
-	if far:
-		return
-	_portal_light.light_color = lit_color
-	_portal_light.light_energy = (0.4 + 1.4 * activity + 3.0 * pulse) * blink
-	_lamp_l.light_color = lit_color
-	_lamp_r.light_color = lit_color
-	var strobe := floorf(fmod(time, 0.3) / 0.15)
-	_lamp_l.light_energy = (0.3 + 0.7 * activity + pulse) * (blink if mode != "override" else 0.3 + 0.7 * strobe)
-	_lamp_r.light_energy = (0.3 + 0.7 * activity + pulse) * (blink if mode != "override" else 1.0 - 0.7 * strobe)
+		node.visible = detail_on
+	_burst_node.visible = pulse > 0.001
 	if _burst_node.visible:
-		_burst_node.scale = Vector3.ONE * (1.0 + BURST_REACH * (1.0 - pulse))
+		_burst_node.scale = Vector3.ONE * (1.0 + BURST_REACH * (1.0 - pulse)) * burst_growth(distance)
 		_burst.albedo_color = Color(lit_color, 0.8 * pulse)
 		_burst.emission = Color(lit_color, 1.0)
 		_burst.emission_energy_multiplier = 3.0 * pulse
+	var strobe := floorf(fmod(time, 0.3) / 0.15)
+	if lights_on:
+		_portal_light.light_color = lit_color
+		_portal_light.light_energy = (0.4 + 1.4 * activity + 3.0 * pulse) * blink
+		_lamp_l.light_color = lit_color
+		_lamp_r.light_color = lit_color
+		_lamp_l.light_energy = (0.3 + 0.7 * activity + pulse) * (blink if mode != "override" else 0.3 + 0.7 * strobe)
+		_lamp_r.light_energy = (0.3 + 0.7 * activity + pulse) * (blink if mode != "override" else 1.0 - 0.7 * strobe)
+	if not detail_on:
+		return
 	var spin := spin_of(activity)
 	_segments_node.rotation.z = fmod(time * spin, TAU)
 	_counter_node.rotation.z = -fmod(time * spin * 0.7, TAU)
