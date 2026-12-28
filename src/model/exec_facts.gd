@@ -50,7 +50,7 @@ static func state_color(state: String) -> Color:
 ## server holds it), then the state as a dot, the worker it runs on as a dot in the worker's link
 ## colour, its evaluation as a pip in the evaluation's phase colour, and its guest as a tile (lit
 ## while the program runs).
-static func card(data: Dictionary, selected: bool = false) -> Dictionary:
+static func card(data: Dictionary, selected: bool = false, verdict: Dictionary = {}) -> Dictionary:
 	if data.is_empty():
 		return {}
 	var state := str(data.get("state", ""))
@@ -67,4 +67,6 @@ static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 	var lit := bool(data.get("lit", false))
 	var guest_text := "lit" if lit else ("fading" if data.get("fading", false) else "warm")
 	rows.append(CardRows.tiles("guest", [CardRows.tile(DetectionOverlay.ACCENT if lit else Palette.VM_DARK, lit, true, false)], guest_text))
-	return {"caption": caption, "rows": rows, "tooltip": ""}
+	if not verdict.is_empty():
+		rows.append(HealFacts.verdict_row(verdict))
+	return {"caption": caption, "rows": rows, "tooltip": str(verdict.get("sig", ""))}

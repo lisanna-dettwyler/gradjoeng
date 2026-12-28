@@ -37,7 +37,7 @@ static func of(world: World, id: String) -> Dictionary:
 ## colour, the worker it runs on as a dot in the worker's link colour with the time on it (or
 ## that it sits in its evaluation), and its output as a dot: stored in which cache, streaking in
 ## from a substituter, or not stored yet.
-static func card(data: Dictionary, selected: bool = false) -> Dictionary:
+static func card(data: Dictionary, selected: bool = false, verdict: Dictionary = {}) -> Dictionary:
 	if data.is_empty():
 		return {}
 	var state := str(data.get("state", ""))
@@ -63,4 +63,6 @@ static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 		output = "streaking in"
 		output_color = Palette.state("substituted")
 	rows.append(CardRows.dot("output", output_color, output))
-	return {"caption": caption, "rows": rows, "tooltip": ""}
+	if not verdict.is_empty():
+		rows.append(HealFacts.verdict_row(verdict))
+	return {"caption": caption, "rows": rows, "tooltip": str(verdict.get("sig", ""))}

@@ -102,6 +102,8 @@ var poll_error := ""
 var log_seq := 0
 ## The newest inspect of each fleet host: {node: {at, ok, summary, lines}}.
 var inspections := {}
+## The smart-retry healer's numbers (HealFacts.parse of the snapshot's `heal` object; {} without one).
+var heal := {}
 ## When the snapshot arrived (unix seconds); the countdowns run from it.
 var received := 0.0
 
@@ -174,6 +176,7 @@ static func parse(snapshot: Variant) -> Controls:
 				for line in (entry.get("lines") if entry.get("lines") is Array else []):
 					lines.append(str(line))
 				controls.inspections[str(node)] = {"at": _text(entry.get("at")), "ok": _flag(entry.get("ok", false)), "summary": _text(entry.get("summary")), "lines": lines}
+	controls.heal = HealFacts.parse(snapshot.get("heal"))
 	return controls
 
 

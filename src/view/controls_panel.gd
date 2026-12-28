@@ -36,6 +36,8 @@ const TITLE := "CONTROLS"
 const JOB_ROWS := 6
 ## Lines an outcome shows under its control before an ellipsis (the whole text is in the feed).
 const OUTCOME_LINES := 3
+## The groups drawn as a card in place of their lines (see _group_card_of).
+const CARD_GROUPS := ["heal"]
 ## Pixels a page key leaves of the previous page.
 const PAGE_OVERLAP := 20.0
 const TEXT := Color("e6e6f5")
@@ -76,6 +78,8 @@ var card_data := {}
 var _groups := VBoxContainer.new()
 var _group_titles: Array[Label] = []
 var _group_lines: Array[Label] = []
+## A group drawn as a card in place of its lines, by group id: the HEAL group's (HealFacts).
+var group_cards := {}
 var action_buttons := {}
 ## The outcome line under each control's button, by control id (shown for the one fired last).
 var outcome_labels := {}
@@ -392,15 +396,24 @@ func _card_of(controls: Controls) -> Dictionary:
 		"sun":
 			return ServerFacts.card(card_data)
 		"exec":
-			return ExecFacts.card(card_data, controls.selected_kind == "exec" and controls.selected_id == id)
+			return ExecFacts.card(card_data, controls.selected_kind == "exec" and controls.selected_id == id, HealFacts.verdict_of(controls.heal, "exec", [id]))
 		"cache":
 			return CacheFacts.card(card_data)
 		"evaluation":
 			return EvaluationFacts.card(card_data, controls.selected_kind == "evaluation" and controls.selected_id == id)
 		"build":
-			return BuildFacts.card(card_data, controls.selected_kind == "build" and controls.selected_id == id)
+			return BuildFacts.card(card_data, controls.selected_kind == "build" and controls.selected_id == id,
+				HealFacts.verdict_of(controls.heal, "build", [card_data.get("derivation_build", ""), card_data.get("build_id", "")]))
 		"beacon":
 			return BeaconFacts.card(card_data)
+	return {}
+
+
+## A group's drawn card ({} for one with none, or none to draw: its lines show then): the HEAL
+## group's is the healer's numbers from the snapshot.
+func _group_card_of(group: Controls.Group) -> Dictionary:
+	if group.id == "heal":
+		return HealFacts.card(desk.controls.heal)
 	return {}
 
 
@@ -465,7 +478,13 @@ func _show_groups(groups: Array[Controls.Group], now: float) -> void:
 		var group := groups[index]
 		_group_titles[index].text = group.title
 		_group_lines[index].text = "\n".join(group.lines)
-		_group_lines[index].visible = not group.lines.is_empty() and not card_shown()
+		var drawn := false
+		if group_cards.has(group.id):
+			var group_card: FactCard = group_cards[group.id]
+			group_card.show_card(_group_card_of(group))
+			drawn = not group_card.card.is_empty()
+			group_card.visible = drawn
+		_group_lines[index].visible = not group.lines.is_empty() and not card_shown() and not drawn
 	var open := desk.open_pending(now)
 	for action in actions:
 		var button: Button = action_buttons[action.id]
@@ -487,6 +506,7 @@ func _rebuild_groups(groups: Array[Controls.Group]) -> void:
 		child.free()
 	_group_titles.clear()
 	_group_lines.clear()
+	group_cards.clear()
 	action_buttons.clear()
 	outcome_labels.clear()
 	_action_ids.clear()
@@ -499,6 +519,11 @@ func _rebuild_groups(groups: Array[Controls.Group]) -> void:
 		lines.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_group_lines.append(lines)
 		_groups.add_child(lines)
+		if group.id in CARD_GROUPS:
+			var group_card := FactCard.new()
+			group_card.visible = false
+			group_cards[group.id] = group_card
+			_groups.add_child(group_card)
 		for action in group.actions:
 			var button := _button(action.caption(), 10)
 			button.pressed.connect(func() -> void: send(desk.activate(action.id, ApiSource.now())))
