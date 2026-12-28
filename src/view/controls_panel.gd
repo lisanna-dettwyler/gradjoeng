@@ -56,7 +56,7 @@ const CONFIRM_FILL := Color(0.16, 0.05, 0.05, 0.9)
 const TONES := {"armed": Color("ff5d5d"), "dim": Color(1, 1, 1, 0.45), "warn": Color("ffd27f"), "error": Color("ff5d5d")}
 ## The reason line's own prompt, when the control names none.
 const REASON_PLACEHOLDER := "reason (optional, goes in the drain)"
-const FOOTER := "c closes · a ARMED · key arms, again fires · esc · pgup/pgdn · [ ] output · a click or ↑↓⏎ picks a job · y copies the id"
+const FOOTER := "c closes · a ARMED · key arms, again fires · esc · pgup/pgdn · [ ] output · \\ follows · a click or ↑↓⏎ picks a job · y copies the id"
 
 var desk := ControlDesk.new()
 ## Whether a control server was named on the command line; the panel opens either way and says so.
@@ -286,13 +286,16 @@ func scroll_key(keycode: int) -> bool:
 	return true
 
 
-## `[` and `]` page the output pane while it shows; true when the key was taken.
+## `[` and `]` page the output pane while it shows, `\` flips its follow toggle; true when the
+## key was taken.
 func output_key(keycode: int) -> bool:
 	match keycode:
 		KEY_BRACKETLEFT:
 			return output.page(-1)
 		KEY_BRACKETRIGHT:
 			return output.page(1)
+		KEY_BACKSLASH:
+			return output.toggle_follow()
 	return false
 
 
@@ -493,9 +496,9 @@ func hover_target(mouse: Vector2, now: float = CopyButton.now_()) -> Dictionary:
 		return {}
 	if mouse.x >= 0.0 and mouse.y >= 0.0 and hover_box.keeps(mouse, now):
 		return _hover_last
-	for button in copy_buttons():
+	for button in copy_buttons() + [output.follow_button]:
 		if _shown(button) and button.get_global_rect().has_point(mouse):
-			return {"key": "copy:%d" % button.get_instance_id(), "lines": button.tip(), "rect": button.get_global_rect()}
+			return {"key": "button:%d" % button.get_instance_id(), "lines": button.tip(), "rect": button.get_global_rect()}
 	for tile in job_tiles:
 		if tile.visible and tile.get_global_rect().has_point(mouse):
 			return {"key": "tile:%s" % tile.facts.get("id", ""), "lines": tile.tip, "rect": tile.get_global_rect()}

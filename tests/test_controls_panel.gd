@@ -301,7 +301,7 @@ func test_the_output_pane_shows_a_whole_text_under_the_controls_and_the_brackets
 	equal(panel_._column.get_child(panel_._column.get_children().find(panel_._groups) + 1), panel_.output, "the pane sits right under the controls")
 	check(panel_.output_key(KEY_BRACKETRIGHT) and panel_.output_key(KEY_BRACKETLEFT), "the brackets page the pane")
 	check(not panel_.output_key(KEY_A))
-	check(panel_.FOOTER.contains("[ ] output"), "the footer names the pane's keys")
+	check(panel_.FOOTER.contains("[ ] output") and panel_.FOOTER.contains("\\ follows"), "the footer names the pane's keys")
 	panel_.show_output("drain n1", "written", "answer", "4:20PM")
 	equal(panel_.output.count_label.text, "1 line · 4:20PM")
 	var long := ""
@@ -314,6 +314,43 @@ func test_the_output_pane_shows_a_whole_text_under_the_controls_and_the_brackets
 	equal(OutputPane.line_count("a\nb\n"), 2)
 	panel_.clear_output()
 	check(not panel_.output.visible)
+	panel_.tab.free()
+	panel_.free()
+
+
+func test_the_output_pane_follows_the_newest_line_until_scrolled_up_and_again_at_the_bottom() -> void:
+	var panel_ := panel()
+	panel_.refresh(100.0)
+	check(not panel_.output_key(KEY_BACKSLASH), "no pane: the follow key means nothing")
+	panel_.show_output("log · hello.drv", "one\ntwo", "live")
+	var pane: OutputPane = panel_.output
+	check(pane.follow and pane.follow_button.on and pane._stick > 0, "a shown log follows its end, the toggle lit, the box pinned")
+	check(pane.follow_button.get_parent() == pane.caption_label.get_parent(), "the toggle sits in the caption row")
+	check(OutputPane.at_end(830.0, 1000.0, 170.0) and OutputPane.at_end(829.5, 1000.0, 170.0) and not OutputPane.at_end(500.0, 1000.0, 170.0) and OutputPane.at_end(0.0, 100.0, 170.0), "at the end: within a pixel of the last page, or everything fits")
+	pane.scrolled(500.0, 1000.0, 170.0)
+	check(not pane.follow and not pane.follow_button.on and pane._stick == 0, "scrolled up: the view holds, the toggle goes off")
+	panel_.show_output("log · hello.drv", "one\ntwo\nthree", "live")
+	equal(pane._stick, 0, "new lines do not move a held view")
+	pane.scrolled(830.0, 1000.0, 170.0)
+	check(pane.follow and pane.follow_button.on, "back at the bottom: it follows again")
+	pane._pinning = true
+	pane.scrolled(200.0, 1000.0, 170.0)
+	pane._pinning = false
+	check(pane.follow, "the pane's own pinning move is not read as a scroll")
+	check(pane.page(-1) and not pane.follow, "a page up holds too")
+	check(panel_.output_key(KEY_BACKSLASH) and pane.follow and pane._stick > 0, "the key follows again and pins the end")
+	for pressed in [true, false]:
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = pressed
+		pane.follow_button._gui_input(click)
+	check(not pane.follow and not pane.follow_button.on, "a click on the toggle holds the view")
+	check(pane.follow_button.tip()[0].begins_with("holding"), "its tip says so")
+	pane.set_follow(true)
+	check(pane.follow_button.tip()[0].begins_with("following"))
+	pane.set_follow(false)
+	pane.clear()
+	check(pane.follow, "cleared: the next output follows again")
 	panel_.tab.free()
 	panel_.free()
 
