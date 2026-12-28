@@ -21,6 +21,8 @@ const MARGIN := 10.0
 ## Below the header box.
 const TOP := 180.0
 const ROWS := 26
+## Seconds between two listings while nothing the operator did asks for one sooner.
+const REFRESH_EVERY := 0.5
 const TITLE := "LIST"
 const TEXT := Color("e6e6f5")
 const DIM := Color(1, 1, 1, 0.55)
@@ -37,6 +39,9 @@ var note_label: Label
 var rows := ListRows.new()
 var _inset := 0.0
 var _first := 0
+## A listing is due: the operator typed, moved or opened the list (else only every REFRESH_EVERY).
+var _dirty := true
+var _refreshed_at := -1.0e9
 
 
 func _init() -> void:
@@ -91,6 +96,7 @@ func set_inset(bottom: float) -> void:
 
 func open() -> void:
 	visible = true
+	_dirty = true
 	if is_inside_tree():
 		search.grab_focus()
 
@@ -114,12 +120,22 @@ func toggle() -> void:
 func set_query(text: String) -> void:
 	model.query = text
 	model.cursor = 0
+	_dirty = true
 	if search.text != text:
 		search.text = text
 
 
-## Once a frame while visible: the rows for the query, the cursor's window of ROWS rows.
-func refresh(world: World, moons: FleetMoons) -> void:
+## Whether a listing is due at `now`: right after the operator typed, moved or opened the list,
+## else once every REFRESH_EVERY seconds (listing every body each frame costs a frame's worth).
+func due(now: float) -> bool:
+	return _dirty or now - _refreshed_at >= REFRESH_EVERY
+
+
+## The rows for the query, the cursor's window of ROWS rows; the owner calls it when due.
+func refresh(world: World, moons: FleetMoons, now: float = -1.0) -> void:
+	_dirty = false
+	if now >= 0.0:
+		_refreshed_at = now
 	listing = Celestials.list(world, moons, model.query)
 	var count := listing.rows.size()
 	model.clamp_cursor(count)
@@ -175,6 +191,7 @@ func key(keycode: int) -> bool:
 				search.grab_focus()
 		_:
 			return false
+	_dirty = true
 	return true
 
 
@@ -198,5 +215,6 @@ func _on_search_input(event: InputEvent) -> void:
 func _pick(at: int) -> void:
 	if at < listing.rows.size():
 		model.cursor = at
+		_dirty = true
 		select_current()
 

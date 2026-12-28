@@ -164,8 +164,8 @@ func _process(delta: float) -> void:
 	_fetch_result()
 	if controls_panel.visible:
 		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
-	if celestial_list.visible:
-		celestial_list.refresh(world, fleet_moons)
+	if celestial_list.visible and celestial_list.due(ApiSource.now()):
+		celestial_list.refresh(world, fleet_moons, ApiSource.now())
 	hud.draw(world, transmission, rig, fleet if fleet_poll else null, control_state)
 
 

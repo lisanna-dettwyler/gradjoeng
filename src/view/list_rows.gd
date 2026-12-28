@@ -7,7 +7,9 @@ extends Control
 ## The rows of the list as one drawn grid: a header row, then a row per body with its kind's glyph
 ## in the body's colour and its cells (kind, name, state, detail) at fixed columns, every cell cut
 ## to its column with an ellipsis, the cursor row marked and tinted. A click on a row picks it.
-## The columns are measured in the font, so the grid stays aligned whatever the glyphs.
+## The columns are measured in the font, so the grid stays aligned whatever the glyphs. The grid
+## is drawn again only when a row or the cursor changed (the owner may offer the same rows every
+## frame), and every cell is cut by character count, so a frame costs no text measuring.
 
 signal picked(index: int)
 
@@ -26,6 +28,8 @@ const CURSOR_FILL := Color(1, 1, 1, 0.08)
 ## {kind, color, cells: [kind, name, state, detail]} per row.
 var rows: Array[Dictionary] = []
 var cursor := -1
+## What was drawn last: the rows and the cursor, as one string.
+var _signature := ""
 
 
 func _init() -> void:
@@ -33,11 +37,28 @@ func _init() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 
-func set_rows(p_rows: Array[Dictionary], p_cursor: int) -> void:
+## True when the rows or the cursor changed (and the grid is drawn again).
+func set_rows(p_rows: Array[Dictionary], p_cursor: int) -> bool:
+	var signature := signature_of(p_rows, p_cursor)
+	if signature == _signature:
+		return false
+	_signature = signature
 	rows = p_rows
 	cursor = p_cursor
 	custom_minimum_size.y = ROW_HEIGHT * (rows.size() + 1)
 	queue_redraw()
+	return true
+
+
+## The rows and the cursor as one string: the same string, the same drawing.
+static func signature_of(p_rows: Array[Dictionary], p_cursor: int) -> String:
+	var parts := PackedStringArray([str(p_cursor)])
+	for row in p_rows:
+		parts.append(str(row.get("kind", "")))
+		parts.append(str(row.get("color", "")))
+		for cell in row.get("cells", []):
+			parts.append(str(cell))
+	return "\u001f".join(parts)
 
 
 ## The rows as text, the cursor row marked (what a reader or a test sees).
@@ -54,7 +75,14 @@ func texts() -> PackedStringArray:
 
 ## The text cut to `width` characters with an ellipsis, padded to the width.
 static func fit(text: String, width: int) -> String:
-	return (text.left(width - 1) + "…" if text.length() > width else text).rpad(width)
+	return cut(text, width).rpad(width)
+
+
+## The text cut to `width` characters with an ellipsis (nothing fits in less than one).
+static func cut(text: String, width: int) -> String:
+	if text.length() <= width:
+		return text
+	return text.left(maxi(width - 1, 0)) + "…" if width > 0 else ""
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -85,6 +113,6 @@ func _draw() -> void:
 		var cells: Array = row["cells"]
 		for column in cells.size():
 			var limit := (columns[column + 1] - columns[column]) if column + 1 < columns.size() else size.x - columns[column]
-			var text := FleetPanel.fit_text(str(cells[column]), font, FONT_SIZE, limit - advance * GAP)
+			var text := cut(str(cells[column]), int(floorf(limit / advance)) - GAP)
 			var color := DetectionOverlay.ACCENT if current else TEXT
 			draw_string(font, Vector2(columns[column], top + baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, color)

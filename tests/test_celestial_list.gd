@@ -98,3 +98,32 @@ func test_rows_carry_their_kinds_glyph_in_the_bodys_colour() -> void:
 	var crescent := KindIcon.crescent(Vector2.ZERO, 10.0)
 	check(crescent.size() > 30 and crescent[0].x > 0.0 and crescent[0].x < 3.0, "the crescent's horns meet right of the centre")
 	panel.free()
+
+
+func test_the_list_is_due_when_asked_or_every_half_second_and_the_grid_redraws_on_change() -> void:
+	var panel := CelestialList.new()
+	check(panel.due(100.0), "a new list: due")
+	var parts := fixtures()
+	panel.refresh(parts[0], parts[1], 100.0)
+	check(not panel.due(100.1), "just listed: not due")
+	check(panel.due(100.0 + CelestialList.REFRESH_EVERY), "half a second on: due again")
+	panel.key(KEY_DOWN)
+	check(panel.due(100.1), "a key: due at once")
+	panel.refresh(parts[0], parts[1], 100.1)
+	panel.set_query("n")
+	check(panel.due(100.2), "typing: due at once")
+	panel.refresh(parts[0], parts[1], 100.2)
+	panel.open()
+	check(panel.due(100.3), "opened: due at once")
+	var grid := ListRows.new()
+	var rows: Array[Dictionary] = [{"kind": "moon", "color": Color.WHITE, "cells": ["slurm node", "n1", "idle", "x86"]}]
+	check(grid.set_rows(rows, 0), "the first rows: drawn")
+	check(not grid.set_rows(rows.duplicate(true), 0), "the same rows again: nothing to draw")
+	check(grid.set_rows(rows, -1), "the cursor moved: drawn")
+	var changed: Array[Dictionary] = [{"kind": "moon", "color": Color.WHITE, "cells": ["slurm node", "n1", "mixed", "x86"]}]
+	check(grid.set_rows(changed, -1), "a cell changed: drawn")
+	equal(ListRows.cut("abcdefgh", 5), "abcd…")
+	equal(ListRows.cut("abc", 5), "abc")
+	equal(ListRows.cut("abc", 0), "")
+	grid.free()
+	panel.free()
