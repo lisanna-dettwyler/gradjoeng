@@ -246,8 +246,11 @@ static func _jobs(world: World) -> Dictionary:
 ## up to COLUMNS columns of equal width (at most COLUMN_MAX, from the room's left), the rows past
 ## the last column's end dropped. A row's body sits LEFT in from its column's edge plus INDENT
 ## per depth; its label gets the rest of the column. Returns {slots: key -> the body's centre,
-## rows: the rows shown with their radius, column and label room, edges: [{parent, child}] for
-## the parent-child pairs in one column, pitch, columns, dropped}.
+## rows: the rows shown with their radius, column and label room, edges: [{parent, child, column,
+## local, x}] for every parent-child pair shown, with the rail's x in the child's column (the
+## parent's own place when it is in that column, `local`; else where it would sit there, so a
+## column shows the nesting of rows whose parents are in an earlier one), top: the room's top,
+## where such a continuing rail starts, pitch, columns, dropped}.
 static func place(rows_: Array[Dictionary], room: Rect2) -> Dictionary:
 	var count := rows_.size()
 	var columns := 1
@@ -262,7 +265,6 @@ static func place(rows_: Array[Dictionary], room: Rect2) -> Dictionary:
 	var left := room.position.x
 	var slots_ := {}
 	var placed: Array[Dictionary] = []
-	var columns_of := {}
 	for index in shown:
 		var row: Dictionary = rows_[index].duplicate()
 		var column := index / per_column
@@ -274,13 +276,19 @@ static func place(rows_: Array[Dictionary], room: Rect2) -> Dictionary:
 		row["radius"] = r
 		row["room"] = left + (column + 1) * width - x - r - LABEL_GAP
 		slots_[row["key"]] = Vector2(x, y)
-		columns_of[row["key"]] = column
 		placed.append(row)
+	var by_key := {}
+	for row in placed:
+		by_key[row["key"]] = row
 	var edges: Array[Dictionary] = []
 	for row in placed:
-		if row["parent"] and columns_of.has(row["parent"]) and columns_of[row["parent"]] == row["column"]:
-			edges.append({"parent": row["parent"], "child": row["key"]})
-	return {"slots": slots_, "rows": placed, "edges": edges, "pitch": pitch, "columns": columns, "dropped": count - shown}
+		if not (row["parent"] and by_key.has(row["parent"])):
+			continue
+		var parent: Dictionary = by_key[row["parent"]]
+		var column: int = row["column"]
+		edges.append({"parent": row["parent"], "child": row["key"], "column": column, "local": int(parent["column"]) == column,
+			"x": left + column * width + LEFT + float(parent["depth"]) * INDENT + float(parent["radius"])})
+	return {"slots": slots_, "rows": placed, "edges": edges, "pitch": pitch, "columns": columns, "dropped": count - shown, "top": room.position.y}
 
 
 static func radius_px(kind: String, size: float = 0.0) -> float:

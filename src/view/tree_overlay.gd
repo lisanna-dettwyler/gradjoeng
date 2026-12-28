@@ -5,7 +5,9 @@
 class_name TreeOverlay
 extends Control
 ## The tree view's lines and labels in screen space over the bodies (which glide into the rows
-## themselves): an elbow from each parent down to its children, and beside each body one line in
+## themselves): an elbow from each parent down to its children, drawn in every column the
+## children are in (where the parent is in an earlier column its rail comes down from the top,
+## so the nesting of every row shows), and beside each body one line in
 ## the plain monospace face, the name in the body's colour and the facts after it in grey, cut
 ## with an ellipsis at the column's edge. Everything fades with the tree's blend. It takes no
 ## mouse: the bodies keep their hover and click.
@@ -20,6 +22,7 @@ const ELLIPSIS := "…"
 var rows: Array[Dictionary] = []
 var edges: Array[Dictionary] = []
 var dropped := 0
+var top := 0.0
 var alpha := 0.0
 var _by_key := {}
 
@@ -35,6 +38,7 @@ func show_tree(placed: Dictionary, p_alpha: float) -> void:
 	rows = placed.get("rows", [] as Array[Dictionary])
 	edges = placed.get("edges", [] as Array[Dictionary])
 	dropped = int(placed.get("dropped", 0))
+	top = float(placed.get("top", 0.0))
 	alpha = p_alpha
 	_by_key.clear()
 	for row in rows:
@@ -43,24 +47,46 @@ func show_tree(placed: Dictionary, p_alpha: float) -> void:
 	queue_redraw()
 
 
+## The rails of the elbows, one per parent and column, "parent|column" -> {x, from, to}: at the
+## parent's body (its eased slot) when the parent is in the column, from under it; else at the x
+## the layout gave the edge, from `top_` (continuing from the parent's column); down to the
+## lowest child in the column. Pairs whose bodies are not in `slots` are left out.
+static func rails_of(pairs: Array[Dictionary], slots: Dictionary, radii: Dictionary, top_: float) -> Dictionary:
+	var rails := {}
+	for pair in pairs:
+		if not (slots.has(pair["parent"]) and slots.has(pair["child"])):
+			continue
+		var key := "%s|%d" % [pair["parent"], int(pair.get("column", 0))]
+		var child_y := (slots[pair["child"]] as Vector2).y
+		if rails.has(key):
+			rails[key]["to"] = maxf(float(rails[key]["to"]), child_y)
+			continue
+		var parent: Vector2 = slots[pair["parent"]]
+		if pair.get("local", true):
+			rails[key] = {"x": parent.x, "from": parent.y + float(radii.get(pair["parent"], 0.0)) + EDGE_GAP, "to": child_y}
+		else:
+			rails[key] = {"x": float(pair["x"]), "from": top_, "to": child_y}
+	return rails
+
+
 func _draw() -> void:
 	if alpha <= 0.0:
 		return
 	var slots := TreeLayout.slots
 	var edge := Color(EDGE, EDGE.a * alpha)
-	var lowest := {}
-	for pair in edges:
-		if slots.has(pair["parent"]) and slots.has(pair["child"]):
-			lowest[pair["parent"]] = maxf(float(lowest.get(pair["parent"], -INF)), (slots[pair["child"]] as Vector2).y)
-	for parent in lowest:
-		var from: Vector2 = slots[parent]
-		draw_line(Vector2(from.x, from.y + float(_by_key[parent]["radius"]) + EDGE_GAP), Vector2(from.x, lowest[parent]), edge, 1.0, true)
+	var radii := {}
+	for key in _by_key:
+		radii[key] = float(_by_key[key]["radius"])
+	var rails := rails_of(edges, slots, radii, top)
+	for key in rails:
+		var rail: Dictionary = rails[key]
+		draw_line(Vector2(rail["x"], rail["from"]), Vector2(rail["x"], rail["to"]), edge, 1.0, true)
 	for pair in edges:
 		if not (slots.has(pair["parent"]) and slots.has(pair["child"])):
 			continue
 		var child: Vector2 = slots[pair["child"]]
-		var parent_x: float = (slots[pair["parent"]] as Vector2).x
-		draw_line(Vector2(parent_x, child.y), Vector2(child.x - float(_by_key[pair["child"]]["radius"]) - EDGE_GAP, child.y), edge, 1.0, true)
+		var rail_x: float = (slots[pair["parent"]] as Vector2).x if pair.get("local", true) else float(pair["x"])
+		draw_line(Vector2(rail_x, child.y), Vector2(child.x - float(_by_key[pair["child"]]["radius"]) - EDGE_GAP, child.y), edge, 1.0, true)
 	var font := Fonts.regular()
 	var glyph := maxf(font.get_string_size("M", HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX).x, 1.0)
 	var lift := (font.get_ascent(FONT_PX) - font.get_descent(FONT_PX)) / 2.0

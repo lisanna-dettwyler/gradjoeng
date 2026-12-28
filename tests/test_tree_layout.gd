@@ -57,8 +57,38 @@ func test_the_rows_sit_at_a_fixed_pitch_indented_by_depth_with_an_edge_per_paren
 	equal(placed["slots"]["sun:"], Vector2(left + TreeLayout.LEFT + 7.0, 107.5), "the root's body at the top")
 	equal(placed["slots"]["worker:w1"], Vector2(left + TreeLayout.LEFT + TreeLayout.INDENT + 6.0, 122.5), "indented once")
 	equal(placed["slots"]["moon:m1"], Vector2(left + TreeLayout.LEFT + 2.0 * TreeLayout.INDENT + 5.5, 137.5), "twice, a big moon's radius")
-	equal(placed["edges"], [{"parent": "sun:", "child": "worker:w1"}, {"parent": "worker:w1", "child": "moon:m1"}])
+	var edges: Array = placed["edges"]
+	equal(edges.map(func(e: Dictionary) -> Array: return [e["parent"], e["child"], e["column"], e["local"]]), [["sun:", "worker:w1", 0, true], ["worker:w1", "moon:m1", 0, true]])
+	equal([edges[0]["x"], edges[1]["x"]], [placed["slots"]["sun:"].x, placed["slots"]["worker:w1"].x], "each rail at its parent's body")
+	equal(placed["top"], 100.0, "the room's top, where a continuing rail starts")
 	equal(placed["rows"][1]["room"], left + TreeLayout.COLUMN_MAX - placed["slots"]["worker:w1"].x - 6.0 - TreeLayout.LABEL_GAP, "the label gets the rest of the column")
+
+
+func test_a_row_whose_parent_is_in_an_earlier_column_keeps_its_edge_with_the_rail_coming_down_from_the_top() -> void:
+	var rows: Array[Dictionary] = [{"key": "sun:", "kind": "sun", "id": "", "depth": 0, "parent": "", "name": "s", "color": Color.WHITE, "facts": ""}]
+	for index in 40:
+		rows.append({"key": "worker:w%d" % index, "kind": "worker", "id": "w%d" % index, "depth": 1, "parent": "sun:", "name": "w", "color": Color.WHITE, "facts": ""})
+		rows.append({"key": "vm:v%d" % index, "kind": "vm", "id": "v%d" % index, "depth": 2, "parent": "worker:w%d" % index, "name": "v", "color": Color.WHITE, "facts": ""})
+	var placed := TreeLayout.place(rows, Rect2(0.0, 50.0, 900.0, 300.0))
+	equal([placed["columns"], placed["dropped"]], [3, 0], "81 rows in 300 px: three columns of 27")
+	var edges: Array = placed["edges"]
+	equal(edges.size(), 80, "every row but the root has its edge, whatever its column")
+	var spilled: Dictionary = edges.filter(func(e: Dictionary) -> bool: return e["child"] == "worker:w13")[0]
+	equal([spilled["column"], spilled["local"]], [1, false], "the first row of the second column hangs off the root in the first")
+	equal(spilled["x"], 300.0 + TreeLayout.LEFT + 7.0, "its rail where the root would sit in that column")
+	var within: Dictionary = edges.filter(func(e: Dictionary) -> bool: return e["child"] == "vm:v13")[0]
+	equal([within["column"], within["local"], within["x"]], [1, true, placed["slots"]["worker:w13"].x], "its guest's edge is local to the column")
+	equal(placed["top"], 50.0)
+	var slots: Dictionary = placed["slots"]
+	var radii := {}
+	for row in placed["rows"]:
+		radii[row["key"]] = row["radius"]
+	var rails := TreeOverlay.rails_of(placed["edges"], slots, radii, placed["top"])
+	equal(rails["sun:|0"], {"x": slots["sun:"].x, "from": slots["sun:"].y + 7.0 + TreeOverlay.EDGE_GAP, "to": slots["worker:w12"].y}, "in the root's column its rail runs from under it to its last child there")
+	equal(rails["sun:|1"], {"x": 300.0 + TreeLayout.LEFT + 7.0, "from": 50.0, "to": slots["worker:w26"].y}, "in the next column the rail comes down from the top to the last child there")
+	equal(rails["sun:|2"], {"x": 600.0 + TreeLayout.LEFT + 7.0, "from": 50.0, "to": slots["worker:w39"].y}, "and in the third")
+	equal(rails["worker:w13|1"], {"x": slots["worker:w13"].x, "from": slots["worker:w13"].y + 6.0 + TreeOverlay.EDGE_GAP, "to": slots["vm:v13"].y}, "a parent in the column rails from under its body")
+	check(not rails.has("worker:w13|0"), "no rail where a parent has no child")
 
 
 func test_too_many_rows_tighten_the_pitch_then_open_columns_then_drop_the_tail() -> void:
