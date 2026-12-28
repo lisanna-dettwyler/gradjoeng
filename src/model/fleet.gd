@@ -179,6 +179,7 @@ static func parse(snapshot: Variant) -> Fleet:
 		host.disk_pct = clampi(_count(row.get("disk_pct")), 0, 100) if row.get("disk_pct") is float or row.get("disk_pct") is int else -1
 		if host.name:
 			fleet.hosts.append(host)
+	fleet.topology.labels = labels_of(fleet.hosts)
 	for row in _rows(snapshot.get("jobs")):
 		var job := Job.new()
 		job.id = str(row.get("id", ""))
@@ -229,6 +230,20 @@ static func parse(snapshot: Variant) -> Fleet:
 			fleet.queues.append(queue)
 	fleet.hosts.sort_custom(func(a: Host, b: Host) -> bool: return a.name.naturalnocasecmp_to(b.name) < 0)
 	return fleet
+
+
+## The labels of the hosts, for the topology's name-based stand-in (Topology.guess): their
+## partitions in order of first sight, then their pools (`arch`) not already among them.
+static func labels_of(p_hosts: Array[Host]) -> Array[String]:
+	var result: Array[String] = []
+	for host in p_hosts:
+		if host.partition and host.partition not in result:
+			result.append(host.partition)
+	for host in p_hosts:
+		var pool := FleetMoons.pool_label(host.arch)
+		if pool and pool not in result:
+			result.append(pool)
+	return result
 
 
 ## The feed's substitution rows (dictionaries) as Substitution objects, a row without a build dropped.

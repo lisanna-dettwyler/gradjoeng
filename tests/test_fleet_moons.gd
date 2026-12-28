@@ -472,3 +472,79 @@ func test_the_moons_extent_follows_their_layouts_targets() -> void:
 	var orbit: float = moons.moons["x86-0"].radius
 	near(moons.extent(), 40.0 + orbit + 1.5, 1e-5, "orbiting a worker: its anchor plus the orbit shell, before the moons have moved there")
 	equal(FleetMoons.new().extent(), 0.0, "no moons, no reach")
+
+
+func test_several_workers_of_one_partition_share_its_moons_by_their_numbers() -> void:
+	var moons := FleetMoons.new()
+	var nodes := nodes_named(10, "x86", "x86_64", "x86")
+	nodes.append({"name": "spare", "arch": "x86_64", "partition": "x86", "state": "idle", "cpus_total": 16})
+	nodes.append({"name": "extra", "arch": "x86_64", "partition": "x86", "state": "idle", "cpus_total": 16})
+	moons.observe(Fleet.parse({"nodes": nodes}), 0.0)
+	equal([FleetMoons.ordinal_of("x86-12"), FleetMoons.ordinal_of("node7"), FleetMoons.ordinal_of("spare"), FleetMoons.ordinal_of("")], [12, 7, -1, -1])
+	moons.set_parents({"x86": ["w-0", "w-1", "w-2"]})
+	equal(moons.parent_count(), 3)
+	equal(moons.dispatchers_of(moons.moons["x86-0"]), ["w-0", "w-1", "w-2"])
+	var anchors := {"w-0": Vector3(40, 0, 0), "w-1": Vector3(-20, 0, 34.64), "w-2": Vector3(-20, 0, -34.64)}
+	step_with(moons, FleetMoons.REPARENT + 2.0, anchors)
+	var parents := func(names: Array) -> Array: return names.map(func(name: String) -> String: return moons.moons[name].parent)
+	equal(parents.call(["x86-0", "x86-1", "x86-2", "x86-3", "x86-9"]), ["w-0", "w-1", "w-2", "w-0", "w-0"], "a host keeps the worker its number picks")
+	equal(parents.call(["extra", "spare"]), ["w-0", "w-1"], "the hosts without a number take their turns in name order")
+	equal([moons.moons["x86-0"].siblings, moons.moons["x86-1"].siblings, moons.moons["x86-2"].siblings], [5, 4, 3], "the shares: 0 3 6 9 extra · 1 4 7 spare · 2 5 8")
+	equal(moons.dispatcher_of(moons.moons["x86-4"]), "w-1")
+	for name in ["x86-4", "spare"]:
+		var moon: FleetMoons.Moon = moons.moons[name]
+		near(moon.position.distance_to(anchors["w-1"]), moon.radius, 0.05, "%s on its worker's orbit" % name)
+		equal(moon.blend, 1.0)
+	var families := moons.rings().filter(func(ring: Dictionary) -> bool: return ring["centre"] != Vector3.ZERO)
+	equal(families.size(), 3, "a drawn orbit per worker")
+	moons.set_parents({"x86": ["w-0", "w-2"]})
+	step_with(moons, FleetMoons.REPARENT + 2.0, {"w-0": anchors["w-0"], "w-2": anchors["w-2"]})
+	equal(parents.call(["x86-1", "x86-4", "x86-2"]), ["w-2", "w-0", "w-0"], "a worker gone: the rest share its moons")
+	moons.set_parents({"x86": ["w-0", "w-1", "w-2"]})
+	moons.update(0.05, {"w-0": anchors["w-0"], "w-2": anchors["w-2"]})
+	equal(parents.call(["x86-1", "x86-4"]), ["w-2", "w-0"], "a worker the view has no body for yet: the others take its share")
+	moons.set_parents({})
+	step_with(moons, FleetMoons.REPARENT + 2.0, anchors)
+	equal([moons.moons["x86-0"].parent, moons.moons["x86-0"].blend, moons.parent_count()], ["", 0.0, 0], "no worker: the pool ring around the server")
+	near(moons.moons["x86-0"].position.length(), moons.moons["x86-0"].pool_radius, 0.05)
+	moons.set_parents({"x86": "w-1"})
+	moons.update(0.05, anchors)
+	equal(parents.call(["x86-0", "x86-1"]), ["w-1", "w-1"], "one id still reads as a list of one")
+
+
+func test_a_large_fleet_nests_under_its_workers_inside_the_cameras_reach() -> void:
+	var anchors := {}
+	var x86_workers: Array[String] = []
+	for index in 12:
+		var a := index * TAU / 12.0
+		anchors["w-%d" % index] = Vector3(cos(a), 0.0, sin(a)) * World.WORKER_RING
+		if index < 10:
+			x86_workers.append("w-%d" % index)
+	var moons := FleetMoons.new()
+	moons.observe(Fleet.parse({"nodes": nodes_named(100, "x86", "x86_64", "x86") + nodes_named(8, "arm", "aarch64", "arm") + nodes_named(4, "gpu", "x86_64", "gpu")}), 0.0)
+	moons.set_parents({"x86": x86_workers, "arm": ["w-10"], "gpu": ["w-11"]})
+	step_with(moons, FleetMoons.REPARENT + 4.0, anchors)
+	var families := {}
+	var positions := []
+	var room := FleetMoons.nearest_other(anchors, "w-0")
+	var limit := room * FleetMoons.LOCAL_ROOM
+	for moon in moons.moons.values():
+		families[moon.parent] = families.get(moon.parent, 0) + 1
+		positions.append(moon.position)
+		check(moon.position.distance_to(anchors[moon.parent]) <= limit + 0.1, "%s inside its worker's room" % moon.name)
+		for other in anchors:
+			if other != moon.parent:
+				check(moon.position.distance_to(anchors[other]) > limit, "%s clear of %s" % [moon.name, other])
+	equal(families.size(), 12, "every worker holds a family")
+	for index in 10:
+		equal(families["w-%d" % index], 10, "ten x86 nodes on each x86 worker")
+	equal([families["w-10"], families["w-11"]], [8, 4])
+	equal(moons.crowd_of(moons.moons["x86-0"]), 10, "a family of ten: every name shows")
+	check(moons.labelled(moons.moons["x86-0"]))
+	check(closest_pair(positions) > 1.5, "no two moons on top of each other: %.2f" % closest_pair(positions))
+	near(moons.extent(), World.WORKER_RING + limit + 1.5, 0.5, "the reach: the worker ring plus a family's capped orbit")
+	check(moons.extent() < World.WORKER_RING * 1.5, "well inside the camera's reach")
+	for ring in moons.rings():
+		if ring["centre"] == Vector3.ZERO:
+			near(ring["alpha"], 0.0, 1e-6, "the pool rings at the centre have faded")
+	equal(moons.fit_key().slice(0, 3), [FleetMoons.count_band(112), 3, 12], "the fit key: the band, three labels, twelve workers")

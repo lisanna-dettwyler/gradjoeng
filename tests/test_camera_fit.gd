@@ -26,3 +26,21 @@ func test_the_fit_distance_holds_a_sphere_in_the_tighter_of_height_and_width() -
 
 func test_moon_counts_fall_into_doubling_bands() -> void:
 	equal([0, 1, 16, 17, 32, 33, 64, 65, 128, 129, 256].map(FleetMoons.count_band), [0, 0, 0, 5, 5, 6, 6, 7, 7, 8, 8])
+
+
+func test_the_auto_fit_key_follows_the_bands_the_dispatchers_and_the_reach() -> void:
+	var moons := FleetMoons.new()
+	equal(moons.fit_key(), [0, 0, 0, 0], "no moons")
+	var nodes := []
+	for index in 8:
+		nodes.append({"name": "x86-%d" % index, "arch": "x86_64", "partition": "x86", "state": "idle", "cpus_total": 16})
+	moons.observe(Fleet.parse({"nodes": nodes}), 0.0)
+	var at_rest := roundi((FleetMoons.RING_BASE + 1.5) / FleetMoons.EXTENT_STEP)
+	equal(moons.fit_key(), [0, 0, 0, at_rest], "on the pool ring: no dispatchers, the ring's reach")
+	moons.set_parents({"x86": ["w-a", "w-b"]})
+	moons.update(0.05, {"w-a": Vector3(40, 0, 0), "w-b": Vector3(-40, 0, 0)})
+	var key := moons.fit_key()
+	equal(key.slice(0, 3), [0, 1, 2], "one label, two workers")
+	check(key[3] > at_rest, "the reach grew to the workers' orbits: %s" % str(key))
+	moons.update(0.05, {"w-a": Vector3(40, 0, 0)})
+	equal(moons.fit_key().slice(0, 3), [0, 1, 2], "a worker without a body is still a dispatcher in the key")

@@ -7,9 +7,13 @@ extends RefCounted
 ## The hosts of the Slurm fleet as moons: one ring per pool between the evaluation orbits and the
 ## worker ring, a moon per host sized by its CPUs, lit while it builds and dim while it idles, its
 ## phase the share of its allocated CPUs (or the disk the feed reports), dark when drained and
-## cracked when down, a mote circling it per running job. A host whose partition has a dispatching
-## worker (the feed's topology) leaves its pool ring and orbits that worker instead, moving over
-## in REPARENT seconds; without one it keeps the pool ring. A crowd shares its ring in shells
+## cracked when down, a mote circling it per running job. A host whose partition has dispatching
+## workers (the feed's topology, or a worker named for the pool) leaves its pool ring and orbits
+## one of them as its satellite, moving over in REPARENT seconds: several workers of one
+## partition share its hosts evenly, a host keeping its worker by the number at the end of its
+## name (host 7 of two workers orbits the second, as does host 9; a host without a number takes
+## its turn in name order), so the families hold still as the fleet scales; without a worker the
+## host keeps the pool ring. A crowd shares its ring in shells
 ## (shells()), shrinking when its room runs out, and past LABEL_ALL moons only the busy, hovered
 ## and selected ones carry their names. Each moon's activity ring says what the host does
 ## (activity_shares()). Pure simulation, no nodes.
@@ -53,6 +57,9 @@ const POOL_LIMIT := World.WORKER_RING - 5.0
 ## Past this many moons on one ring or orbit the names show only for busy, hovered and selected
 ## moons (the rest are read by hovering).
 const LABEL_ALL := 16
+## The step of the moons' reach in the camera's fit key (fit_key): a family that grows its shells
+## inside one count band still refits once its reach crosses a step.
+const EXTENT_STEP := 6.0
 const BUSY_LIT := 0.6
 ## What a host does, as its activity ring's arcs: one colour per state, in this order (the ring
 ## runs clockwise from the top), each arc the host's share in that state (ACTIVITY_COLORS: the
@@ -129,7 +136,8 @@ class Moon:
 
 
 var moons := {}
-## Partition (or pool) -> the id of the worker that dispatches into it; worker id -> its position.
+## Label (a partition, or a pool) -> the ids of the workers that dispatch into it, in name order;
+## worker id -> its position.
 var parents := {}
 var anchors := {}
 var pools: Array[String] = []
@@ -310,32 +318,95 @@ func observe(fleet: Fleet, now: float) -> void:
 	_rings_stale = true
 
 
+## Takes the dispatchers by label (Topology.parents): the worker ids per label, as a list or one.
 func set_parents(by_partition: Dictionary) -> void:
-	parents = by_partition
+	parents = {}
+	for label in by_partition:
+		var value: Variant = by_partition[label]
+		var ids: Array[String] = []
+		if value is Array:
+			for id in value:
+				if str(id):
+					ids.append(str(id))
+		elif str(value):
+			ids.append(str(value))
+		if not ids.is_empty():
+			parents[str(label)] = ids
 
 
-## The worker a moon orbits: its host's partition's dispatcher, else its pool's; "" without one
-## among the anchored workers.
-func parent_of(moon: Moon) -> String:
+## The label a moon's dispatchers are looked up by: its host's partition, else its pool.
+static func label_of(moon: Moon) -> String:
+	return moon.host.partition if moon.host and moon.host.partition else moon.pool
+
+
+## The workers that dispatch into a moon's partition (else its pool), in name order; empty
+## without one.
+func dispatchers_of(moon: Moon) -> Array:
 	var partition: String = moon.host.partition if moon.host else ""
-	var id: String = str(parents.get(partition, "")) if partition else ""
-	if id.is_empty():
-		id = str(parents.get(moon.pool, ""))
-	return id if anchors.has(id) else ""
+	var ids: Array = parents.get(partition, []) if partition else []
+	if ids.is_empty():
+		ids = parents.get(moon.pool, [])
+	return ids
+
+
+## The workers a moon may orbit now: its dispatchers the view has a body for (anchored).
+func candidates_of(moon: Moon) -> Array:
+	return dispatchers_of(moon).filter(func(id: String) -> bool: return anchors.has(id))
+
+
+## The worker a moon's facts name: the one it orbits, else the first of its dispatchers ("" without any).
+func dispatcher_of(moon: Moon) -> String:
+	if moon.parent:
+		return moon.parent
+	var ids := dispatchers_of(moon)
+	return str(ids[0]) if not ids.is_empty() else ""
+
+
+## The number at the end of a host's name (`x86-7` -> 7), -1 without one.
+static func ordinal_of(name: String) -> int:
+	var start := name.length()
+	while start > 0 and name.unicode_at(start - 1) >= 48 and name.unicode_at(start - 1) <= 57:
+		start -= 1
+	return name.substr(start).to_int() if start < name.length() else -1
+
+
+## The distinct workers the moons' labels dispatch to.
+func parent_count() -> int:
+	var seen := {}
+	for label in parents:
+		for id in parents[label]:
+			seen[id] = true
+	return seen.size()
+
+
+## What the camera's auto-fit is keyed on (Main): the moon count's band, the labels with
+## dispatchers and the distinct workers they orbit, and the moons' reach in EXTENT_STEP units.
+func fit_key() -> Array:
+	return [count_band(moons.size()), parents.size(), parent_count(), roundi(extent() / EXTENT_STEP)]
 
 
 ## A frame: the moons settle on their rings or move over to their workers (`p_anchors`: worker id
-## -> position), the lights ease, the gone ones fade.
+## -> position; a label's workers share its moons by their numbers), the lights ease, the gone
+## ones fade.
 func update(dt: float, p_anchors: Dictionary = {}) -> void:
 	time += dt
 	anchors = p_anchors
 	var families := {}
+	var unnumbered := {}
 	for moon in ordered():
-		moon.parent = parent_of(moon)
-		if moon.parent:
-			if not families.has(moon.parent):
-				families[moon.parent] = []
-			families[moon.parent].append(moon)
+		moon.parent = ""
+		var candidates := candidates_of(moon)
+		if candidates.is_empty():
+			continue
+		var ordinal := ordinal_of(moon.name)
+		if ordinal < 0:
+			var label := label_of(moon)
+			ordinal = int(unnumbered.get(label, 0))
+			unnumbered[label] = ordinal + 1
+		moon.parent = str(candidates[ordinal % candidates.size()])
+		if not families.has(moon.parent):
+			families[moon.parent] = []
+		families[moon.parent].append(moon)
 	for parent in families:
 		var family: Array = families[parent]
 		var layout := local_shells(family.size(), nearest_other(anchors, parent))

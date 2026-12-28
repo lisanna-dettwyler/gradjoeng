@@ -4,12 +4,17 @@
 
 class_name Topology
 extends RefCounted
-## How the fleet hangs together, as the fleet feed serves it: which Gradient worker dispatches into
+## How the fleet hangs together, as the fleet feed serves it: which Gradient workers dispatch into
 ## each Slurm partition (`topology.dispatchers`), which worker is an exec host
 ## (`topology.exec_hosts`), each named by a reference (a worker id, the first 8+ characters of one,
 ## a worker's name, or a regular expression on the name), and the autoscale gates' numbers per
 ## partition and per host (`autoscale.slurm`, `autoscale.exec`: `known`, `stale`, `age_s`, `error`,
-## `entries`). References resolve against the workers the view knows. Pure, no nodes.
+## `entries`). References resolve against the workers the view knows: a reference may name
+## several workers (a pattern, when a partition has more than one worker dispatching into it),
+## and every one of them is a dispatcher of that partition. For a partition or pool the feed
+## names no dispatcher for (an older feed, a partition its configuration does not list), a worker
+## whose name carries the partition's or pool's label as a word (`x86`, `arm`; `aarch64` counts as
+## `arm`) stands in (`guess`), so the fleet still nests under its workers. Pure, no nodes.
 
 ## The numbers a partition's gate reports, in the order the facts show them.
 const SLURM_NUMBERS := ["target", "replicas", "busy", "usable", "pending_jobs", "pending_cpus", "need", "min", "max", "hold_target", "hold_until", "paused"]
@@ -22,10 +27,20 @@ const GATE_ENTRY := "gate"
 const NO_STATE := "no gate state yet"
 const ROLE_DISPATCHER := "dispatcher"
 const ROLE_EXEC_HOST := "exec_host"
+## What splits a worker's name into words for the name-based stand-in, and the word that marks
+## an exec host (never a stand-in dispatcher).
+const WORD_BREAKS := "-_./: "
+const EXEC_WORD := "exec"
+## Other spellings of the pool labels, as words of a name or a label (`x86_64` splits into `x86`
+## and `64` by itself).
+const POOL_WORDS := {"aarch64": "arm", "arm64": "arm", "amd64": "x86", "x64": "x86"}
 
 ## Partition -> worker reference; host -> worker reference.
 var dispatchers := {}
 var exec_hosts := {}
+## The labels of the fleet's hosts (their partitions, then their pools) for the name-based
+## stand-in: Fleet.parse fills them from the snapshot's nodes.
+var labels: Array[String] = []
 ## Gate kind ("slurm", "exec") -> {known, stale, age_s, error, entries}.
 var autoscale := {}
 ## The scaling objects behind each partition (the feed's `scaling`): known, error, polled_at and
@@ -99,29 +114,86 @@ func matches(ref: String, worker_id: String, name: String) -> bool:
 	return compiled != null and compiled.search(name) != null
 
 
-## The id of the one worker of the view a reference names ("" when none or several).
-func resolve(ref: String, world: World) -> String:
-	var found := ""
+## The ids of every worker of the view a reference names, in the order of their names (natural,
+## case aside; ties by id): empty when it names none.
+func resolve_all(ref: String, world: World) -> Array[String]:
+	var found: Array[String] = []
 	for worker in world.workers.values():
 		if matches(ref, worker.id, world.worker_label(worker)):
-			if found:
-				return ""
-			found = worker.id
-	return found
+			found.append(worker.id)
+	return _by_label(found, world)
 
 
-## Partition -> the id of the worker that dispatches into it, for the partitions whose dispatcher
-## the view has.
+## The id of the first worker of the view a reference names ("" when none).
+func resolve(ref: String, world: World) -> String:
+	var found := resolve_all(ref, world)
+	return found[0] if not found.is_empty() else ""
+
+
+## Whether a worker's name carries a label as one of its words (`builder-x86-1` carries
+## `x86`; the words and the label read through POOL_WORDS, so `aarch64` carries `arm`, and a
+## label of several words (`x86_64`) by its first).
+static func carries(name: String, label: String) -> bool:
+	var wanted := _words(label.to_lower())
+	if name.is_empty() or wanted.is_empty():
+		return false
+	var want: String = POOL_WORDS.get(wanted[0], wanted[0])
+	for word in _words(name.to_lower()):
+		if POOL_WORDS.get(word, word) == want:
+			return true
+	return false
+
+
+static func _words(text: String) -> PackedStringArray:
+	var words := PackedStringArray()
+	var word := ""
+	for character in text:
+		if character in WORD_BREAKS:
+			if word:
+				words.append(word)
+			word = ""
+		else:
+			word += character
+	if word:
+		words.append(word)
+	return words
+
+
+## The workers whose names carry a label (`carries`), the configured dispatchers and exec hosts
+## and any worker named `exec` left out: the stand-in dispatchers of a partition or pool the feed
+## names none for.
+func guess(label: String, world: World) -> Array[String]:
+	var found: Array[String] = []
+	for worker in world.workers.values():
+		var name := world.worker_label(worker)
+		if not carries(name, label) or carries(name, EXEC_WORD):
+			continue
+		if _configured(worker.id, name):
+			continue
+		found.append(worker.id)
+	return _by_label(found, world)
+
+
+## Label (a partition, or a pool) -> the ids of the workers that dispatch into it, every one the
+## feed's reference names (in name order); for a label the feed names no dispatcher for, the
+## workers whose names carry it (`guess`). Only the labels with at least one worker of the view.
 func parents(world: World) -> Dictionary:
 	var result := {}
 	for partition in dispatchers:
-		var id := resolve(dispatchers[partition], world)
-		if id:
-			result[partition] = id
+		var ids := resolve_all(dispatchers[partition], world)
+		if not ids.is_empty():
+			result[str(partition)] = ids
+	for label in labels:
+		if dispatchers.has(label) or result.has(label):
+			continue
+		var ids := guess(label, world)
+		if not ids.is_empty():
+			result[label] = ids
 	return result
 
 
 ## What a worker is in the fleet: {role: dispatcher|exec_host|"", which: the partition or host}.
+## A dispatcher by the feed's word, else an exec host by it, else a dispatcher by its name.
 func role_of(worker_id: String, world: World) -> Dictionary:
 	var name := world.worker_label(world.workers[worker_id]) if world.workers.has(worker_id) else ""
 	for partition in dispatchers:
@@ -130,6 +202,10 @@ func role_of(worker_id: String, world: World) -> Dictionary:
 	for host in exec_hosts:
 		if matches(exec_hosts[host], worker_id, name):
 			return {"role": ROLE_EXEC_HOST, "which": str(host)}
+	var by_label := parents(world)
+	for label in by_label:
+		if worker_id in by_label[label]:
+			return {"role": ROLE_DISPATCHER, "which": str(label)}
 	return {"role": "", "which": ""}
 
 
@@ -186,6 +262,25 @@ static func clock(stamp: float) -> String:
 	var parts := Time.get_time_dict_from_unix_time(local)
 	var hour := int(parts["hour"])
 	return "%d:%02d%s" % [(hour + 11) % 12 + 1, int(parts["minute"]), "PM" if hour >= 12 else "AM"]
+
+
+## Whether a worker is one the feed places itself (a dispatcher or an exec host by reference).
+func _configured(worker_id: String, name: String) -> bool:
+	for partition in dispatchers:
+		if matches(dispatchers[partition], worker_id, name):
+			return true
+	for host in exec_hosts:
+		if matches(exec_hosts[host], worker_id, name):
+			return true
+	return false
+
+
+## Worker ids in the order of their names (natural, case aside), ties by id.
+func _by_label(ids: Array[String], world: World) -> Array[String]:
+	ids.sort_custom(func(a: String, b: String) -> bool:
+		var by_name := world.worker_label(world.workers[a]).naturalnocasecmp_to(world.worker_label(world.workers[b]))
+		return by_name < 0 if by_name != 0 else a < b)
+	return ids
 
 
 static func _refs(raw: Variant) -> Dictionary:

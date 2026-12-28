@@ -110,8 +110,8 @@ const TREE_EASE := 0.9
 ## PRIME_LINES; the lines after it play their effects.
 const PRIME_LINES := 3
 var focus := Focus.new()
-## What the last auto-fit was for (_auto_fit): the moon count's band, the dispatchers known, the
-## workers' presence and the fleet band's height.
+## What the last auto-fit was for (_auto_fit): the moons' fit key (their count's band, their
+## dispatchers and their reach), the workers' presence and the fleet band's height.
 var _fit_key := []
 ## The open panels in the order they opened: Esc closes the last.
 var panels := PanelStack.new()
@@ -334,13 +334,15 @@ func _process(delta: float) -> void:
 ## nothing shows): the sun, the workers, the caches and every moon ring; the HUD's feeds keep
 ## outside it.
 ## The camera slides out to hold the whole system when the fleet arrives and whenever its moon
-## count crosses a doubling, its dispatchers are learnt, its workers appear or the fleet band's
-## height changes (so a crowd on one worker never hangs off the edge); never while a body is
-## followed or the tree is up, and a wheel or pinch afterwards moves the camera as ever.
+## count crosses a doubling, its dispatchers are learnt, its moons' reach grows past a step
+## (FleetMoons.EXTENT_STEP: the families' orbits widen with their shells), its workers appear or
+## the fleet band's height changes (so a family on one worker never hangs off the edge); never
+## while a body is followed or the tree is up, and a wheel or pinch afterwards moves the camera
+## as ever.
 func _auto_fit() -> void:
 	if fleet_moons == null or flat or TreeLayout.blend > 0.0 or focus.active() or not rig.is_inside_tree():
 		return
-	var key := [FleetMoons.count_band(fleet_moons.moons.size()), fleet_moons.parents.size(), world.workers.is_empty(), roundi(hud.band_inset() / 24.0)]
+	var key := fleet_moons.fit_key() + [world.workers.is_empty(), roundi(hud.band_inset() / 24.0)]
 	if key == _fit_key:
 		return
 	_fit_key = key

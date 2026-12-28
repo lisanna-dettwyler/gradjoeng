@@ -204,3 +204,24 @@ func test_caches_are_named_by_their_role_wherever_they_show() -> void:
 	equal(desk.header_text(), "highlighted: binary cache cache-a")
 	desk.set_highlight("beacon", "cache.nixos.org", "cache.nixos.org")
 	equal(desk.header_text(), "highlighted: substituter cache.nixos.org", "the kind's label when the body gives none")
+
+
+func test_a_worker_sharing_its_partition_says_how_many_of_its_nodes_orbit_it() -> void:
+	var world := World.new()
+	for id in ["w1", "w2"]:
+		world.apply(Effects.WorkerMessage.new(id, true, "assign_job", 320))
+	world.apply(Effects.Names.new({"w1": "builder-x86-0", "w2": "builder-x86-1"}))
+	var nodes := []
+	for index in 3:
+		nodes.append({"name": "x86-%d" % index, "arch": "x86_64", "partition": "x86", "state": "idle", "cpus_total": 16})
+	var fleet := Fleet.parse({"nodes": nodes})
+	var moons := FleetMoons.new()
+	moons.observe(fleet, 0.0)
+	var unplaced := Celestials.facts(world, Celestials.describe(world, moons, "moon", "x86-1"), fleet, moons)
+	check("dispatcher: worker builder-x86-0" in unplaced, "before the moons move: the partition's first worker by name (the feed named none, the names stand in): %s" % unplaced)
+	moons.set_parents(fleet.topology.parents(world))
+	moons.update(0.05, {"w1": Vector3(40, 0, 0), "w2": Vector3(-40, 0, 0)})
+	var moon := Celestials.facts(world, Celestials.describe(world, moons, "moon", "x86-1"), fleet, moons)
+	check("dispatcher: worker builder-x86-1" in moon, "a node names the worker it orbits: %s" % moon)
+	var worker := Celestials.facts(world, Celestials.describe(world, moons, "worker", "w1"), fleet, moons)
+	check("dispatches to: partition x86 (3 nodes · 0 busy) · 2 orbit here" in worker, "a worker sharing its partition counts its own: %s" % worker)

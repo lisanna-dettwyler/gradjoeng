@@ -207,7 +207,7 @@ static func facts(world: World, entry: Entry, fleet: Fleet = null, moons: FleetM
 			for line in Substituters.tooltip(source):
 				if not line["text"] in lines:
 					lines.append(line["text"])
-	if fleet and fleet.topology.known():
+	if fleet and (fleet.topology.known() or not fleet.topology.labels.is_empty()):
 		if entry.kind == "moon":
 			lines.append_array(moon_facts(world, fleet, moons, entry.id))
 		elif entry.kind == "worker":
@@ -215,16 +215,19 @@ static func facts(world: World, entry: Entry, fleet: Fleet = null, moons: FleetM
 	return lines
 
 
-## A slurm node's place in the fleet: its partition, the worker that dispatches into it (or that
-## none is known: it orbits the server), the partition's gate numbers or why they are missing.
+## A slurm node's place in the fleet: its partition, the worker it orbits (or that none is known:
+## it orbits the server), the partition's gate numbers or why they are missing.
 static func moon_facts(world: World, fleet: Fleet, moons: FleetMoons, name: String) -> PackedStringArray:
 	var lines := PackedStringArray()
 	var moon: FleetMoons.Moon = moons.moons.get(name) if moons else null
 	if moon == null:
 		return lines
-	var partition: String = moon.host.partition if moon.host and moon.host.partition else moon.pool
+	var partition := FleetMoons.label_of(moon)
 	lines.append("partition: %s" % partition)
-	var parent: String = fleet.topology.parents(world).get(partition, "")
+	var parent := moons.dispatcher_of(moon)
+	if parent.is_empty():
+		var ids: Array = fleet.topology.parents(world).get(partition, [])
+		parent = str(ids[0]) if not ids.is_empty() else ""
 	if parent and world.workers.has(parent):
 		lines.append("dispatcher: %s" % title("worker", world.worker_label(world.workers[parent])))
 	else:
@@ -233,8 +236,9 @@ static func moon_facts(world: World, fleet: Fleet, moons: FleetMoons, name: Stri
 	return lines
 
 
-## A worker's place in the fleet: the partition it dispatches into with its nodes, or the exec host
-## it is, and that gate's numbers; nothing for any other worker.
+## A worker's place in the fleet: the partition it dispatches into with its nodes (and how many
+## of them orbit it when it shares the partition), or the exec host it is, and that gate's
+## numbers; nothing for any other worker.
 static func worker_facts(world: World, fleet: Fleet, moons: FleetMoons, id: String) -> PackedStringArray:
 	var lines := PackedStringArray()
 	var role := fleet.topology.role_of(id, world)
@@ -242,13 +246,19 @@ static func worker_facts(world: World, fleet: Fleet, moons: FleetMoons, id: Stri
 		Topology.ROLE_DISPATCHER:
 			var nodes := 0
 			var busy := 0
+			var here := 0
 			if moons:
 				for moon in moons.moons.values():
-					if moon.gone or (moon.host.partition if moon.host and moon.host.partition else moon.pool) != role["which"]:
+					if moon.gone or FleetMoons.label_of(moon) != role["which"]:
 						continue
 					nodes += 1
 					busy += 1 if moon.jobs > 0 else 0
-			lines.append("dispatches to: partition %s (%d nodes · %d busy)" % [role["which"], nodes, busy])
+					here += 1 if moon.parent == id else 0
+			var line := "dispatches to: partition %s (%d nodes · %d busy)" % [role["which"], nodes, busy]
+			var sharing: Array = fleet.topology.parents(world).get(role["which"], [])
+			if sharing.size() > 1:
+				line += " · %d orbit here" % here
+			lines.append(line)
 			lines.append_array(gate_facts(fleet, "slurm", role["which"]))
 		Topology.ROLE_EXEC_HOST:
 			lines.append("exec host: %s" % role["which"])

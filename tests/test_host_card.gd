@@ -66,3 +66,23 @@ func test_the_panel_draws_the_card_in_place_of_the_fact_lines() -> void:
 	check(not panel_.card.visible and panel_.facts_label.visible, "an evaluation keeps its lines")
 	panel_.tab.free()
 	panel_.free()
+
+
+func test_the_card_names_the_worker_the_host_orbits() -> void:
+	var world := World.new()
+	for id in ["w1", "w2"]:
+		world.apply(Effects.WorkerMessage.new(id, true, "assign_job", 320))
+	world.apply(Effects.Names.new({"w1": "builder-x86-0", "w2": "builder-x86-1"}))
+	var nodes := []
+	for index in 3:
+		nodes.append({"name": "x86-%d" % index, "arch": "x86_64", "partition": "x86", "state": "idle", "cpus_total": 16})
+	var snapshot := Fleet.parse({"nodes": nodes, "topology": {"dispatchers": {"x86": {"worker": "^builder-x86-"}}}})
+	var moons := FleetMoons.new()
+	moons.observe(snapshot, 0.0)
+	moons.set_parents(snapshot.topology.parents(world))
+	moons.update(0.05, {"w1": Vector3(40, 0, 0), "w2": Vector3(-40, 0, 0)})
+	equal(HostFacts.of(world, snapshot, moons, "x86-1")["dispatcher"], "builder-x86-1")
+	equal(HostFacts.of(world, snapshot, moons, "x86-2")["dispatcher"], "builder-x86-0")
+	equal(HostFacts.of(world, snapshot, null, "x86-1")["dispatcher"], "builder-x86-0", "without the moons: the partition's first worker")
+	check(str(HostFacts.card(HostFacts.of(world, snapshot, moons, "x86-1"))["caption"]["text"]).ends_with("via builder-x86-1"))
+	equal(HostFacts.of(World.new(), snapshot, moons, "x86-1")["dispatcher"], "", "no worker body: none named")

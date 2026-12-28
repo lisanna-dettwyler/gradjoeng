@@ -5,8 +5,9 @@
 class_name TreeLayout
 extends RefCounted
 ## The tree view: every body in one indented tree in screen space, the server at the root; under
-## it the workers, each with the fleet hosts it dispatches to and its guests; the hosts without a
-## dispatcher; the binary caches; the substituters; the merge queues; the evaluations newest
+## it the workers, each with the fleet hosts that orbit it (its share of the partition it
+## dispatches into) and its guests; the hosts without a dispatcher; the binary caches; the
+## substituters; the merge queues; the evaluations newest
 ## first, each with its builds while they fit. The rows keep a fixed pitch in one column, the pitch shrinking and then
 ## more columns opening when they outgrow it. The bodies glide between their orbits and their
 ## rows: `blend` runs from 0 (the solar system) to 1 (the tree), every body's position reads

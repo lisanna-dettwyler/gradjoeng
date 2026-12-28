@@ -173,3 +173,27 @@ func test_a_rows_label_is_the_body_under_the_pointer_in_the_tree() -> void:
 	equal(overlay.row_at(sun + Vector2(20.0, 0.0)).get("kind"), "sun", "the server's label")
 	overlay.free()
 	_reset()
+
+
+func test_the_fleet_hosts_nest_under_the_workers_they_orbit_and_the_rest_under_the_server() -> void:
+	_reset()
+	var world := World.new()
+	for id in ["w1", "w2"]:
+		world.apply(Effects.WorkerMessage.new(id, true, "assign_job", 320))
+	world.apply(Effects.Names.new({"w1": "builder-x86-0", "w2": "builder-x86-1"}))
+	var nodes := []
+	for index in 3:
+		nodes.append({"name": "x86-%d" % index, "arch": "x86_64", "partition": "x86", "state": "idle", "cpus_total": 16})
+	nodes.append({"name": "arm-0", "arch": "aarch64", "partition": "arm", "state": "idle", "cpus_total": 16})
+	var fleet := Fleet.parse({"nodes": nodes, "topology": {"dispatchers": {"x86": {"worker": "^builder-x86-"}}}})
+	var moons := FleetMoons.new()
+	moons.observe(fleet, 0.0)
+	moons.set_parents(fleet.topology.parents(world))
+	moons.update(0.05, {"w1": Vector3(40, 0, 0), "w2": Vector3(-40, 0, 0)})
+	var rows := TreeLayout.rows(world, fleet, moons, 100)
+	equal(rows.map(func(row: Dictionary) -> String: return row["key"]), ["sun:", "worker:w1", "moon:x86-0", "moon:x86-2", "worker:w2", "moon:x86-1", "moon:arm-0"], "each worker with its share of the partition, the host without a worker under the server")
+	equal(rows.map(func(row: Dictionary) -> int: return row["depth"]), [0, 1, 2, 2, 1, 2, 1])
+	equal([rows[2]["parent"], rows[5]["parent"], rows[6]["parent"]], ["worker:w1", "worker:w2", "sun:"])
+	check(str(rows[1]["facts"]).begins_with("dispatches to x86"), "%s" % rows[1]["facts"])
+	equal(rows[6]["facts"], "idle · arm", "a host under the server names its partition")
+	equal(rows[2]["facts"], "idle")

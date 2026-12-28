@@ -41,8 +41,13 @@ static func of(world: World, fleet: Fleet, moons: FleetMoons, name: String) -> D
 		else:
 			idle_names.append(candidate.name)
 	var dispatcher := ""
-	if world and fleet.topology.known():
-		var parent: String = fleet.topology.parents(world).get(partition, "")
+	if world:
+		var parent := ""
+		if moons and moons.moons.has(name):
+			parent = moons.dispatcher_of(moons.moons[name])
+		if parent.is_empty():
+			var ids: Array = fleet.topology.parents(world).get(partition, [])
+			parent = str(ids[0]) if not ids.is_empty() else ""
 		if parent and world.workers.has(parent):
 			dispatcher = world.worker_label(world.workers[parent])
 	var gate := fleet.topology.numbers("slurm", partition)
@@ -97,7 +102,7 @@ static func queue_tips(fleet: Fleet, partition: String) -> Array:
 	return tips
 
 
-## The card: a caption (the name in the state's colour, the state, the partition, the dispatcher,
+## The card: a caption (the name in the state's colour, the state, the partition, the worker it orbits,
 ## SELECTED while the server holds the node), then the cpu bar, a pip per job, the disk bar when
 ## known, the partition's hosts as tiles with this one outlined, the gate's rows, the gate's
 ## trouble, and the newest inspect as a dot (its lines in the tooltip).
