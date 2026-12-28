@@ -20,7 +20,7 @@ static func of(world: World, id: String) -> Dictionary:
 	var folded: Bodies.Cache = world.caches.get(entry.folded) if entry.folded else null
 	return {"id": id, "name": entry.display, "kind": entry.kind, "kind_text": Substituters.kind_text(entry.kind), "color": entry.color,
 		"count": entry.count, "total": entry.total, "recent": Array(entry.recent), "folded": world.cache_label(folded) if folded else "",
-		"since_last": world.time - entry.last_streak if entry.count > 0 else -1.0, "unknown": id == Substituters.UNKNOWN}
+		"since_last": world.time - entry.last_streak if entry.count > 0 else -1.0, "unresolved": id == Substituters.UNRESOLVED}
 
 
 static func clip(name: String) -> String:

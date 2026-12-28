@@ -14,11 +14,14 @@ extends RefCounted
 ## no nodes.
 
 const PALETTE := [Color("ff9ee0"), Color("7fffb5"), Color("ffd27f"), Color("b5b5ff"), Color("ff9a7a"), Color("7fe7ff"), Color("f0ff7a"), Color("ff7ab8")]
-## The source of a substitution nothing attributes.
-const UNKNOWN := "unknown source"
-## The unknown-source beacon is a notice, not a source: it leaves once every streak it had has
-## been named, or after this long without a new one while the feed counts none.
-const UNKNOWN_LINGER := 120.0
+## The one beacon for the substitutions the feed named no source for. Every such row carries an
+## identifying label of the feed's own (`unresolved <cluster>/<host>/<build>/<hash>`), a build the
+## feed never named gets `unresolved feed/<build>`, and the labels are what the beacon remembers:
+## there is no "unknown source".
+const UNRESOLVED := "unresolved"
+## The unresolved beacon is a notice, not a source: it leaves once every streak it had has been
+## named, or after this long without a new one while the feed counts none.
+const UNRESOLVED_LINGER := 120.0
 ## Names a beacon's hover lists, newest first.
 const RECENT := 12
 ## Words a glyph skips: the part of a name that tells the sources apart comes first.
@@ -56,7 +59,7 @@ var order: Array[String] = []
 ## The source's entry, made on its first use: the next colour of the palette, its glyph, a slot in
 ## the band; every stack moves to its new slot when a source is added.
 func observe(source: String, kind: String = "", now: float = 0.0) -> Entry:
-	var id := source if source else UNKNOWN
+	var id := id_of(source, kind)
 	if entries.has(id):
 		var known: Entry = entries[id]
 		if kind and not known.kind:
@@ -77,12 +80,23 @@ func observe(source: String, kind: String = "", now: float = 0.0) -> Entry:
 	return entry
 
 
-## A streak leaves the source's stack: the stack lights and remembers the name.
+## The beacon a source belongs to: its own, or the unresolved beacon for an empty source, an
+## unresolved row (by its kind, or by the label the feed gave it) and the beacon itself.
+static func id_of(source: String, kind: String = "") -> String:
+	if source.is_empty() or kind == UNRESOLVED or source == UNRESOLVED or source.begins_with(UNRESOLVED + " "):
+		return UNRESOLVED
+	return source
+
+
+## A streak leaves the source's stack: the stack lights and remembers the name (on the unresolved
+## beacon the row's identifying label, after the name when there is one).
 func streak(source: String, kind: String, name: String, now: float) -> Entry:
 	var entry := observe(source, kind, now)
 	entry.flash = 1.0
 	entry.count += 1
 	entry.last_streak = now
+	if entry.id == UNRESOLVED and source and source != UNRESOLVED:
+		name = "%s · %s" % [name, source] if name else source
 	if name:
 		entry.recent.insert(0, name)
 		if entry.recent.size() > RECENT:
@@ -93,7 +107,7 @@ func streak(source: String, kind: String, name: String, now: float) -> Entry:
 ## A streak credited to the source turns out to be another's: its count drops (never below 0) and
 ## the name, when given, leaves the recent list.
 func unstreak(source: String, name: String = "") -> void:
-	var id := source if source else UNKNOWN
+	var id := id_of(source)
 	if not entries.has(id):
 		return
 	var entry: Entry = entries[id]
@@ -106,7 +120,7 @@ func unstreak(source: String, name: String = "") -> void:
 
 ## The source leaves the band (the others close ranks, every stack keeps its colour).
 func forget(source: String) -> void:
-	var id := source if source else UNKNOWN
+	var id := id_of(source)
 	if not entries.has(id):
 		return
 	entries.erase(id)
@@ -114,16 +128,16 @@ func forget(source: String) -> void:
 	_place()
 
 
-## The unknown-source beacon leaves when it has no streak left, or none for UNKNOWN_LINGER
-## seconds, as long as the feed counts no unknown substitution of its own.
+## The unresolved beacon leaves when it has no streak left, or none for UNRESOLVED_LINGER
+## seconds, as long as the feed counts no unresolved substitution of its own.
 func expire(now: float) -> void:
-	if not entries.has(UNKNOWN):
+	if not entries.has(UNRESOLVED):
 		return
-	var entry: Entry = entries[UNKNOWN]
+	var entry: Entry = entries[UNRESOLVED]
 	if entry.total > 0:
 		return
-	if entry.count <= 0 or now - entry.last_streak >= UNKNOWN_LINGER:
-		forget(UNKNOWN)
+	if entry.count <= 0 or now - entry.last_streak >= UNRESOLVED_LINGER:
+		forget(UNRESOLVED)
 
 
 ## The feed's count for a source over its window (the source appears if it is new).
@@ -134,7 +148,7 @@ func set_total(source: String, kind: String, total: int, now: float = 0.0) -> vo
 ## The source is a binary cache the view draws: it loses its stack (the others close ranks) and
 ## keeps its counts for that cache's facts.
 func fold(source: String, cache_id: String) -> void:
-	var id := source if source else UNKNOWN
+	var id := id_of(source)
 	if not entries.has(id) or entries[id].folded == cache_id:
 		return
 	entries[id].folded = cache_id
@@ -233,8 +247,10 @@ static func kind_text(kind: String) -> String:
 			return "upstream cache"
 		"cache":
 			return "cache of the instance"
+		UNRESOLVED:
+			return "no source named · each streak carries its label"
 		_:
-			return "source unknown"
+			return "source unresolved"
 
 
 func _place() -> void:

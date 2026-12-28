@@ -72,6 +72,9 @@ class Substitution:
 	var kind := ""
 	var via := ""
 	var cache_id := ""
+	## How the feed named the source, and, on an `unresolved` row, the feed's identifying label.
+	var method := ""
+	var label := ""
 
 
 ## The status of a recently updated evaluation as the feed's database has it (the feed's
@@ -116,6 +119,8 @@ var queues: Array[Queue] = []
 ## Newest first; and the feed's totals per source: [{source, kind, count}].
 var substitutions: Array[Substitution] = []
 var substitution_sources: Array[Dictionary] = []
+## How many of the feed's substitution rows it named no source for (`substitutions_unresolved`).
+var substitutions_unresolved := 0
 ## The recent builds whose output a binary cache of the instance holds (the feed's `cached` rows).
 var cached: Array[Cached] = []
 ## The feed's word on the recently updated evaluations' status (empty without it).
@@ -199,6 +204,7 @@ static func parse(snapshot: Variant) -> Fleet:
 		if job.id:
 			fleet.jobs.append(job)
 	fleet.substitutions = substitutions_of(snapshot.get("substitutions"))
+	fleet.substitutions_unresolved = _count(snapshot.get("substitutions_unresolved"))
 	fleet.cached = cached_of(snapshot.get("cached"))
 	fleet.evaluations = evaluations_of(snapshot.get("evaluations"))
 	var lean: Variant = snapshot.get("lean", false)
@@ -259,6 +265,8 @@ static func substitutions_of(list: Variant) -> Array[Substitution]:
 		substitution.kind = str(row.get("kind", "")).to_lower()
 		substitution.via = str(row.get("via", ""))
 		substitution.cache_id = str(row.get("cache_id", ""))
+		substitution.method = str(row.get("method", "")).to_lower()
+		substitution.label = str(row.get("label", ""))
 		if substitution.build:
 			result.append(substitution)
 	return result

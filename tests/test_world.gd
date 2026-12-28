@@ -572,19 +572,20 @@ func test_substituted_build_comes_only_from_caches_the_evaluation_uploaded_to() 
 		check(fx_of(world, Comet)[0].source.call() != world.caches["c1"].position, "never from a cache without uploads")
 
 
-func test_substituted_build_without_a_cache_or_feed_streaks_in_from_the_unknown_source() -> void:
+func test_substituted_build_without_a_cache_or_feed_streaks_in_from_the_unresolved_beacon() -> void:
 	var world := World.new()
 	world.apply(queued("e1"))
 	world.apply(Effects.BuildChanged.new("b1", "e1", "substituted"))
 	var comet: Comet = fx_of(world, Comet)[0]
-	equal(world.substituters.order, [Substituters.UNKNOWN], "the unknown source appears on first use")
-	var entry: Substituters.Entry = world.substituters.entries[Substituters.UNKNOWN]
-	equal(comet.source.call(), entry.position, "from the unknown source's stack in the cache band")
+	equal(world.substituters.order, [Substituters.UNRESOLVED], "the unresolved beacon appears on first use")
+	var entry: Substituters.Entry = world.substituters.entries[Substituters.UNRESOLVED]
+	equal(comet.source.call(), entry.position, "from the unresolved beacon's stack in the cache band")
 	equal(comet.color, entry.color, "in the beacon's own colour")
 	equal(entry.color, Palette.SUBSTITUTER, "the first beacon wears the palette's first colour")
 	near(comet.source.call().y, Bodies.CACHE_BAND_CENTER.y, 0.001, "the stack sits at the band's height")
 	near(Vector2(comet.source.call().x, comet.source.call().z).length(), Bodies.CACHE_BAND_RADIUS, 0.001, "on the band's circle, beside the instance's caches")
-	equal(world.substitutions, {"unknown": 1})
+	equal(world.substitutions, {"unresolved": 1})
+	equal(Array(entry.recent), ["unresolved feed/b1"], "labelled by the build it came for")
 	equal(entry.flash, 1.0, "the beacon pulses")
 	world.update(1.0)
 	check(entry.flash < 0.2, "and fades")
@@ -616,7 +617,7 @@ func test_feed_names_the_source_and_the_build_streaks_from_that_beacon() -> void
 	equal(world.substitutions, {"upstream": 1})
 
 
-func test_with_a_feed_a_build_waits_for_its_source_then_falls_back_to_unknown() -> void:
+func test_with_a_feed_a_build_waits_for_its_source_then_falls_back_to_a_labelled_unresolved_streak() -> void:
 	var world := World.new()
 	world.apply(queued("e1"))
 	world.observe_substitutions([])
@@ -631,19 +632,50 @@ func test_with_a_feed_a_build_waits_for_its_source_then_falls_back_to_unknown() 
 	equal(world.pending_substitutions.keys(), ["d2"])
 	world.update(World.SUBSTITUTION_GRACE + 0.1)
 	check(world.pending_substitutions.is_empty(), "the grace runs out")
-	equal(world.substituters.order, ["FlakeHub", Substituters.UNKNOWN], "the unnamed build streaks from the unknown source")
-	equal(world.substitutions, {"upstream": 1, "unknown": 1})
-	equal(world.unnamed_streaks.keys(), ["d2"], "and is remembered for a late row")
+	equal(world.substituters.order, ["FlakeHub", Substituters.UNRESOLVED], "the unnamed build streaks from the unresolved beacon")
+	equal(world.substitutions, {"upstream": 1, "unresolved": 1})
+	equal(world.unnamed_streaks, {"d2": "unresolved feed/d2"}, "and is remembered with its label for a late row")
+	equal(Array(world.substituters.entries[Substituters.UNRESOLVED].recent), ["unresolved feed/d2"])
 	world.fx.clear()
 	world.observe_substitutions([substitution("d2", "late-1.0", "FlakeHub", "upstream")])
 	check(fx_of(world, Comet).is_empty(), "a late row flies nothing")
 	var flakehub: Substituters.Entry = world.substituters.entries["FlakeHub"]
 	equal([flakehub.count, Array(flakehub.recent)], [2, ["late-1.0", "zlib-1.3"]], "the late row's streak moves to its source")
-	equal(world.substitutions, {"upstream": 2}, "the unknown count goes with it")
+	equal(world.substitutions, {"upstream": 2}, "the unresolved count goes with it")
 	check(world.unnamed_streaks.is_empty())
 	world.update(0.1)
-	equal(world.substituters.order, ["FlakeHub"], "the unknown beacon leaves once its last streak is named")
-	check(World.SUBSTITUTION_GRACE >= 45.0, "the grace covers the bridge's 15 s sweep and the 5 s poll with room for a slow sweep")
+	equal(world.substituters.order, ["FlakeHub"], "the unresolved beacon leaves once its last streak is named")
+	check(World.SUBSTITUTION_GRACE >= 90.0, "the grace covers the bridge's 10 s sweep that can take a minute, and the 5 s poll")
+
+
+func test_every_feed_row_variant_names_a_beacon_and_none_is_unknown() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	world.apply(Effects.CacheStored.new("c1"))
+	var labelled := substitution("d3", "x-1", "unresolved lab/node-1/01a2bc15/aaaaaaaaaaaa", "unresolved")
+	labelled.method = "unresolved"
+	labelled.label = labelled.source
+	var logged := substitution("d4", "y-1", "mirror.example", "upstream")
+	logged.method = "node-log"
+	world.observe_substitutions([substitution("d1", "hello-2.12", "cache.nixos.org", "upstream"), substitution("d2", "bash-5.3", "our cache", "cache", "c1"), labelled, logged],
+		[{"source": "cache.nixos.org", "kind": "upstream", "count": 1}, {"source": "our cache", "kind": "cache", "count": 1}, {"source": "unresolved", "kind": "unresolved", "count": 1}, {"source": "mirror.example", "kind": "upstream", "count": 1}])
+	equal(world.substituters.order, ["cache.nixos.org", "our cache", Substituters.UNRESOLVED, "mirror.example"], "an upstream, a cache, the one unresolved beacon, a node-log source")
+	for key in ["d1", "d2", "d3", "d4"]:
+		world.apply(Effects.BuildChanged.new("b" + key, "e1", "substituted", key))
+	equal(world.substitutions, {"upstream": 2, "cache": 1, "unresolved": 1})
+	var entry: Substituters.Entry = world.substituters.entries[Substituters.UNRESOLVED]
+	equal([entry.count, entry.total, Array(entry.recent)], [1, 1, ["x-1 · unresolved lab/node-1/01a2bc15/aaaaaaaaaaaa"]], "the unresolved row keeps its identifying label")
+	check(Header.legend(world).contains("unresolved ×1"), "the legend counts it: %s" % Header.legend(world))
+	check(not Header.legend(world).contains("unknown"), "never an unknown source: %s" % Header.legend(world))
+	equal(world.unnamed_streaks, {"d3": "x-1 · unresolved lab/node-1/01a2bc15/aaaaaaaaaaaa"}, "a labelled streak waits for a row that names it")
+	world.observe_substitutions([labelled], [{"source": "unresolved", "kind": "unresolved", "count": 1}])
+	equal([entry.count, world.substitutions["unresolved"]], [1, 1], "the same unresolved row again changes nothing")
+	world.fx.clear()
+	world.observe_substitutions([substitution("d3", "x-1", "cache.nixos.org", "upstream")], [{"source": "cache.nixos.org", "kind": "upstream", "count": 2}])
+	check(fx_of(world, Comet).is_empty(), "a later row that names it flies nothing")
+	equal([entry.count, Array(entry.recent), world.substitutions.get("unresolved", 0), world.substituters.entries["cache.nixos.org"].count], [0, [], 0, 2], "the streak and its label move to the named source")
+	equal(world.substitution_rows["d3"].kind, "upstream", "and the row remembered is the named one")
+	check(world.unnamed_streaks.is_empty())
 
 
 func test_feed_source_that_is_a_cache_of_the_instance_streaks_from_the_cache_body() -> void:

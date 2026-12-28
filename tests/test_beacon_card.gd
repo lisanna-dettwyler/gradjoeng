@@ -23,7 +23,7 @@ func test_beacon_facts_count_its_streaks_against_the_feed() -> void:
 	equal([facts["count"], facts["total"]], [2, 9])
 	equal(facts["recent"], ["a-rather-long-package-name-2.0", "zlib-1.3"])
 	near(facts["since_last"], 6.0)
-	equal([facts["folded"], facts["unknown"]], ["", false])
+	equal([facts["folded"], facts["unresolved"]], ["", false])
 	var quiet := BeaconFacts.of(world(), "quiet.example")
 	equal([quiet["count"], quiet["since_last"]], [0, -1.0], "seen in the feed, no streak yet")
 	equal(BeaconFacts.of(world(), "nope"), {})

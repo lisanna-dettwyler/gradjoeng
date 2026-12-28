@@ -15,14 +15,12 @@ const CACHE_ARC_CENTER := Bodies.CACHE_BAND_CENTER
 const CACHE_ARC := Bodies.CACHE_BAND_RADIUS
 const CACHE_SPACING := Bodies.CACHE_BAND_SPACING
 const SKY := 60.0
-## Seconds a substituted build waits for the fleet feed to name its source before it streaks in from
-## the unknown-source beacon; without a feed it never waits.
 ## How long a substituted build waits for the feed to name its source before it streaks from the
-## unknown-source beacon: the bridge sweeps its database every 15 s and the feed is polled every
-## 5 s, so a row can take 20 s to arrive, more when a sweep is slow.
-const SUBSTITUTION_GRACE := 45.0
-## Builds that streaked from the unknown-source beacon, by substitution key: a row that names
-## one later moves its streak to the real source.
+## unresolved beacon with a `feed/<build>` label of its own: the bridge sweeps its database every
+## 10 s but a sweep can take a minute, and the feed is polled every 5 s. Without a feed it never waits.
+const SUBSTITUTION_GRACE := 90.0
+## Builds that streaked from the unresolved beacon, by substitution key, each with its label: a row
+## that names one later moves its streak to the real source.
 const UNNAMED_REMEMBERED := 500
 ## Feed rows remembered by derivation build, so a substitution the feed named before the event streaks at once
 ## (a lean feed serves each row once, so the memory spans a busy day).
@@ -582,7 +580,8 @@ func observe_substitutions(rows: Array, totals: Array = []) -> void:
 	for row in rows:
 		if not row is Fleet.Substitution or row.build.is_empty():
 			continue
-		if not substitution_rows.has(row.build):
+		var known: Fleet.Substitution = substitution_rows.get(row.build)
+		if known == null or (known.kind == Substituters.UNRESOLVED and row.kind != Substituters.UNRESOLVED):
 			substitution_rows[row.build] = row
 			substituters.observe(row.source, row.kind, time)
 			var cache := cache_for_source(row.source, row.cache_id if row.kind == "cache" else "")
@@ -592,9 +591,10 @@ func observe_substitutions(rows: Array, totals: Array = []) -> void:
 			var waiting: Dictionary = pending_substitutions[row.build]
 			pending_substitutions.erase(row.build)
 			_streak(waiting["evaluation"], waiting["build"], waiting["color"], row)
-		elif unnamed_streaks.has(row.build):
+		elif unnamed_streaks.has(row.build) and row.kind != Substituters.UNRESOLVED:
+			var label := str(unnamed_streaks[row.build])
 			unnamed_streaks.erase(row.build)
-			_reattribute(row)
+			_reattribute(row, label)
 	while substitution_rows.size() > SUBSTITUTIONS_REMEMBERED:
 		substitution_rows.erase(substitution_rows.keys()[0])
 	for total in totals:
@@ -603,27 +603,33 @@ func observe_substitutions(rows: Array, totals: Array = []) -> void:
 	_fold_sources()
 
 
-## A build the feed did not name within the grace streaks in from the unknown-source beacon, and
-## is remembered so a late row can still name it.
+## A build the feed did not name within the grace streaks in from the unresolved beacon under its
+## own label, and is remembered with it so a late row can still name it (as is a build the feed
+## named with an unresolved label: a later row that names its source moves the streak).
 func _expire_pending_substitutions() -> void:
 	for key in pending_substitutions.keys():
 		var waiting: Dictionary = pending_substitutions[key]
 		if time - waiting["since"] >= SUBSTITUTION_GRACE:
 			pending_substitutions.erase(key)
 			_streak(waiting["evaluation"], waiting["build"], waiting["color"], null, true)
-			unnamed_streaks[key] = true
+			unnamed_streaks[key] = feed_label(waiting["build"])
 			while unnamed_streaks.size() > UNNAMED_REMEMBERED:
 				unnamed_streaks.erase(unnamed_streaks.keys()[0])
 
 
-## A late row for a build that streaked from the unknown-source beacon: the streak moves to the
-## row's source (the beacon or the cache body it is folded into lights), the unknown beacon loses
-## it, and the counts follow; the comet has flown, nothing flies again.
-func _reattribute(row: Fleet.Substitution) -> void:
-	substituters.unstreak(Substituters.UNKNOWN)
-	substitutions["unknown"] = int(substitutions.get("unknown", 0)) - 1
-	if substitutions["unknown"] <= 0:
-		substitutions.erase("unknown")
+## The label of a build the feed named no source for: identifying, by its substitution key.
+static func feed_label(build: Bodies.Build) -> String:
+	return "%s feed/%s" % [Substituters.UNRESOLVED, substitution_key(build).left(8)]
+
+
+## A late row for a build that streaked from the unresolved beacon: the streak moves to the row's
+## source (the beacon or the cache body it is folded into lights), the unresolved beacon loses it
+## and its label, and the counts follow; the comet has flown, nothing flies again.
+func _reattribute(row: Fleet.Substitution, label: String = "") -> void:
+	substituters.unstreak(Substituters.UNRESOLVED, label)
+	substitutions["unresolved"] = int(substitutions.get("unresolved", 0)) - 1
+	if substitutions["unresolved"] <= 0:
+		substitutions.erase("unresolved")
 	substitutions[row.kind] = int(substitutions.get(row.kind, 0)) + 1
 	substituters.streak(row.source, row.kind, row.name, time)
 	var cache := cache_for_source(row.source, row.cache_id if row.kind == "cache" else "")
@@ -637,8 +643,8 @@ func _reattribute(row: Fleet.Substitution) -> void:
 ## the state's colour, the cache lit and the source's count kept on it; else from the source's
 ## stack in the stack's own colour, which pulses and remembers the name.
 func _streak(evaluation: Bodies.Evaluation, build: Bodies.Build, color: Color, row: Fleet.Substitution, unnamed: bool = false) -> void:
-	var kind := row.kind if row else "unknown"
-	var source := row.source if row else Substituters.UNKNOWN
+	var kind := row.kind if row else Substituters.UNRESOLVED
+	var source := row.source if row else feed_label(build)
 	var name := row.name if row else ""
 	var tint := color
 	var from: Callable
@@ -661,6 +667,10 @@ func _streak(evaluation: Bodies.Evaluation, build: Bodies.Build, color: Color, r
 		var entry := substituters.streak(source, kind, name, time)
 		tint = entry.color
 		from = func() -> Vector3: return entry.position
+		if entry.id == Substituters.UNRESOLVED and not unnamed:
+			unnamed_streaks[substitution_key(build)] = ("%s · %s" % [name, source]) if name else source
+			while unnamed_streaks.size() > UNNAMED_REMEMBERED:
+				unnamed_streaks.erase(unnamed_streaks.keys()[0])
 	substitutions[kind] = int(substitutions.get(kind, 0)) + 1
 	var arrive := func() -> void:
 		build.incoming = false
