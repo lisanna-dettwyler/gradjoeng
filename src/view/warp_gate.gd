@@ -9,8 +9,11 @@ extends Node3D
 ## pylons with lit caps and lamps hold the hub ring between them on rods (a strut and a brace a
 ## side); a ring of arc segments turns one way outside the hub and a smaller one the other way
 ## inside it, RUNNING lights chase around the rim, EMITTERS at the diagonals flicker with spokes
-## reaching in, and the portal membrane fills the hub (a shader: a swirl, ripples, a rim and a
-## core). The gate's origin is the hub's centre (RING_AT, 0): the body's position, so its glow,
+## reaching in, and the portal membrane fills the hub (a shader: at rest an indigo portal in
+## repose, IDLE_TINT and IDLE_CORE, a well with depth, a halo, a rim, a slow breath and motes
+## drifting in; at work the gate's colour of the moment with a swirl, ripples, a rim and a core,
+## see warp_portal.gdshader; the gate eases between the two over REST_EASE seconds, and a warp's
+## pulse or a drop-out's sputter wakes it at once). The gate's origin is the hub's centre (RING_AT, 0): the body's position, so its glow,
 ## its pick, the camera's lock and its tree row all meet on the portal's disc; the pylons' feet
 ## hang RING_LIFT under it. The view hangs the queue's depth over the pylons (TOP) and the
 ## project's name under the gate (NAME_AT). Nothing on the gate is a box: every part is a cylinder, a sphere, a torus, an
@@ -115,6 +118,12 @@ const MODES := ["idle", "queued", "merging", "paused", "override", "direct"]
 const WARN := Color("ffd27f")
 const ALERT := Color("ff465a")
 const ACCENT := Color("7fe7ff")
+## The portal at rest: the indigo of its well and rim, and the lighter violet-blue of its halo,
+## its motes and its rim's edge (the shader's idle_tint and idle_core); seconds the portal takes
+## to settle into its rest look when the queue empties, and to wake when something is queued.
+const IDLE_TINT := Color("4a2fd0")
+const IDLE_CORE := Color("a090ff")
+const REST_EASE := 0.6
 const PORTAL_SHADER := preload("res://src/shaders/warp_portal.gdshader")
 
 var _gate: StandardMaterial3D
@@ -138,6 +147,12 @@ var _lamp_r: SpotLight3D
 ## The lights, and the parts that switch off far from the eye.
 var _lights: Array[Light3D] = []
 var _detail: Array[Node3D] = []
+## How far the portal is into its rest look (eased, see rest_of) and the clock it was last placed
+## at; the scene's tonemap exposure the portal undoes and whether it is drawn flat (set_flat).
+var _rest := -1.0
+var _placed_at := -INF
+var exposure := 1.0
+var flat := false
 
 
 func _init() -> void:
@@ -245,6 +260,8 @@ func _init() -> void:
 	portal.size = Vector2.ONE * 2.0 * (RING_RADIUS - RING_TUBE)
 	_portal = ShaderMaterial.new()
 	_portal.shader = PORTAL_SHADER
+	_portal.set_shader_parameter("idle_tint", IDLE_TINT)
+	_portal.set_shader_parameter("idle_core", IDLE_CORE)
 	_part("Portal", portal, _portal, Vector3(0, RING_AT, 0))
 	var burst := TorusMesh.new()
 	burst.inner_radius = RING_RADIUS - 0.03
@@ -364,6 +381,23 @@ static func blink_of(mode: String, time: float) -> float:
 	return 1.0
 
 
+## How far at rest the portal is in a mode: wholly in idle (nothing queued, the console's AUTOVON
+## state at rest), not at all in any other, and woken by a warp's pulse or a drop-out's sputter
+## while they last.
+static func rest_of(mode: String, pulse: float, sputter: float) -> float:
+	return (1.0 if mode == "idle" else 0.0) * (1.0 - clampf(pulse, 0.0, 1.0)) * (1.0 - clampf(sputter, 0.0, 1.0))
+
+
+## The view the portal is drawn in: the show (its tonemap exposure `show_exposure`, which the
+## portal undoes to draw at the palette's strength) or the flat view (no exposure, the colours
+## muted as every flat body's).
+func set_flat(on: bool, show_exposure: float) -> void:
+	flat = on
+	exposure = 1.0 if on else show_exposure
+	_portal.set_shader_parameter("exposure", exposure)
+	_portal.set_shader_parameter("flatness", 1.0 if on else 0.0)
+
+
 static func spin_of(activity: float) -> float:
 	return SPIN_IDLE + (SPIN_FULL - SPIN_IDLE) * activity
 
@@ -428,11 +462,18 @@ func place(at: Vector3, flash: float, colors: Array, size: float, color: Color, 
 	_ring.emission = Color(lit_color, 1.0)
 	_ring.emission_energy_multiplier = (light + pulse * PULSE_LIGHT + charge * 0.8) * blink
 	_hub.scale = Vector3.ONE * (1.0 + PULSE_SWELL * pulse)
+	var rest_goal := 1.0 if mode == "idle" else 0.0
+	if _rest < 0.0 or time < _placed_at:
+		_rest = rest_goal
+	else:
+		_rest = lerpf(_rest, rest_goal, 1.0 - exp(-minf(time - _placed_at, 0.25) / REST_EASE))
+	_placed_at = time
 	_portal.set_shader_parameter("tint", lit_color)
 	_portal.set_shader_parameter("time", time)
 	_portal.set_shader_parameter("activity", activity)
 	_portal.set_shader_parameter("pulse", pulse)
 	_portal.set_shader_parameter("sputter", sputter)
+	_portal.set_shader_parameter("rest", _rest * rest_of("idle", pulse, sputter))
 	for cap in [_cap_l, _cap_r]:
 		cap.emission = Color(lit_color, 1.0)
 	_cap_l.emission_energy_multiplier = (0.6 + activity + pulse) * (blink if mode != "override" else 0.4 + 0.6 * floorf(fmod(time, 0.3) / 0.15))

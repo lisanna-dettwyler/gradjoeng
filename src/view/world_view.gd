@@ -221,6 +221,8 @@ func _apply_flat() -> void:
 	activity.material_override.set_shader_parameter("flatness", 1.0 if flat else 0.0)
 	activity.material_override.set_shader_parameter("exposure", 1.0 if flat else SHOW_EXPOSURE)
 	activity_lanes.material_override.set_shader_parameter("exposure", 1.0 if flat else SHOW_EXPOSURE)
+	for gate in gates.values():
+		gate.set_flat(flat, SHOW_EXPOSURE)
 
 
 ## A body's colour as the view shows it: muted in the flat view.
@@ -819,6 +821,7 @@ func _ship_node(id: String) -> MeshInstance3D:
 func _gate(repo: String) -> WarpGate:
 	if not gates.has(repo):
 		gates[repo] = WarpGate.new()
+		gates[repo].set_flat(flat, SHOW_EXPOSURE)
 		add_child(gates[repo])
 	return gates[repo]
 

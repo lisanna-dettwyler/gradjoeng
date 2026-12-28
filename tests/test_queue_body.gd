@@ -349,6 +349,49 @@ func test_the_gate_is_built_of_pylons_rings_a_portal_emitters_and_lights_that_mo
 	gate.free()
 
 
+func test_the_portal_rests_in_indigo_when_the_gate_is_idle_and_wakes_for_work_a_warp_or_a_drop_out() -> void:
+	equal([WarpGate.rest_of("idle", 0.0, 0.0), WarpGate.rest_of("queued", 0.0, 0.0), WarpGate.rest_of("merging", 0.0, 0.0), WarpGate.rest_of("paused", 0.0, 0.0)], [1.0, 0.0, 0.0, 0.0], "at rest only in idle")
+	check(is_equal_approx(WarpGate.rest_of("idle", 0.5, 0.0), 0.5) and is_equal_approx(WarpGate.rest_of("idle", 0.0, 0.25), 0.75), "a warp's pulse and a drop-out's sputter wake it while they last")
+	var gate := WarpGate.new()
+	var at := Vector3(0.0, 17.0, -27.0)
+	equal(gate._portal.get_shader_parameter("idle_tint"), WarpGate.IDLE_TINT, "the rest look's indigo is the gate's constant")
+	equal(gate._portal.get_shader_parameter("idle_core"), WarpGate.IDLE_CORE)
+	gate.place(at, 0.0, [], WarpGate.SIZE, Color.WHITE, 10.0, 0.0, 0.0, "idle", 10.0)
+	equal(float(gate._portal.get_shader_parameter("rest")), 1.0, "first placed idle: at rest at once")
+	gate.place(at, 0.0, [Color.RED], WarpGate.SIZE, Color.WHITE, 10.1, 0.0, 0.0, "queued", 10.0)
+	var waking := float(gate._portal.get_shader_parameter("rest"))
+	check(waking < 1.0 and waking > 0.5, "something queued: the portal starts to wake, eased: %s" % waking)
+	for step in 40:
+		gate.place(at, 0.0, [Color.RED], WarpGate.SIZE, Color.WHITE, 10.2 + step * 0.1, 0.0, 0.0, "queued", 10.0)
+	check(float(gate._portal.get_shader_parameter("rest")) < 0.01, "and is at work a few seconds later")
+	for step in 60:
+		gate.place(at, 0.0, [], WarpGate.SIZE, Color.WHITE, 14.3 + step * 0.1, 0.0, 0.0, "idle", 10.0)
+	check(float(gate._portal.get_shader_parameter("rest")) > 0.99, "the queue emptied: back at rest")
+	gate.place(at, 0.0, [], WarpGate.SIZE, Color.WHITE, 20.4, 0.6, 0.0, "idle", 10.0)
+	check(absf(float(gate._portal.get_shader_parameter("rest")) - 0.4) < 0.01, "a warp wakes it at once by its pulse: %s" % gate._portal.get_shader_parameter("rest"))
+	gate.place(at, 0.0, [], WarpGate.SIZE, Color.WHITE, 20.5, 0.0, 1.0, "idle", 10.0)
+	equal(float(gate._portal.get_shader_parameter("rest")), 0.0, "a drop-out's sputter too")
+	gate.set_flat(false, 5.2)
+	equal([float(gate._portal.get_shader_parameter("exposure")), float(gate._portal.get_shader_parameter("flatness"))], [5.2, 0.0], "the show: the portal undoes the tonemap exposure")
+	gate.set_flat(true, 5.2)
+	equal([float(gate._portal.get_shader_parameter("exposure")), float(gate._portal.get_shader_parameter("flatness"))], [1.0, 1.0], "the flat view: no exposure, muted")
+	gate.free()
+	var view := WorldView.new()
+	view._ready()
+	var script: GDScript = load("res://tests/test_queue_card.gd")
+	var fleet_ := Fleet.parse(script.feed())
+	var bodies := QueueBodies.new()
+	bodies.place(fleet_.queues, 0.0)
+	view.queues = fleet_.queues
+	view.queue_bodies = bodies
+	view.draw(World.new(), Vector3(0, 0, 80))
+	var lane: WarpGate = view.gates["org-a/repo-a"]
+	equal(float(lane._portal.get_shader_parameter("exposure")), WorldView.SHOW_EXPOSURE, "the view hands its gates the show's exposure")
+	view.set_flat(true)
+	equal([float(lane._portal.get_shader_parameter("exposure")), lane.flat], [1.0, true], "and flattens them with itself")
+	view.free()
+
+
 
 func test_the_gate_shrinks_to_one_glyph_among_the_rows_in_the_tree() -> void:
 	check(is_equal_approx(WorldView.gate_size(WorldView.QUEUE_RADIUS, 0.0), WarpGate.SIZE), "the solar system: the gate at its full size")
