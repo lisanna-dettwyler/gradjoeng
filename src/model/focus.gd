@@ -71,20 +71,29 @@ func update(delta: float, body_at: Vector3) -> void:
 	centre = centre.lerp(goal, 1.0 - exp(-delta / SETTLE))
 
 
-## The spot ({kind, id, center, radius} in screen pixels) under the point: among the bodies within
-## reach, a clearly smaller one (a build over the server it orbits) beats a larger whatever the
-## distance; bodies alike in size (ships in a line) go to the nearer centre; {} when none.
+## The spot ({kind, id, center, radius} in screen pixels, `box` a Rect2 for a body that is more
+## than a disc) under the point: among the bodies within reach, a clearly smaller one (a build
+## over the server it orbits) beats a larger whatever the distance; bodies alike in size (ships in
+## a line) go to the nearer centre; {} when none.
 static func nearest(spots: Array[Dictionary], point: Vector2) -> Dictionary:
 	var best := {}
 	var best_distance := INF
 	for spot in spots:
-		var distance := point.distance_to(spot["center"])
-		if distance > spot["radius"] + REACH:
+		if not within(spot, point):
 			continue
+		var distance := point.distance_to(spot["center"])
 		if best.is_empty() or _wins(spot, distance, best, best_distance):
 			best = spot
 			best_distance = distance
 	return best
+
+
+## Whether the point is on the spot: within REACH of its disc, or of its `box` when it has one (a
+## warp gate: the box takes in its pylons, its portal and its labels, the disc is its hub).
+static func within(spot: Dictionary, point: Vector2) -> bool:
+	if spot.has("box"):
+		return (spot["box"] as Rect2).grow(REACH).has_point(point)
+	return point.distance_to(spot["center"]) <= spot["radius"] + REACH
 
 
 ## Radii within this ratio of each other count as alike.

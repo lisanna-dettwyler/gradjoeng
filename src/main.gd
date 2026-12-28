@@ -123,6 +123,8 @@ var panels := PanelStack.new()
 var _press_at := Vector2.INF
 ## Pixels a press may travel and still count as a click rather than a drag.
 const CLICK_SLACK := 4.0
+## Pixels a body's hit box reaches past its drawn extent (room for its screen-sized labels).
+const PICK_MARGIN := 10.0
 ## The highlighted body's facts are read again every this many frames; the ships are hit-tested
 ## for their hover box every this many.
 const FACTS_EVERY := 30
@@ -1226,8 +1228,15 @@ func _spots(with_builds: bool = true) -> Array[Dictionary]:
 	for beacon in world.substituters.ordered():
 		_spot(spots, "beacon", beacon.id, beacon.position, beacon_radius)
 	var queue_radius := _radius_of("queue", "")
+	var gate_size := WorldView.gate_size(queue_radius, TreeLayout.blend)
 	for body in queue_bodies.ordered():
+		var index := spots.size()
 		_spot(spots, "queue", body.id, body.position, queue_radius)
+		if spots.size() > index:
+			# the whole gate is the target: its pylons, portal and labels, not the hub's disc alone
+			var box := _box_of(WarpGate.extent_points(body.position, gate_size))
+			if box.has_area():
+				spots[index]["box"] = box
 	for found in queue_bodies.ships():
 		_spot(spots, "ship", found["id"], TreeLayout.at("ship", found["id"], found["ship"].at), _radius_of("ship", ""))
 	var evaluation_radius := _radius_of("evaluation", "")
@@ -1239,6 +1248,19 @@ func _spots(with_builds: bool = true) -> Array[Dictionary]:
 		for build in evaluation.builds.values():
 			_spot(spots, "build", "%s/%s" % [evaluation.id, build.id], build.position, build_radius)
 	return spots
+
+
+## The screen box around world `points` (a body that is more than a disc), PICK_MARGIN wider; an
+## empty box when any point is behind the eye.
+func _box_of(points: PackedVector3Array) -> Rect2:
+	var box := Rect2()
+	for index in points.size():
+		var at: Vector3 = points[index] + _shift()
+		if rig.is_position_behind(at):
+			return Rect2()
+		var on_screen := rig.unproject_position(at)
+		box = Rect2(on_screen, Vector2.ZERO) if index == 0 else box.expand(on_screen)
+	return box.grow(PICK_MARGIN)
 
 
 ## A body the tree has no row for (faded out with the tree) is not on screen: no hover, no click.

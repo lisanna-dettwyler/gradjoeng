@@ -53,6 +53,15 @@ func test_nearest_picks_the_body_under_the_pointer_and_prefers_the_smaller_one()
 	]
 	equal(Focus.nearest(line, Vector2(101, 100))["id"], "r#1", "alike in size: the nearer centre wins over the slightly smaller")
 	equal(Focus.nearest(line, Vector2(109, 100))["id"], "r#2")
+	var gate: Array[Dictionary] = [
+		{"kind": "queue", "id": "q", "center": Vector2(200, 200), "radius": 20.0, "box": Rect2(150, 140, 100, 130)},
+		{"kind": "ship", "id": "q#1", "center": Vector2(240, 150), "radius": 6.0},
+	]
+	equal(Focus.nearest(gate, Vector2(155, 265))["kind"], "queue", "a body with a box is hit anywhere in the box, far from its disc")
+	equal(Focus.nearest(gate, Vector2(200, 145))["kind"], "queue", "and over its labels")
+	equal(Focus.nearest(gate, Vector2(240, 151))["kind"], "ship", "a small body over the box still wins")
+	equal(Focus.nearest(gate, Vector2(150 - Focus.REACH - 1, 200)), {}, "past the box's reach: nothing")
+	check(Focus.within(gate[0], Vector2(250 + Focus.REACH - 1, 270 + Focus.REACH - 1)), "the box reaches REACH past its edges")
 
 
 func test_wheel_notches_stay_in_range() -> void:

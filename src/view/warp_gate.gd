@@ -76,6 +76,8 @@ const SPOKE_FROM := 0.92
 const SPOKE_TO := 0.3
 const SPOKE_RADIUS := 0.012
 const NAME_DROP := 0.5
+## World units the queue's depth hangs over the pylons' tops (the view's label, not scaled).
+const DEPTH_LIFT := 0.6
 ## Where the hub hangs (the origin), where the pylons' feet are, where they end and where the
 ## name hangs, in the gate's own units (the view hangs the depth over TOP and the name on
 ## NAME_AT; the ships' line starts at the origin, see QueueBodies.ring_of).
@@ -384,15 +386,34 @@ static func burst_growth(distance: float) -> float:
 	return clampf(distance / BURST_NEAR, 1.0, BURST_GROWTH)
 
 
-## The gate at `at`, upright, facing the sun (its own +Z is the level way out, the ships' line's
-## root, see QueueBodies.outward_of), `colors` the head entries' state colours (their count is the
+## The gate's frame at `at`, upright, facing the sun (its own +Z is the level way out, the ships'
+## line's root, see QueueBodies.outward_of), `size` times its own units.
+static func frame_at(at: Vector3, size: float) -> Transform3D:
+	return Transform3D(Basis.looking_at(-QueueBodies.outward_of(at), Vector3.UP).scaled(Vector3.ONE * size), at)
+
+
+## The world points that bound the whole gate as drawn at `at` and `size`: the pylons' outer feet
+## and caps on either side, and where the name and the depth hang (the view's label anchors), so
+## a hit box around them takes in the hub, the portal, the pylons and both labels, whatever the
+## eye's angle.
+static func extent_points(at: Vector3, size: float) -> PackedVector3Array:
+	var frame := frame_at(at, size)
+	var half := PYLON_X + PYLON_BOTTOM
+	var crown := TOP + CAP_RADIUS * 1.6
+	return PackedVector3Array([
+		frame * Vector3(-half, FOOT_AT, 0.0), frame * Vector3(half, FOOT_AT, 0.0),
+		frame * Vector3(-half, crown, 0.0), frame * Vector3(half, crown, 0.0),
+		frame * Vector3(0.0, NAME_AT, 0.0), frame * Vector3(0.0, TOP, 0.0) + Vector3.UP * DEPTH_LIFT])
+
+
+## The gate at `at` (see frame_at), `colors` the head entries' state colours (their count is the
 ## depth the gate works at), lit by the flash; the gate in `color` (the head's state colour, or
 ## the queue's own when nothing is queued), in `mode`; the moving parts at `time`, bursting with
 ## `pulse` (a warp), sputtering with `sputter` (a drop-out); `distance` from the eye switches the
 ## lights off beyond LOD_LIGHTS and the small moving parts beyond LOD_DETAIL, and grows the burst
 ## past BURST_NEAR.
 func place(at: Vector3, flash: float, colors: Array, size: float, color: Color, time: float = 0.0, pulse: float = 0.0, sputter: float = 0.0, mode: String = "idle", distance: float = 0.0) -> void:
-	transform = Transform3D(Basis.looking_at(-QueueBodies.outward_of(at), Vector3.UP).scaled(Vector3.ONE * size), at)
+	transform = frame_at(at, size)
 	var lights_on := distance <= LOD_LIGHTS
 	var detail_on := distance <= LOD_DETAIL
 	var activity := activity_of(mode, colors.size())

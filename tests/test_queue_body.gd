@@ -360,6 +360,62 @@ func test_the_gate_shrinks_to_one_glyph_among_the_rows_in_the_tree() -> void:
 	check(half > tree and half < WorldView.gate_size(row_radius, 0.0), "between, it is between")
 
 
+func test_the_whole_gate_is_the_pick_target_its_pylons_portal_and_labels() -> void:
+	var at := Vector3(0.0, 17.0, -27.0)
+	var frame := WarpGate.frame_at(at, WarpGate.SIZE)
+	var gate := WarpGate.new()
+	gate.place(at, 0.0, [], WarpGate.SIZE, Color.WHITE)
+	check(gate.transform.is_equal_approx(frame), "frame_at is the frame place gives the gate")
+	var points := WarpGate.extent_points(at, WarpGate.SIZE)
+	var lowest := INF
+	var highest := -INF
+	var widest := 0.0
+	for point in points:
+		lowest = minf(lowest, point.y)
+		highest = maxf(highest, point.y)
+		widest = maxf(widest, absf((frame.affine_inverse() * point).x))
+	check(is_equal_approx(lowest, at.y + WarpGate.NAME_AT * WarpGate.SIZE), "the box reaches down to the name: %s" % lowest)
+	check(is_equal_approx(highest, at.y + WarpGate.TOP * WarpGate.SIZE + WarpGate.DEPTH_LIFT), "and up to the depth over the pylons: %s" % highest)
+	check(widest >= WarpGate.PYLON_X, "and out to the pylons: %s" % widest)
+	gate.free()
+	# on screen: the spot of a queue carries a box that takes in the pylon caps and both labels
+	var main: Node3D = load("res://src/main.gd").new()
+	var rig := CameraRig.new()
+	var root: Window = Engine.get_main_loop().root
+	root.add_child(rig)
+	var script: GDScript = load("res://tests/test_queue_card.gd")
+	var fleet_ := Fleet.parse(script.feed())
+	main.rig = rig
+	main.queue_bodies.place(fleet_.queues, 0.0)
+	var body: QueueBodies.Body = main.queue_bodies.bodies["org-a/repo-a"]
+	var ring: Vector3 = body.position
+	var outward := QueueBodies.outward_of(ring)
+	rig.look_at_from_position(ring - outward * 40.0 + Vector3.UP * 6.0, ring, Vector3.UP)
+	var spots: Array[Dictionary] = main._spots(false)
+	var spot := {}
+	for candidate in spots:
+		if candidate["kind"] == "queue":
+			spot = candidate
+	check(spot.has("box"), "the queue's spot carries a box")
+	var cap := rig.unproject_position(frame * Vector3(WarpGate.PYLON_X, WarpGate.TOP, 0.0))
+	var name_at := rig.unproject_position(frame * Vector3(0.0, WarpGate.NAME_AT, 0.0))
+	var depth_at := rig.unproject_position(frame * Vector3(0.0, WarpGate.TOP, 0.0) + Vector3.UP * WarpGate.DEPTH_LIFT)
+	var hub: Vector2 = spot["center"]
+	check(cap.distance_to(hub) > float(spot["radius"]) + Focus.REACH, "a pylon cap lies outside the hub's disc: %s vs %s r%s" % [cap, hub, spot["radius"]])
+	for probe in [cap, name_at, depth_at, hub]:
+		var hit := Focus.nearest(spots, probe)
+		equal([hit.get("kind", ""), hit.get("id", "")], ["queue", "org-a/repo-a"], "a click at %s lands on the gate" % probe)
+	var ship_spot := {}
+	for candidate in spots:
+		if candidate["kind"] == "ship" and candidate["id"] == "org-a/repo-a#43":
+			ship_spot = candidate
+	check(not ship_spot.is_empty() and Focus.nearest(spots, ship_spot["center"])["kind"] == "ship", "a ship in line is still its own target")
+	equal(Focus.nearest(spots, Vector2(-500, -500)), {}, "off the gate: nothing")
+	root.remove_child(rig)
+	rig.free()
+	main.free()
+
+
 ## The names of the box meshes under `node`, through every child.
 static func _boxes(node: Node) -> Array:
 	var found := []
