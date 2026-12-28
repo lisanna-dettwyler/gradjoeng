@@ -1301,3 +1301,26 @@ func test_a_chatty_worker_keeps_at_most_its_share_of_comets_in_flight() -> void:
 	equal([world.comets_of("w1"), world.comets_of("w2")], [0, 0], "the counts let go with the comets")
 	world.apply(Effects.WorkerMessage.new("w1", false, "log_chunk", 100))
 	equal(world.comets_of("w1"), 1)
+
+
+func test_the_worker_ring_widens_so_neighbours_keep_their_pitch_and_the_evaluations_stay_inside_the_pool_rings() -> void:
+	near(World.ring_for(0), World.WORKER_RING)
+	near(World.ring_for(1), World.WORKER_RING)
+	near(World.ring_for(6), World.WORKER_RING, 1e-6, "six workers fit the base ring")
+	var twelve := World.ring_for(12)
+	check(twelve > World.WORKER_RING, "twelve widen it: %.1f" % twelve)
+	near(2.0 * twelve * sin(PI / 12.0), World.WORKER_PITCH, 1e-6, "to the pitch between neighbours")
+	check(World.ring_for(16) > twelve)
+	var world := World.new()
+	for i in 12:
+		world.apply(Effects.WorkerMessage.new("w%d" % i, true, "assign_job", 320))
+	step(world, 4.0)
+	near(world.worker_ring, twelve, 0.05, "the ring eases to the count's radius")
+	for worker in world.workers.values():
+		near(Vector3(worker.position).length(), twelve, 0.05)
+	for i in 8:
+		world.apply(queued("e%d" % i))
+	step(world, 1.0)
+	for evaluation in world.evaluations.values():
+		check(evaluation.position.length() < FleetMoons.RING_BASE - 2.0, "an evaluation orbits inside the fleet's pool rings: %.1f" % evaluation.position.length())
+		check(evaluation.position.length() > World.SUN_RADIUS + 2.0)

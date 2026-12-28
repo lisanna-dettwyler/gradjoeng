@@ -48,6 +48,10 @@ class Job:
 	## What the job does when nothing builds (copying, fetching, substituting, waiting); "" when unknown.
 	var activity := ""
 	var activity_kind := ""
+	## The evaluations the job builds for, when the feed knows (its `evaluations` rows: {id, build,
+	## name, shared}, `shared` for an evaluation that shares the build with the one that dispatched
+	## it); empty when the feed says nothing or knows none.
+	var evaluations: Array[Dictionary] = []
 
 
 ## Where the server found a build it substituted, when the feed knows: the derivation build's id,
@@ -201,6 +205,11 @@ static func parse(snapshot: Variant) -> Fleet:
 			job.log_bytes = _count(row.get("log_bytes"))
 		job.activity = str(row.get("activity", ""))
 		job.activity_kind = str(row.get("activity_kind", ""))
+		for entry in _rows(row.get("evaluations")):
+			var evaluation := str(entry.get("id", ""))
+			if evaluation:
+				job.evaluations.append({"id": evaluation, "build": str(entry.get("build", "")), "name": str(entry.get("name", "")),
+					"shared": entry.get("shared", false) is bool and entry.get("shared", false)})
 		if job.id:
 			fleet.jobs.append(job)
 	fleet.substitutions = substitutions_of(snapshot.get("substitutions"))

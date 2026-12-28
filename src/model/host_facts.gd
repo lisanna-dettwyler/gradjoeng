@@ -10,8 +10,10 @@ extends RefCounted
 ## card (`card`): the caption and its rows.
 
 
-## {} when the fleet does not know the host.
-static func of(world: World, fleet: Fleet, moons: FleetMoons, name: String) -> Dictionary:
+## {} when the fleet does not know the host. `evaluations` (with BuildLinks) are the evaluations
+## the host builds for now: each with its name, phase, colour, whether it only shares the build,
+## and the hover lines.
+static func of(world: World, fleet: Fleet, moons: FleetMoons, name: String, links: BuildLinks = null) -> Dictionary:
 	if fleet == null:
 		return {}
 	var host: Fleet.Host = null
@@ -56,7 +58,24 @@ static func of(world: World, fleet: Fleet, moons: FleetMoons, name: String) -> D
 		"cpus_alloc": host.cpus_alloc, "cpus_total": host.cpus_total, "jobs": host.job_ids.size(),
 		"disk_pct": host.disk_pct, "pool": pool, "own": own, "gate": gate.duplicate(), "gate_status": gate_status,
 		"activity": host.activity, "building": Array(host.building), "pool_tips": pool_tips, "slot_names": busy_names + idle_names,
-		"job_tips": job_tips(fleet, host.job_ids), "queue_tips": queue_tips(fleet, partition)}
+		"job_tips": job_tips(fleet, host.job_ids), "queue_tips": queue_tips(fleet, partition), "evaluations": evaluations_of(world, links, name)}
+
+
+## The evaluations a host builds for: [{id, name, phase, color, shared, tip}] by evaluation id.
+static func evaluations_of(world: World, links: BuildLinks, name: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if links == null or world == null:
+		return result
+	for link in links.of_node(name):
+		var evaluation: Bodies.Evaluation = world.evaluations.get(link.evaluation)
+		var label := Celestials.evaluation_name(world, evaluation) if evaluation else link.evaluation.left(8)
+		var phase := evaluation.phase if evaluation else ""
+		var tip := PackedStringArray([label + (" · " + phase if phase else "") + (" · shared build" if link.shared else "")])
+		if not link.builds.is_empty():
+			tip.append("builds: " + ", ".join(link.builds.slice(0, 4)) + (" +%d" % (link.builds.size() - 4) if link.builds.size() > 4 else ""))
+		result.append({"id": link.evaluation, "name": label, "phase": phase, "color": Palette.state(phase) if Palette.STATES.has(phase) else Palette.kind("evaluation"),
+			"shared": link.shared, "tip": tip})
+	return result
 
 
 ## A host's hover lines: its name; its state, cpus and jobs; what it does.
@@ -103,7 +122,9 @@ static func queue_tips(fleet: Fleet, partition: String) -> Array:
 
 
 ## The card: a caption (the name in the state's colour, the state, the partition, the worker it orbits,
-## SELECTED while the server holds the node), then the cpu bar, a pip per job, the disk bar when
+## SELECTED while the server holds the node), then the cpu bar, a pip per job, a tile per evaluation
+## the node builds for in its phase's colour (outlined for the evaluation's own dispatch, plain for a
+## shared build; only while there are any), the disk bar when
 ## known, the partition's hosts as tiles with this one outlined, the gate's rows, the gate's
 ## trouble, and the newest inspect as a dot (its lines in the tooltip).
 static func card(data: Dictionary, inspection: Dictionary = {}, selected: bool = false) -> Dictionary:
@@ -123,6 +144,12 @@ static func card(data: Dictionary, inspection: Dictionary = {}, selected: bool =
 	rows.append(CardRows.bar("cpu", float(used) / maxi(total, 1), Palette.cpu(100.0 * used / maxi(total, 1)), "%d/%d" % [used, total], cpu_tip))
 	var jobs := int(data.get("jobs", 0))
 	rows.append(CardRows.pips("jobs", jobs, Palette.fleet("allocated"), str(jobs), "dot", data.get("job_tips", [])))
+	var evaluations: Array = data.get("evaluations", [])
+	if not evaluations.is_empty():
+		var cells: Array[Dictionary] = []
+		for entry in evaluations:
+			cells.append(CardRows.tile(entry["color"], true, not bool(entry.get("shared", false)), false, PackedStringArray(entry.get("tip", []))))
+		rows.append(CardRows.tiles("evals", cells, "%d" % evaluations.size()))
 	var disk := int(data.get("disk_pct", -1))
 	if disk >= 0:
 		rows.append(CardRows.bar("disk", disk / 100.0, Header.TONES["warn"] if disk >= 75 else Palette.fleet("idle"), "%d%%" % disk, PackedStringArray(["disk %d%% used" % disk])))

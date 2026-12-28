@@ -18,7 +18,7 @@ extends RefCounted
 ## and selected ones carry their names. Each moon's activity ring says what the host does
 ## (activity_shares()). Pure simulation, no nodes.
 
-const RING_BASE := 24.0
+const RING_BASE := 26.0
 const RING_GAP := 3.2
 const RING_TILT := 0.16
 const RING_SPIN := 0.03
@@ -37,9 +37,9 @@ const UNKNOWN_COLOR := Color("9aa0b4")
 ## and the seconds a moon takes to move between its pool ring and it.
 ## A worker's orbit: wide at the base, wider per moon on it, and never more than LOCAL_ROOM of the
 ## distance to the nearest other worker, so a twelve-node ring stays clear of its neighbours.
-const LOCAL_BASE := 9.0
+const LOCAL_BASE := 9.5
 const LOCAL_GAP := 0.45
-const LOCAL_ROOM := 0.42
+const LOCAL_ROOM := 0.4
 const LOCAL_SPIN := 0.22
 const LOCAL_TILT := 0.42
 const REPARENT := 4.0
@@ -47,13 +47,14 @@ const REPARENT := 4.0
 ## shells SHELL_GAP apart, each turned a little against the last; both clear the largest moon's
 ## activity ring (SIZE_MAX * ACTIVITY_REACH * 2 = 4.6 across). A crowd whose shells outgrow their
 ## room shrinks its moons, by SCALE_STEP at a time, never below SCALE_MIN (then the shells
-## overflow). The pool rings at the centre may reach POOL_LIMIT (inside the worker ring).
+## overflow). The pool rings at the centre may reach pool_limit(): POOL_MARGIN inside the worker
+## ring (`worker_ring`, the world's, set by the owner).
 const SPACING := 4.6
 const SHELL_GAP := 4.2
 const SHELL_TURN := 0.37
 const SCALE_MIN := 0.45
 const SCALE_STEP := 0.08
-const POOL_LIMIT := World.WORKER_RING - 5.0
+const POOL_MARGIN := 6.0
 ## Past this many moons on one ring or orbit the names show only for busy, hovered and selected
 ## moons (the rest are read by hovering).
 const LABEL_ALL := 16
@@ -136,6 +137,8 @@ class Moon:
 
 
 var moons := {}
+## The radius of the workers' ring (World.worker_ring): the pool rings stay inside it.
+var worker_ring := World.WORKER_RING
 ## Label (a partition, or a pool) -> the ids of the workers that dispatch into it, in name order;
 ## worker id -> its position.
 var parents := {}
@@ -177,6 +180,25 @@ static func size_for(cpus_total: int) -> float:
 
 static func ring_radius(ring: int) -> float:
 	return RING_BASE + RING_GAP * ring
+
+
+## How far out the pool rings' shells may reach: inside the workers' ring by POOL_MARGIN.
+func pool_limit() -> float:
+	return worker_ring - POOL_MARGIN
+
+
+## The room a worker has on a ring of `ring` radius shared by `workers`: the chord to its
+## neighbour (INF alone), the measure its family's orbit is capped by (LOCAL_ROOM of it).
+static func room_of(ring: float, workers: int) -> float:
+	if workers < 2:
+		return INF
+	return 2.0 * ring * sin(PI / workers)
+
+
+## The farthest a family's single-shell orbit reaches on a ring of `ring` radius shared by
+## `workers`, with `count` moons: the cap by the room, else the orbit's own width.
+static func family_reach(ring: float, workers: int, count: int) -> float:
+	return local_radius(count, room_of(ring, workers))
 
 
 ## The shells of `count` moons from radius `base` outward: {scale, radii, counts}. One shell at
@@ -266,7 +288,7 @@ func observe(fleet: Fleet, now: float) -> void:
 	for ring in pools.size():
 		var hosts: Array = by_pool[pools[ring]]
 		hosts.sort_custom(func(a: Fleet.Host, b: Fleet.Host) -> bool: return a.name.naturalnocasecmp_to(b.name) < 0)
-		var layout := shells(hosts.size(), base, POOL_LIMIT)
+		var layout := shells(hosts.size(), base, pool_limit())
 		layout["base"] = base
 		pool_shells.append(layout)
 		base = outer_radius(layout, base) + RING_GAP
@@ -383,6 +405,25 @@ func parent_count() -> int:
 ## dispatchers and the distinct workers they orbit, and the moons' reach in EXTENT_STEP units.
 func fit_key() -> Array:
 	return [count_band(moons.size()), parents.size(), parent_count(), roundi(extent() / EXTENT_STEP)]
+
+
+## The largest family (moons on one worker) now, 0 without any.
+func biggest_family() -> int:
+	var biggest := 0
+	for moon in moons.values():
+		if moon.parent and not moon.gone:
+			biggest = maxi(biggest, moon.siblings)
+	return biggest
+
+
+## How far the moons would reach with the workers on a ring of `ring` radius shared by
+## `workers` (the ring the world eases to, before the workers have moved): the biggest family's
+## orbit beyond the ring, else the pool rings (extent()).
+func extent_at(ring: float, workers: int, reach: float = 1.5) -> float:
+	var family := biggest_family()
+	if family <= 0:
+		return extent(reach)
+	return maxf(extent(reach), ring + family_reach(ring, workers, family) + reach)
 
 
 ## A frame: the moons settle on their rings or move over to their workers (`p_anchors`: worker id

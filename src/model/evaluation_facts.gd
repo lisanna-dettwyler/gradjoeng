@@ -14,8 +14,9 @@ const QUEUED := ["queued", "created", "waiting"]
 
 
 ## With the fleet feed, `queue` is the merge-queue entry the evaluation stands for (QueueFacts.link_of;
-## {} without one).
-static func of(world: World, id: String, fleet: Fleet = null) -> Dictionary:
+## {} without one), and `nodes` the fleet hosts building for it now (BuildLinks): one per node, with the
+## jobs and builds behind it, whether every one is a shared build, the pool's colour and the hover lines.
+static func of(world: World, id: String, fleet: Fleet = null, links: BuildLinks = null, moons: FleetMoons = null) -> Dictionary:
 	if world == null or not world.evaluations.has(id):
 		return {}
 	var evaluation: Bodies.Evaluation = world.evaluations[id]
@@ -30,7 +31,27 @@ static func of(world: World, id: String, fleet: Fleet = null) -> Dictionary:
 		"shards": evaluation.shards.size(), "ended_shards": evaluation.ended_shards.size(), "uploads": evaluation.uploads.size(),
 		"worker": world.worker_label(worker) if worker else "", "idle": evaluation.idle,
 		"fade": world._get_evaluation_fade_delay(evaluation), "age": world.time - evaluation.born, "tips": tips_of(world, evaluation),
-		"queue": QueueFacts.link_of(fleet, world, id)}
+		"queue": QueueFacts.link_of(fleet, world, id), "nodes": nodes_of(links, moons, id)}
+
+
+## The fleet hosts an evaluation builds on: [{node, jobs, builds, shared, color, tip}] by node name.
+static func nodes_of(links: BuildLinks, moons: FleetMoons, id: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if links == null:
+		return result
+	for link in links.of_evaluation(id):
+		var moon: FleetMoons.Moon = moons.moons.get(link.node) if moons else null
+		var tip := PackedStringArray([link.node + (" · shared build" if link.shared else "")])
+		for index in mini(link.jobs.size(), 3):
+			var line := "job %s" % link.jobs[index]
+			if index < link.builds.size():
+				line += " · " + link.builds[index]
+			tip.append(line)
+		if link.jobs.size() > 3:
+			tip.append("+%d more" % (link.jobs.size() - 3))
+		result.append({"node": link.node, "jobs": link.jobs.duplicate(), "builds": link.builds.duplicate(), "shared": link.shared,
+			"color": moons.color_of(moon) if moon else Palette.kind("moon"), "tip": tip})
+	return result
 
 
 ## The hover lines behind the pips: the builds by their rows (active, queued, good, bad: the
@@ -70,7 +91,8 @@ static func sum(counts: Dictionary, states: Array) -> int:
 ## The card: the caption (the evaluation's name in its phase's colour, the phase and the build
 ## count, SELECTED while the server holds it), then the finished share as a bar (red once a build
 ## failed), a pip per active, queued, good and bad build, a pip per shard with how many ended, the
-## evaluating worker as a dot, a pip per cache uploaded to, its merge-queue entry as a pip in the
+## evaluating worker as a dot, a tile per fleet host building for it in the pool's colour (outlined
+## when its own dispatch builds there, plain for a shared build), a pip per cache uploaded to, its merge-queue entry as a pip in the
 ## entry's state colour when the evaluation stands for a queued pull request, and how long it has
 ## been quiet as a bar that fills towards its fade.
 static func card(data: Dictionary, selected: bool = false) -> Dictionary:
@@ -99,6 +121,12 @@ static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 	var worker := str(data.get("worker", ""))
 	if worker:
 		rows.append(CardRows.dot("worker", Palette.kind("worker"), worker))
+	var nodes: Array = data.get("nodes", [])
+	if not nodes.is_empty():
+		var cells: Array[Dictionary] = []
+		for entry in nodes:
+			cells.append(CardRows.tile(entry["color"], true, not bool(entry.get("shared", false)), false, PackedStringArray(entry.get("tip", []))))
+		rows.append(CardRows.tiles("nodes", cells, "%d" % nodes.size()))
 	var uploads := int(data.get("uploads", 0))
 	if uploads > 0:
 		rows.append(CardRows.pips("uploads", uploads, Palette.kind("cache"), str(uploads), "dot", data.get("tips", {}).get("uploads", [])))

@@ -114,7 +114,7 @@ static func capacity(room: Rect2) -> int:
 ## without a dispatcher; the binary caches; the substituters; the evaluations newest first. At
 ## most `limit` rows: the builds of the newest evaluations are listed while they fit, the rest of
 ## the evaluations go without.
-static func rows(world: World, fleet: Fleet, moons: FleetMoons, limit: int) -> Array[Dictionary]:
+static func rows(world: World, fleet: Fleet, moons: FleetMoons, limit: int, links: BuildLinks = null) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var hosts := 0
 	var by_parent := {}
@@ -148,12 +148,12 @@ static func rows(world: World, fleet: Fleet, moons: FleetMoons, limit: int) -> A
 		var family: Array = by_parent.get(worker.id, [])
 		family.sort_custom(_by_name)
 		for moon in family:
-			_row(result, "moon", moon.name, 2, key, moon.name, moons.color_of(moon), moon_facts(moon, false), moon.size)
+			_row(result, "moon", moon.name, 2, key, moon.name, moons.color_of(moon), moon_facts(moon, false, links.of_node(moon.name).size() if links else 0), moon.size)
 		for vm in guests.get(worker.id, []):
 			_row(result, "vm", vm.id, 2, key, world.names.get(vm.job_id, vm.id.left(8)), vm.color, "guest")
 	orphans.sort_custom(func(a: FleetMoons.Moon, b: FleetMoons.Moon) -> bool: return a.pool < b.pool if a.pool != b.pool else a.name.naturalnocasecmp_to(b.name) < 0)
 	for moon in orphans:
-		_row(result, "moon", moon.name, 1, ROOT, moon.name, moons.color_of(moon), moon_facts(moon, true), moon.size)
+		_row(result, "moon", moon.name, 1, ROOT, moon.name, moons.color_of(moon), moon_facts(moon, true, links.of_node(moon.name).size() if links else 0), moon.size)
 	var caches := world.caches.values()
 	caches.sort_custom(func(a: Bodies.Cache, b: Bodies.Cache) -> bool: return world.cache_label(a).naturalnocasecmp_to(world.cache_label(b)) < 0)
 	for cache in caches:
@@ -181,7 +181,10 @@ static func rows(world: World, fleet: Fleet, moons: FleetMoons, limit: int) -> A
 		with_builds += 1
 	for index in evaluations.size():
 		var evaluation: Bodies.Evaluation = evaluations[index]
-		var key := _row(result, "evaluation", evaluation.id, 1, ROOT, Celestials.evaluation_name(world, evaluation), Palette.state(evaluation.phase), "%s · %s" % [evaluation.phase, Celestials.evaluation_detail(evaluation)])
+		var facts_ := "%s · %s" % [evaluation.phase, Celestials.evaluation_detail(evaluation)]
+		if links:
+			facts_ += on_nodes(links.nodes_of(evaluation.id))
+		var key := _row(result, "evaluation", evaluation.id, 1, ROOT, Celestials.evaluation_name(world, evaluation), Palette.state(evaluation.phase), facts_)
 		if index >= with_builds:
 			continue
 		var builds: Array = evaluation.visible_builds()
@@ -221,9 +224,9 @@ static func worker_facts(worker: Bodies.Worker, role: Dictionary, jobs: int) -> 
 	return " · ".join(parts)
 
 
-## `idle · 3 jobs · x86`: the host's state, its running jobs, and its pool when it sits under the
-## server rather than under its dispatcher.
-static func moon_facts(moon: FleetMoons.Moon, with_pool: bool) -> String:
+## `idle · 3 jobs · x86 · for 2 evaluations`: the host's state, its running jobs, its pool when it
+## sits under the server rather than under its dispatcher, and the evaluations it builds for.
+static func moon_facts(moon: FleetMoons.Moon, with_pool: bool, evaluations: int = 0) -> String:
 	var parts := PackedStringArray([moon.state])
 	if moon.jobs:
 		parts.append("%d job%s" % [moon.jobs, "" if moon.jobs == 1 else "s"])
@@ -231,7 +234,34 @@ static func moon_facts(moon: FleetMoons.Moon, with_pool: bool) -> String:
 		var partition: String = moon.host.partition if moon.host and moon.host.partition else moon.pool
 		if partition:
 			parts.append(partition)
+	if evaluations > 0:
+		parts.append("for %d evaluation%s" % [evaluations, "" if evaluations == 1 else "s"])
 	return " · ".join(parts)
+
+
+## ` · on x86-0, x86-3` (at most three named, the rest counted); "" without a node.
+static func on_nodes(nodes: PackedStringArray) -> String:
+	if nodes.is_empty():
+		return ""
+	var named := " · on " + ", ".join(nodes.slice(0, 3))
+	if nodes.size() > 3:
+		named += " +%d" % (nodes.size() - 3)
+	return named
+
+
+## The activity links for the tree's overlay: {from: the evaluation's key, to: the node's key,
+## color, alpha} per lit live link (the rest are told by the rows' facts).
+static func link_lines(links: BuildLinks, moons: FleetMoons) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if links == null:
+		return result
+	for link in links.active():
+		if not links.lit(link):
+			continue
+		var moon: FleetMoons.Moon = moons.moons.get(link.node) if moons else null
+		var color: Color = moons.color_of(moon) if moon else Palette.kind("moon")
+		result.append({"from": key_of("evaluation", link.evaluation), "to": key_of("moon", link.node), "color": color, "alpha": link.alpha})
+	return result
 
 
 static func _jobs(world: World) -> Dictionary:

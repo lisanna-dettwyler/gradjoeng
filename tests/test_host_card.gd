@@ -86,3 +86,26 @@ func test_the_card_names_the_worker_the_host_orbits() -> void:
 	equal(HostFacts.of(world, snapshot, null, "x86-1")["dispatcher"], "builder-x86-0", "without the moons: the partition's first worker")
 	check(str(HostFacts.card(HostFacts.of(world, snapshot, moons, "x86-1"))["caption"]["text"]).ends_with("via builder-x86-1"))
 	equal(HostFacts.of(World.new(), snapshot, moons, "x86-1")["dispatcher"], "", "no worker body: none named")
+
+
+func test_the_card_tiles_the_evaluations_the_node_builds_for() -> void:
+	var world := World.new()
+	world.apply(Effects.Names.new({"e1": "pr-7", "e2": "pr-8"}))
+	world._evaluation("e1").phase = "building"
+	world._evaluation("e2").phase = "building"
+	var snapshot := Fleet.parse({"nodes": [{"name": "x86-0", "arch": "x86_64", "partition": "x86", "state": "mixed", "cpus_alloc": 2, "cpus_total": 16, "jobs": ["15"]}],
+		"jobs": [{"id": "15", "name": "Nix Build - a.drv", "state": "running", "node": "x86-0", "evaluations": [
+			{"id": "e1", "build": "b1", "name": "hello-1.0"}, {"id": "e2", "build": "b1", "name": "hello-1.0", "shared": true}, {"id": "e3", "build": "b2", "name": "gone-1.0"}]}]})
+	var links := BuildLinks.new()
+	links.observe(snapshot, world.evaluations, 0.0)
+	var facts := HostFacts.of(world, snapshot, null, "x86-0", links)
+	equal(facts["evaluations"].map(func(entry: Dictionary) -> String: return entry["name"]), ["pr-7", "pr-8"], "the evaluations the view has bodies for, by id")
+	equal(facts["evaluations"].map(func(entry: Dictionary) -> bool: return entry["shared"]), [false, true])
+	equal(facts["evaluations"][0]["color"], Palette.state("building"))
+	equal(facts["evaluations"][1]["tip"], PackedStringArray(["pr-8 · building · shared build", "builds: hello-1.0"]))
+	var card := HostFacts.card(facts)
+	var labels: Array = card["rows"].map(func(row: Dictionary) -> String: return row["label"])
+	equal(labels.slice(0, 3), ["cpu", "jobs", "evals"], "the evaluations' tiles after the jobs")
+	equal([card["rows"][2]["kind"], card["rows"][2]["value"], card["rows"][2]["items"][0]["outline"], card["rows"][2]["items"][1]["outline"]], ["tiles", "2", true, false])
+	equal(HostFacts.of(world, snapshot, null, "x86-0")["evaluations"], [], "no links: none")
+	check(not HostFacts.card(HostFacts.of(world, snapshot, null, "x86-0"))["rows"].any(func(row: Dictionary) -> bool: return row["label"] == "evals"))

@@ -80,3 +80,31 @@ func test_the_panel_draws_the_evaluation_card_in_place_of_the_lines() -> void:
 	near(panel_.card.custom_minimum_size.y, 10 * FactCard.ROW + 2.0, 0.01)
 	panel_.tab.free()
 	panel_.free()
+
+
+func test_the_card_tiles_the_nodes_the_evaluation_builds_on() -> void:
+	var world_ := world()
+	var moons := FleetMoons.new()
+	var fleet := Fleet.parse({"nodes": [{"name": "x86-0", "arch": "x86_64"}, {"name": "arm-0", "arch": "aarch64"}], "jobs": [
+		{"id": "41", "name": "Nix Build - a.drv", "state": "running", "node": "x86-0", "evaluations": [{"id": "e1", "build": "b1", "name": "hello-1.0"}]},
+		{"id": "42", "name": "Nix Build - b.drv", "state": "running", "node": "arm-0", "evaluations": [{"id": "e1", "build": "b2", "name": "zlib-1.3", "shared": true}]}]})
+	moons.observe(fleet, 0.0)
+	var links := BuildLinks.new()
+	links.observe(fleet, world_.evaluations, 0.0)
+	var facts := EvaluationFacts.of(world_, "e1", fleet, links, moons)
+	equal(facts["nodes"].map(func(entry: Dictionary) -> String: return entry["node"]), ["arm-0", "x86-0"], "the nodes by name")
+	equal(facts["nodes"].map(func(entry: Dictionary) -> bool: return entry["shared"]), [true, false])
+	equal(facts["nodes"][1]["color"], moons.color_of(moons.moons["x86-0"]), "in the pool's colour")
+	equal(facts["nodes"][1]["tip"], PackedStringArray(["x86-0", "job 41 · hello-1.0"]))
+	equal(facts["nodes"][0]["tip"][0], "arm-0 · shared build")
+	var card := EvaluationFacts.card(facts)
+	var labels: Array = card["rows"].map(func(row: Dictionary) -> String: return row["label"])
+	equal(labels, ["done", "active", "queued", "good", "bad", "shards", "worker", "nodes", "uploads", "quiet"], "the nodes row after the worker")
+	var nodes: Dictionary = card["rows"][7]
+	equal([nodes["kind"], nodes["value"], nodes["items"].size()], ["tiles", "2", 2])
+	equal([nodes["items"][0]["outline"], nodes["items"][1]["outline"]], [false, true], "its own dispatch outlined, a shared build plain")
+	equal(EvaluationFacts.of(world_, "e1", fleet)["nodes"], [], "no links: no nodes")
+	check(not EvaluationFacts.card(EvaluationFacts.of(world_, "e1", fleet))["rows"].any(func(row: Dictionary) -> bool: return row["label"] == "nodes"), "and no row")
+	equal(Celestials.link_facts(world_, links, "evaluation", "e1"), PackedStringArray(["building on: arm-0, x86-0"]))
+	equal(Celestials.link_facts(world_, links, "moon", "x86-0"), PackedStringArray(["building for: hello-eval"]))
+	equal(Celestials.link_facts(world_, links, "moon", "x86-9"), PackedStringArray())

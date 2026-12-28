@@ -229,3 +229,15 @@ func test_substitution_rows_carry_their_method_and_label_and_the_feed_its_unreso
 	equal([fleet.substitutions[0].method, fleet.substitutions[0].label, fleet.substitutions[0].kind], ["unresolved", "unresolved lab/-/01a2bc15/aaaaaaaaaaaa", "unresolved"])
 	equal([fleet.substitutions[1].method, fleet.substitutions[1].label], ["", ""], "older feeds carry neither")
 	equal(Fleet.parse({"polled_at": "t"}).substitutions_unresolved, 0)
+
+
+func test_jobs_carry_the_evaluations_they_build_for_when_the_feed_says_so() -> void:
+	var fleet := Fleet.parse({"nodes": [], "jobs": [
+		{"id": "1", "name": "Nix Build - a.drv", "state": "running", "node": "x86-0", "evaluations": [
+			{"id": "e1", "build": "b1", "name": "hello-1.0"}, {"id": "e2", "build": "b1", "name": "hello-1.0", "shared": true}, {"id": "", "build": "b9"}, "junk"]},
+		{"id": "2", "name": "Nix Build - b.drv", "state": "running", "node": "x86-1", "evaluations": []},
+		{"id": "3", "name": "Nix Build - c.drv", "state": "running", "node": "x86-1"},
+	]})
+	equal(fleet.jobs[0].evaluations, [{"id": "e1", "build": "b1", "name": "hello-1.0", "shared": false}, {"id": "e2", "build": "b1", "name": "hello-1.0", "shared": true}],
+		"an entry without an id and junk are dropped; shared is told only by a true")
+	equal([fleet.jobs[1].evaluations, fleet.jobs[2].evaluations], [[], []], "an empty list and an older feed say the same: none known")

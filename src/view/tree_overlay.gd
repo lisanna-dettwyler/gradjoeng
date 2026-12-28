@@ -22,6 +22,8 @@ const ELLIPSIS := "…"
 
 var rows: Array[Dictionary] = []
 var edges: Array[Dictionary] = []
+## The lit activity links (TreeLayout.link_lines): a line from the evaluation's row to the node's.
+var links: Array[Dictionary] = []
 var dropped := 0
 var top := 0.0
 var alpha := 0.0
@@ -48,6 +50,11 @@ func show_tree(placed: Dictionary, p_alpha: float) -> void:
 		_by_key[row["key"]] = row
 	visible = alpha > 0.0
 	queue_redraw()
+
+
+## The lit activity links to draw (show_tree redraws).
+func show_links(p_links: Array[Dictionary]) -> void:
+	links = p_links
 
 
 ## The rails of the elbows, one per parent and column, "parent|column" -> {x, from, to}: at the
@@ -90,6 +97,15 @@ func _draw() -> void:
 		var child: Vector2 = slots[pair["child"]]
 		var rail_x: float = (slots[pair["parent"]] as Vector2).x if pair.get("local", true) else float(pair["x"])
 		draw_line(Vector2(rail_x, child.y), Vector2(child.x - float(_by_key[pair["child"]]["radius"]) - EDGE_GAP, child.y), edge, 1.0, true)
+	for link in links:
+		if not (slots.has(link["from"]) and slots.has(link["to"])):
+			continue
+		var tone := Color(link["color"], 0.55 * alpha * float(link.get("alpha", 1.0)))
+		var from: Vector2 = slots[link["from"]]
+		var to: Vector2 = slots[link["to"]]
+		draw_line(from, to, tone, 1.0, true)
+		draw_circle(from, 2.5, tone)
+		draw_circle(to, 2.5, tone)
 	var font := Fonts.regular()
 	var glyph := maxf(font.get_string_size("M", HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX).x, 1.0)
 	var lift := (font.get_ascent(FONT_PX) - font.get_descent(FONT_PX)) / 2.0

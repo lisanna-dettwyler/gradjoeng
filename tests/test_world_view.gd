@@ -126,3 +126,41 @@ func test_a_source_folded_into_a_cache_body_leaves_no_stack_behind() -> void:
 	view.draw(world, Vector3(0, 0, 80))
 	equal([view.stacks["a.example"].visible, view.stacks["b.example"].visible, view.stacks["c.example"].visible], [true, false, true])
 	view.free()
+
+
+func test_an_activity_link_is_a_ribbon_with_packets_lit_links_mark_their_ends_and_the_tree_has_none() -> void:
+	var view := WorldView.new()
+	view._ready()
+	var world := World.new()
+	world.apply(Effects.EvaluationChanged.new("e1", "building"))
+	world.update(0.1)
+	var fleet := Fleet.parse({"nodes": [{"name": "x86-0", "arch": "x86_64"}, {"name": "x86-1", "arch": "x86_64"}], "jobs": [
+		{"id": "1", "name": "Nix Build - a.drv", "state": "running", "node": "x86-0", "evaluations": [{"id": "e1", "build": "b1", "name": "a"}]},
+		{"id": "2", "name": "Nix Build - b.drv", "state": "running", "node": "x86-1", "evaluations": [{"id": "e1", "build": "b2", "name": "b", "shared": true}]},
+		{"id": "3", "name": "Nix Build - c.drv", "state": "running", "node": "x86-9", "evaluations": [{"id": "e1", "build": "b3", "name": "c"}]}]})
+	var moons := FleetMoons.new()
+	moons.observe(fleet, 0.0)
+	moons.update(0.05)
+	view.draw(world, Vector3(0, 0, 80), moons)
+	var ribbons_alone: int = view.ribbons._count
+	var links_alone: int = view.links._count
+	var links := BuildLinks.new()
+	links.observe(fleet, world.evaluations, 0.0)
+	for i in 40:
+		links.update(0.05)
+	view.build_links = links
+	view.draw(world, Vector3(0, 0, 80), moons)
+	equal(view.ribbons._count, ribbons_alone + 2, "a ribbon per link whose node the view has (the third job's node is no moon)")
+	equal(view.links._count, links_alone + 2, "and a lane of packets each")
+	links.light(["e1"], [])
+	view.draw(world, Vector3(0, 0, 80), moons)
+	equal(view.ribbons._count, ribbons_alone + 2 + 2 * WorldView.MARK_SEGMENTS, "lit: a mark around each node at the far end")
+	links.light([], ["x86-0"])
+	view.draw(world, Vector3(0, 0, 80), moons)
+	equal(view.ribbons._count, ribbons_alone + 2 + WorldView.MARK_SEGMENTS, "a lit node marks the evaluation once")
+	TreeLayout.blend = 1.0
+	view.draw(world, Vector3(0, 0, 80), moons)
+	equal(view.links._count, 0, "in the tree the links batch is empty")
+	TreeLayout.blend = 0.0
+	TreeLayout.clear()
+	view.free()

@@ -185,7 +185,7 @@ static func describe(world: World, moons: FleetMoons, kind: String, id: String, 
 ## substituter adds its stats; with the fleet, a slurm node names the worker that dispatches to it
 ## and its partition's gate numbers, a dispatching worker its partition and those numbers, an exec
 ## host its gate's.
-static func facts(world: World, entry: Entry, fleet: Fleet = null, moons: FleetMoons = null) -> PackedStringArray:
+static func facts(world: World, entry: Entry, fleet: Fleet = null, moons: FleetMoons = null, links: BuildLinks = null) -> PackedStringArray:
 	var lines := PackedStringArray()
 	if entry == null:
 		return lines
@@ -212,6 +212,26 @@ static func facts(world: World, entry: Entry, fleet: Fleet = null, moons: FleetM
 			lines.append_array(moon_facts(world, fleet, moons, entry.id))
 		elif entry.kind == "worker":
 			lines.append_array(worker_facts(world, fleet, moons, entry.id))
+	if links:
+		lines.append_array(link_facts(world, links, entry.kind, entry.id))
+	return lines
+
+
+## `building on: x86-0, x86-3` for an evaluation, `building for: a, b` for a slurm node (the
+## evaluations by name), from the activity links; nothing without any.
+static func link_facts(world: World, links: BuildLinks, kind: String, id: String) -> PackedStringArray:
+	var lines := PackedStringArray()
+	if kind == "evaluation":
+		var nodes := links.nodes_of(id)
+		if not nodes.is_empty():
+			lines.append("building on: " + ", ".join(nodes))
+	elif kind == "moon":
+		var names := PackedStringArray()
+		for evaluation_id in links.evaluations_of(id):
+			var evaluation: Bodies.Evaluation = world.evaluations.get(evaluation_id) if world else null
+			names.append(evaluation_name(world, evaluation) if evaluation else evaluation_id.left(8))
+		if not names.is_empty():
+			lines.append("building for: " + ", ".join(names))
 	return lines
 
 

@@ -540,3 +540,59 @@ func test_a_large_fleet_nests_under_its_workers_inside_the_cameras_reach() -> vo
 		if ring["centre"] == Vector3.ZERO:
 			near(ring["alpha"], 0.0, 1e-6, "the pool rings at the centre have faded")
 	equal(moons.fit_key().slice(0, 3), [FleetMoons.count_band(112), 3, 12], "the fit key: the band, three labels, twelve workers")
+
+
+func reach_of(moon: FleetMoons.Moon) -> float:
+	return moon.size * moon.scale * WorldView.ACTIVITY_REACH
+
+
+func test_at_the_production_scale_the_families_keep_clear_of_each_other_and_of_the_evaluations() -> void:
+	var workers := 12
+	var ring := World.ring_for(workers)
+	var anchors := {}
+	var x86_workers: Array[String] = []
+	for index in workers:
+		var a := index * TAU / workers
+		anchors["w-%d" % index] = Vector3(cos(a), 0.0, sin(a)) * ring
+		if index < 10:
+			x86_workers.append("w-%d" % index)
+	var moons := FleetMoons.new()
+	moons.worker_ring = ring
+	moons.observe(Fleet.parse({"nodes": nodes_named(100, "x86", "x86_64", "x86") + nodes_named(8, "arm", "aarch64", "arm") + nodes_named(4, "gpu", "x86_64", "gpu")}), 0.0)
+	moons.set_parents({"x86": x86_workers, "arm": ["w-10"], "gpu": ["w-11"]})
+	step_with(moons, FleetMoons.REPARENT + 4.0, anchors)
+	var room := FleetMoons.room_of(ring, workers)
+	near(room, World.WORKER_PITCH, 1e-6, "the room between neighbours is the pitch")
+	var list := moons.moons.values()
+	for moon in list:
+		near(moon.scale, 1.0, 1e-6, "%s keeps its size: a family of ten fits one shell" % moon.name)
+		check(moon.position.distance_to(anchors[moon.parent]) <= FleetMoons.family_reach(ring, workers, moon.siblings) + 0.1, "%s on its family's orbit" % moon.name)
+		check(moon.position.distance_to(anchors[moon.parent]) > World.WORKER_ORBIT_MAX + reach_of(moon), "%s clear of its worker's own satellites" % moon.name)
+		check(moon.position.length() > World.EVAL_ORBIT + World.EVAL_LANE * (World.EVAL_LANES - 1) + World.BUILD_ORBIT + 2.0, "%s clear of the evaluation orbits" % moon.name)
+	var closest := INF
+	for a in list.size():
+		for b in range(a + 1, list.size()):
+			if list[a].parent != list[b].parent:
+				closest = minf(closest, list[a].position.distance_to(list[b].position) - reach_of(list[a]) - reach_of(list[b]))
+	check(closest > 0.5, "no two activity rings of different families touch: %.2f to spare" % closest)
+	near(moons.extent_at(ring, workers), ring + FleetMoons.family_reach(ring, workers, 10) + 1.5, 1e-4, "the reach for the camera: the ring plus the biggest family's orbit")
+	near(moons.extent(), moons.extent_at(ring, workers), 0.5, "which is where the moons are once settled")
+	equal(moons.biggest_family(), 10)
+
+
+func test_at_the_small_scale_a_handful_of_moons_sit_wide_of_their_workers() -> void:
+	var anchors := {"w-x86": Vector3(World.WORKER_RING, 0, 0), "w-arm": Vector3(-World.WORKER_RING, 0, 0)}
+	var moons := FleetMoons.new()
+	moons.observe(Fleet.parse({"nodes": nodes_named(2, "x86", "x86_64", "x86") + nodes_named(2, "arm", "aarch64", "arm")}), 0.0)
+	moons.set_parents({"x86": ["w-x86"], "arm": ["w-arm"]})
+	step_with(moons, FleetMoons.REPARENT + 2.0, anchors)
+	for moon in moons.moons.values():
+		near(moon.position.distance_to(anchors[moon.parent]), FleetMoons.local_radius(2), 0.05, "%s on a wide orbit of two" % moon.name)
+		check(moon.position.distance_to(anchors[moon.parent]) > World.WORKER_ORBIT_MAX + reach_of(moon) + 1.0, "%s well clear of its worker" % moon.name)
+	near((moons.moons["x86-0"].position - anchors["w-x86"]).angle_to(moons.moons["x86-1"].position - anchors["w-x86"]), PI, 0.05, "the pair half a turn apart")
+	equal(FleetMoons.room_of(World.WORKER_RING, 1), INF, "one worker: no neighbour to make room for")
+	near(FleetMoons.family_reach(World.WORKER_RING, 2, 2), FleetMoons.local_radius(2), 1e-6)
+	near(moons.extent_at(World.WORKER_RING, 2), World.WORKER_RING + FleetMoons.local_radius(2) + 1.5, 1e-4)
+	moons.worker_ring = 60.0
+	near(moons.pool_limit(), 60.0 - FleetMoons.POOL_MARGIN, 1e-6, "the pool rings stay inside the workers' ring")
+	equal(FleetMoons.new().extent_at(World.WORKER_RING, 2), 0.0, "no moons, no reach")

@@ -31,7 +31,7 @@ const ORBIT_SEGMENTS := 128
 const FLARE_SEGMENTS := 32
 const ORBIT_WIDTH := 0.035
 const WORKER_RADIUS := 1.2
-const EVALUATION_RADIUS := 0.36
+const EVALUATION_RADIUS := 0.42
 const BUILD_RADIUS := 0.17
 const SHARD_RADIUS := 0.26
 const MOON_RADIUS := 0.5
@@ -52,6 +52,14 @@ const LINK_DOT_SPACING := World.WORKER_RING / 40
 const LINK_DOT_SPEED := 7.5
 const SHOCK_WIDTH := 0.35
 const LINK_SHARDS := 16
+## An activity link (an evaluation to a node building for it): its ribbon's width, its packets'
+## width, how strong it shows at rest and lit, and the segments of the mark around a body at the
+## far end of a lit link.
+const ACTIVITY_LINK_WIDTH := 0.05
+const ACTIVITY_PACKET_WIDTH := 0.045
+const ACTIVITY_LINK_DIM := 0.22
+const ACTIVITY_LINK_LIT := 0.9
+const MARK_SEGMENTS := 20
 const STRIKES := 28.0
 const WARM := 0.85
 const OFFLINE_JITTER := 0.35
@@ -88,6 +96,8 @@ var fleet_moons := SpriteBatch.new(MOON_SHADER)
 var activity := ActivityBatch.new(ACTIVITY_SHADER)
 var ribbons := RibbonBatch.new(RIBBON_SHADER)
 var links := RibbonBatch.new(LINK_SHADER)
+## The activity links of the system (the owner sets them; none without a fleet feed).
+var build_links: BuildLinks
 var comets := SpriteBatch.new(COMET_SHADER, SpriteBatch.strip(Comet.TRAIL_SEGMENTS))
 var comet_heads := SpriteBatch.new(COMET_HEAD_SHADER)
 var orbits := SpriteBatch.new(ORBIT_SHADER, SpriteBatch.strip(ORBIT_SEGMENTS))
@@ -220,6 +230,7 @@ func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	labels.eye = p_eye
 	labels.begin()
 	_links(world)
+	_build_links(world, moons)
 	_orbits(world)
 	_ripples(world)
 	if not flat:
@@ -407,6 +418,56 @@ func _link(start: Vector3, end: Vector3, energy: float) -> void:
 		var to: Vector3 = end + side * direction
 		ribbons.segment(from, to, rail, rail, 0.015)
 		links.segment(from, to, packet, packet, 0.035, -1.0, Vector2(0.0, length) if direction > 0 else Vector2(length, 0.0))
+
+
+## The activity links: a thin ribbon in the node's pool colour from each evaluation to every
+## fleet host building for it, packets flowing along it from the evaluation to the node, faint
+## at rest (fainter for a shared build, and when something else is lit), bright and wider when
+## lit (the evaluation or the node is hovered, picked or selected), the bodies at the far ends
+## of the lit links wearing a level ring in that colour. Nothing in the tree (its overlay has
+## its own form). A link whose evaluation or node the view has no body for is not drawn.
+func _build_links(world: World, moons: FleetMoons) -> void:
+	if build_links == null or moons == null or build_links.links.is_empty():
+		return
+	var dressing := TreeLayout.dressing()
+	if dressing <= 0.0:
+		return
+	var any_lit := build_links.any_lit()
+	var marked := {}
+	for link in build_links.links.values():
+		if link.alpha <= 0.0:
+			continue
+		var evaluation: Bodies.Evaluation = world.evaluations.get(link.evaluation)
+		var moon: FleetMoons.Moon = moons.moons.get(link.node)
+		if evaluation == null or moon == null or moon.alpha <= 0.0:
+			continue
+		var lit := build_links.lit(link)
+		var color := moons.color_of(moon)
+		var strength: float = link.alpha * evaluation.alpha * moon.alpha * dressing
+		var level := ACTIVITY_LINK_LIT if lit else ACTIVITY_LINK_DIM * (0.6 if any_lit else 1.0) * (0.7 if link.shared else 1.0)
+		var from: Vector3 = evaluation.position
+		var to: Vector3 = moon.position
+		var base := Color(tint(color), strength * level * 0.45)
+		ribbons.segment(from, to, base, base, ACTIVITY_LINK_WIDTH * (1.8 if lit else 1.0))
+		var packet := Color(tint(color).lerp(Color.WHITE, 0.35 if lit else 0.1), strength * level)
+		links.segment(from, to, packet, packet, ACTIVITY_PACKET_WIDTH * (1.6 if lit else 1.0), -1.0, Vector2(0.0, from.distance_to(to)))
+		if lit and build_links.lit_evaluations.has(link.evaluation):
+			marked["moon:" + link.node] = [to, moon.size * moon.scale * ACTIVITY_REACH * 1.15, color, strength]
+		if lit and build_links.lit_nodes.has(link.node):
+			marked["evaluation:" + link.evaluation] = [from, EVALUATION_RADIUS * 2.6, color, strength]
+	for key in marked:
+		var mark: Array = marked[key]
+		_mark(mark[0], mark[1], mark[2], mark[3])
+
+
+## A level ring of ribbon segments around a body in the link's colour: the mark of the node or
+## the evaluation at the far end of a lit activity link.
+func _mark(at: Vector3, radius: float, color: Color, alpha: float) -> void:
+	var tone := Color(tint(color), alpha)
+	for index in MARK_SEGMENTS:
+		var a := index * TAU / MARK_SEGMENTS
+		var b := (index + 1) * TAU / MARK_SEGMENTS
+		ribbons.segment(at + Vector3(cos(a), 0.0, sin(a)) * radius, at + Vector3(cos(b), 0.0, sin(b)) * radius, tone, tone, 0.06)
 
 
 func _orbits(world: World) -> void:

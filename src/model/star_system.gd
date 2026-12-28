@@ -12,7 +12,7 @@ extends Node3D
 ## under it while the link is down, when the whole system dims. The owner (Main) wires the
 ## sources, switches between systems and keeps the current one at the origin.
 
-const SPACING := 240.0
+const SPACING := 320.0
 const LABEL_LIFT := 1.9
 const LABEL_SIZE := 168
 const LABEL_PIXEL := 0.022
@@ -33,6 +33,8 @@ var queue_bodies := QueueBodies.new()
 var fleet := Fleet.new()
 var fleet_health := FleetHealth.new()
 var fleet_moons: FleetMoons
+## The activity links from the evaluations to the fleet hosts building for them (from the fleet feed).
+var build_links := BuildLinks.new()
 var controls := Controls.new()
 var control_state := {}
 var operator_events := OperatorEvents.new()
@@ -64,6 +66,7 @@ func _init(p_index: int = 0, p_options: Cli.Connection = null) -> void:
 	name = "System%d" % index
 	position = offset_of(index)
 	view.with_environment = index == 0
+	view.build_links = build_links
 	world.title = title_of("", index, options.url)
 	add_child(view)
 	add_child(log_tail)
@@ -151,7 +154,9 @@ func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
 		parents_tick += 1
 		if parents_tick % parents_every == 0:
 			fleet_moons.set_parents(fleet.topology.parents(world))
+		fleet_moons.worker_ring = world.worker_ring
 		fleet_moons.update(step, worker_anchors())
+	build_links.update(step)
 	effects.tick(ApiSource.now())
 	var status := status_text(transmission.connected, transmission.reconnecting, refused)
 	if status_label.text != status:

@@ -27,6 +27,9 @@ var _spots: Array[Dictionary] = []
 var _tooltip: Array[Dictionary] = []
 var _tooltip_at := Vector2.ZERO
 var _fleet := Fleet.new()
+## The activity links and the world, for the evaluations a hovered moon builds for (the owner sets them).
+var links: BuildLinks = null
+var world: World = null
 
 
 func _ready() -> void:
@@ -104,7 +107,10 @@ func tooltip_under(point: Vector2) -> Array[Dictionary]:
 		return Substituters.tooltip(spot["source"])
 	var moon: FleetMoons.Moon = spot["moon"]
 	hover = {"kind": "moon", "id": moon.name}
-	return FleetPanel.host_tooltip(moon.host, _fleet.jobs_on(moon.host).size(), moon.shares)
+	var lines := FleetPanel.host_tooltip(moon.host, _fleet.jobs_on(moon.host).size(), moon.shares)
+	for line in Celestials.link_facts(world, links, "moon", moon.name) if links else PackedStringArray():
+		lines.append({"text": line, "dim": false, "color": Palette.state("building")})
+	return lines
 
 
 func _input(event: InputEvent) -> void:

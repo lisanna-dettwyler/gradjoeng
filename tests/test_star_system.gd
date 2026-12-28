@@ -10,6 +10,7 @@ func test_systems_sit_apart_in_the_galaxy_by_their_index() -> void:
 	equal(StarSystem.offset_of(1), Vector3(StarSystem.SPACING, 0.0, 0.0))
 	equal(StarSystem.offset_of(2), Vector3(2.0 * StarSystem.SPACING, 0.0, 0.0))
 	check(StarSystem.SPACING > 2.0 * maxf(World.WORKER_RING, World.CACHE_ARC) * 2.0, "wider than two systems' reach: they never overlap")
+	check(StarSystem.SPACING > 2.0 * (World.ring_for(16) + FleetMoons.family_reach(World.ring_for(16), 16, 12) + 4.0), "even with sixteen crowded workers each")
 
 
 func test_the_title_is_the_project_the_feed_names_else_the_consoles_own_else_the_host() -> void:

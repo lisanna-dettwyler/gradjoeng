@@ -197,3 +197,47 @@ func test_the_fleet_hosts_nest_under_the_workers_they_orbit_and_the_rest_under_t
 	check(str(rows[1]["facts"]).begins_with("dispatches to x86"), "%s" % rows[1]["facts"])
 	equal(rows[6]["facts"], "idle · arm", "a host under the server names its partition")
 	equal(rows[2]["facts"], "idle")
+
+
+func test_the_rows_tell_the_nodes_an_evaluation_builds_on_and_the_overlay_gets_the_lit_links() -> void:
+	_reset()
+	var world := World.new()
+	world.apply(Effects.WorkerMessage.new("w1", true, "assign_job", 320))
+	world.apply(Effects.Names.new({"w1": "builder-x86-0"}))
+	world.apply(Effects.EvaluationChanged.new("e1", "building"))
+	world.update(0.1)
+	var nodes := []
+	for index in 5:
+		nodes.append({"name": "x86-%d" % index, "arch": "x86_64", "partition": "x86", "state": "idle", "cpus_total": 16})
+	var jobs := []
+	for index in 5:
+		jobs.append({"id": str(index), "name": "Nix Build - %d.drv" % index, "state": "running", "node": "x86-%d" % index, "evaluations": [{"id": "e1", "build": "b%d" % index, "name": "thing-%d" % index}]})
+	var fleet := Fleet.parse({"nodes": nodes, "jobs": jobs, "topology": {"dispatchers": {"x86": {"worker": "^builder-x86-"}}}})
+	var moons := FleetMoons.new()
+	moons.observe(fleet, 0.0)
+	moons.set_parents(fleet.topology.parents(world))
+	moons.update(0.05, {"w1": Vector3(40, 0, 0)})
+	var links := BuildLinks.new()
+	links.observe(fleet, world.evaluations, 0.0)
+	var rows := TreeLayout.rows(world, fleet, moons, 100, links)
+	var by_key := {}
+	for row in rows:
+		by_key[row["key"]] = row
+	equal(by_key["evaluation:e1"]["facts"], "building · 0 builds · on x86-0, x86-1, x86-2 +2", "three nodes named, the rest counted")
+	equal(by_key["moon:x86-0"]["facts"], "idle · 1 job · for 1 evaluation")
+	equal(TreeLayout.rows(world, fleet, moons, 100)[2]["facts"], "idle · 1 job", "without links the facts are as before")
+	equal(TreeLayout.on_nodes(PackedStringArray()), "")
+	equal(TreeLayout.on_nodes(PackedStringArray(["a", "b"])), " · on a, b")
+	equal(TreeLayout.link_lines(links, moons), [], "nothing lit: no lines")
+	links.light(["e1"], [])
+	var lines := TreeLayout.link_lines(links, moons)
+	equal(lines.size(), 5)
+	equal([lines[0]["from"], lines[0]["to"], lines[0]["color"]], ["evaluation:e1", "moon:x86-0", moons.color_of(moons.moons["x86-0"])])
+	links.light([], ["x86-3"])
+	equal(TreeLayout.link_lines(links, moons).map(func(line: Dictionary) -> String: return line["to"]), ["moon:x86-3"], "a lit node: its links alone")
+	equal(TreeLayout.link_lines(null, moons), [])
+	var overlay := TreeOverlay.new()
+	overlay.show_links(lines)
+	equal(overlay.links.size(), 5)
+	overlay.free()
+	_reset()

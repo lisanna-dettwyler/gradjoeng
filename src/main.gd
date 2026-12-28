@@ -58,6 +58,9 @@ var fleet_panel: FleetPanel
 var fleet_moons: FleetMoons:
 	get:
 		return system.fleet_moons
+var build_links: BuildLinks:
+	get:
+		return system.build_links
 var moon_overlay: MoonOverlay
 var fleet: Fleet:
 	get:
@@ -131,6 +134,9 @@ var ship_box := HoverBox.new()
 var _ship_hover_key := ""
 var _ship_hover_since := 0.0
 var _ship_hover_tick := 0
+## The evaluation under the pointer (for the activity links), looked up every SHIP_HOVER_EVERY frames.
+var _hovered_evaluation := ""
+var _link_hover_tick := 0
 ## Whether the highlight is a picked body (the list's row, the followed one) rather than the server
 ## the camera rests on when nothing is picked: only a picked body wears the marker.
 var _highlight_picked := false
@@ -309,9 +315,12 @@ func _process(delta: float) -> void:
 		star.draw(rig.global_position, moon_overlay.visible)
 	moon_overlay.shift = _shift()
 	hud.set_shift(_shift())
+	moon_overlay.links = build_links
+	moon_overlay.world = world
 	moon_overlay.track(fleet_moons, fleet, rig, world.substituters)
 	if fleet_moons:
 		fleet_moons.hovered = str(moon_overlay.hover.get("id", "")) if moon_overlay.hover.get("kind", "") == "moon" else ""
+	_track_link_hover()
 	_watch_link()
 	if control_poll:
 		control_state = controls.header(ApiSource.now())
@@ -330,6 +339,50 @@ func _process(delta: float) -> void:
 	hud.draw(world, transmission, rig, fleet if fleet_poll else null, control_state)
 
 
+## The activity links light up for the evaluation or the node under the pointer, the selected
+## node and the highlighted body (the list's row, the followed one): the hovered evaluation is
+## looked up every SHIP_HOVER_EVERY frames while links exist (in the tree, by its row).
+func _track_link_hover() -> void:
+	if build_links == null:
+		return
+	if build_links.links.is_empty():
+		_hovered_evaluation = ""
+		if build_links.any_lit():
+			build_links.light([], [])
+		return
+	_link_hover_tick += 1
+	var hovered_moon := fleet_moons.hovered if fleet_moons else ""
+	if _link_hover_tick % SHIP_HOVER_EVERY == 0:
+		var mouse := get_viewport().get_mouse_position()
+		_hovered_evaluation = ""
+		var row := _row_under(mouse)
+		if not row.is_empty():
+			if row["kind"] == "evaluation":
+				_hovered_evaluation = str(row["id"])
+			elif row["kind"] == "moon":
+				hovered_moon = str(row["id"])
+		elif not moon_overlay.shielded(mouse):
+			var spot := Focus.nearest(_spots(false), mouse)
+			if not spot.is_empty() and spot["kind"] == "evaluation":
+				_hovered_evaluation = str(spot["id"])
+	var evaluations := []
+	var nodes := []
+	if _hovered_evaluation:
+		evaluations.append(_hovered_evaluation)
+	if hovered_moon:
+		nodes.append(hovered_moon)
+	if selected_host:
+		nodes.append(selected_host)
+	if _highlight_picked and _highlight_key:
+		var kind := _highlight_key.get_slice(":", 0)
+		var id := _highlight_key.substr(kind.length() + 1)
+		if kind == "evaluation":
+			evaluations.append(id)
+		elif kind == "moon":
+			nodes.append(id)
+	build_links.light(evaluations, nodes)
+
+
 ## The current system's bodies on screen as one box (an empty rect while the tree is up or
 ## nothing shows): the sun, the workers, the caches and every moon ring; the HUD's feeds keep
 ## outside it.
@@ -342,7 +395,7 @@ func _process(delta: float) -> void:
 func _auto_fit() -> void:
 	if fleet_moons == null or flat or TreeLayout.blend > 0.0 or focus.active() or not rig.is_inside_tree():
 		return
-	var key := fleet_moons.fit_key() + [world.workers.is_empty(), roundi(hud.band_inset() / 24.0)]
+	var key := fleet_moons.fit_key() + [world.workers.is_empty(), roundi(hud.band_inset() / 24.0), roundi(World.ring_for(world.workers.size()) / FleetMoons.EXTENT_STEP)]
 	if key == _fit_key:
 		return
 	_fit_key = key
@@ -353,16 +406,18 @@ func _auto_fit() -> void:
 	print_verbose("auto-fit: %d moons reach %.1f, camera to %.1f" % [fleet_moons.moons.size(), radius, goal])
 
 
-## How far the system reaches from its centre: the sun, the workers and caches with their glyphs,
-## the moons by their layouts' targets.
+## How far the system reaches from its centre: the sun, the workers (on the ring they ease to)
+## and caches with their glyphs, the moons by their layouts' targets (the biggest family on that
+## ring).
 func system_radius() -> float:
 	var radius := World.SUN_RADIUS * 1.6
+	var ring := World.ring_for(world.workers.size())
 	for worker in world.workers.values():
-		radius = maxf(radius, Vector3(worker.position).length() + WorldView.WORKER_RADIUS * 2.5)
+		radius = maxf(radius, maxf(Vector3(worker.position).length(), ring) + WorldView.WORKER_RADIUS * 2.5)
 	for cache in world.caches.values():
 		radius = maxf(radius, Vector3(cache.position).length() + WorldView.CACHE_RADIUS)
 	if fleet_moons and moon_overlay.visible:
-		radius = maxf(radius, fleet_moons.extent())
+		radius = maxf(radius, fleet_moons.extent_at(ring, world.workers.size()))
 	return radius
 
 
@@ -590,9 +645,10 @@ func _tree_step(delta: float) -> void:
 	_tree_tick += 1
 	if _tree_tick % TREE_EVERY == 0 or _tree_placed.is_empty():
 		var room := hud.tree_room()
-		_tree_placed = TreeLayout.place(TreeLayout.rows(world, fleet, fleet_moons if moon_overlay.visible else null, TreeLayout.capacity(room)), room)
+		_tree_placed = TreeLayout.place(TreeLayout.rows(world, fleet, fleet_moons if moon_overlay.visible else null, TreeLayout.capacity(room), build_links), room)
 		TreeLayout.aim(_tree_placed["slots"])
 	TreeLayout.settle(delta)
+	tree_overlay.show_links(TreeLayout.link_lines(build_links, fleet_moons if moon_overlay.visible else null))
 	var depth := rig.global_position.distance_to(rig.look_point())
 	TreeLayout.unit = rig.project_position(Vector2.ZERO, depth).distance_to(rig.project_position(Vector2.RIGHT, depth))
 	for key in TreeLayout.slots:
@@ -703,8 +759,10 @@ func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:
 	for line in star.fleet_health.observe(snapshot, Time.get_unix_time_from_system()):
 		star.world.note(line["text"], line["tone"])
 	star.fleet_moons.dim = star.fleet_health.dim()
+	star.fleet_moons.worker_ring = star.world.worker_ring
 	star.fleet_moons.set_parents(snapshot.topology.parents(star.world))
 	star.fleet_moons.observe(snapshot, Time.get_unix_time_from_system())
+	star.build_links.observe(snapshot, star.world.evaluations, star.world.time)
 	star.world.observe_substitutions(snapshot.substitutions, snapshot.substitution_sources)
 	star.world.observe_cached(snapshot.cached)
 	star.world.observe_evaluations(snapshot.evaluations)
@@ -889,10 +947,10 @@ func _update_highlight() -> void:
 		id = QueueBodies.repo_of(id)
 	var entry := Celestials.describe(world, fleet_moons, kind, id, fleet.queues) if kind else null
 	var role: String = fleet.topology.role_of(id, world)["role"] if kind == "worker" else ""
-	controls_panel.desk.set_highlight(kind, id, entry.name if entry else id, Celestials.facts(world, entry, fleet, fleet_moons), role, entry.label if entry else "")
+	controls_panel.desk.set_highlight(kind, id, entry.name if entry else id, Celestials.facts(world, entry, fleet, fleet_moons, build_links), role, entry.label if entry else "")
 	match kind:
 		"moon":
-			controls_panel.show_card("moon", HostFacts.of(world, fleet, fleet_moons, id))
+			controls_panel.show_card("moon", HostFacts.of(world, fleet, fleet_moons, id, build_links))
 		"worker":
 			controls_panel.show_card("worker", WorkerFacts.of(world, fleet, id))
 		"sun":
@@ -902,7 +960,7 @@ func _update_highlight() -> void:
 		"cache":
 			controls_panel.show_card("cache", CacheFacts.of(world, fleet, id))
 		"evaluation":
-			controls_panel.show_card("evaluation", EvaluationFacts.of(world, id, fleet))
+			controls_panel.show_card("evaluation", EvaluationFacts.of(world, id, fleet, build_links, fleet_moons))
 		"queue":
 			controls_panel.show_card("queue", QueueFacts.of(fleet, id, world))
 		"build":

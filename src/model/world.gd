@@ -9,7 +9,18 @@ extends RefCounted
 const SUN_RADIUS := 6.25
 const FLARE_COLOR := Color("ff5a1e")
 const WORKER_RING := 40.0
+## The workers' ring widens past WORKER_RING when they crowd it: neighbours keep WORKER_PITCH
+## apart (room for a family of fleet moons on each side), so the ring grows with the count
+## (ring_for) and `worker_ring` eases to it.
+const WORKER_PITCH := 26.0
 const WORKER_SPIN := 0.04
+## The evaluations' orbits around the server: EVAL_ORBIT for the first lane, EVAL_LANE more per
+## lane, four lanes (inside the fleet's pool rings, see FleetMoons.RING_BASE).
+const EVAL_ORBIT := 14.0
+const EVAL_LANE := 2.4
+const EVAL_LANES := 4
+## A build's orbit around its evaluation: BUILD_ORBIT for the first, wider by the root of its index.
+const BUILD_ORBIT := 0.8
 const WORKER_ORBIT_MAX := 5.5
 const CACHE_ARC_CENTER := Bodies.CACHE_BAND_CENTER
 const CACHE_ARC := Bodies.CACHE_BAND_RADIUS
@@ -91,6 +102,8 @@ var calm := 0.0
 var drought := 0.0
 var workers := {}
 var evaluations := {}
+## The radius of the workers' ring now (ring_for the goal, eased in _update_workers).
+var worker_ring := WORKER_RING
 var caches := {}
 var vms := {}
 var exec_jobs := {}
@@ -117,6 +130,14 @@ var banner: float:
 ## Where the server is: the origin, or gliding to the root row of the tree view.
 static func server_position() -> Vector3:
 	return TreeLayout.at("sun", "", Vector3.ZERO)
+
+
+## The radius of the ring `count` workers share: WORKER_RING, or wider so that neighbours stay
+## WORKER_PITCH apart (the chord between them).
+static func ring_for(count: int) -> float:
+	if count < 2:
+		return WORKER_RING
+	return maxf(WORKER_RING, WORKER_PITCH / (2.0 * sin(PI / count)))
 
 
 static func worker_host(worker_id: String) -> String:
@@ -997,7 +1018,7 @@ func _electrons_on(host: String) -> int:
 
 
 func _server_orbit(slot: int, group: String) -> Orbit:
-	var radius := 13.0 + 2.2 * (slot % 4)
+	var radius := EVAL_ORBIT + EVAL_LANE * (slot % EVAL_LANES)
 	var speed := Orbit.kepler_speed(radius, 1 if slot % 2 else -1)
 	return Orbit.new(radius, 0.08 + 0.08 * (slot % 3), slot * GOLDEN_ANGLE, speed, _formation_phase(group, speed))
 
@@ -1010,7 +1031,7 @@ func _formation_phase(group: String, speed: float) -> float:
 
 
 func _build_orbit(index: int) -> Orbit:
-	var radius := 0.65 + 0.17 * sqrt(index)
+	var radius := BUILD_ORBIT + 0.17 * sqrt(index)
 	return Orbit.new(radius, 0.7, index * GOLDEN_ANGLE, Orbit.kepler_speed(radius, 1) * 1.6, randf() * TAU)
 
 
@@ -1020,6 +1041,7 @@ func _worker_orbit(worker_id: String) -> Orbit:
 
 
 func _update_workers(dt: float) -> void:
+	worker_ring = lerpf(worker_ring, ring_for(workers.size()), minf(dt * 2.5, 1.0))
 	for worker in workers.values():
 		worker.angle += wrapf(worker.target - worker.angle, -PI, PI) * minf(dt * 2.5, 1.0)
 		worker.heat *= pow(0.25, dt)
@@ -1098,4 +1120,4 @@ func _retire(evaluation: Bodies.Evaluation) -> void:
 
 func _place_worker(worker: Bodies.Worker) -> void:
 	var angle := worker.angle + time * WORKER_SPIN
-	worker.position = Vector3(cos(angle), 0.0, sin(angle)) * WORKER_RING
+	worker.position = Vector3(cos(angle), 0.0, sin(angle)) * worker_ring
