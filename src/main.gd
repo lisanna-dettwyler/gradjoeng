@@ -165,6 +165,7 @@ func _ready() -> void:
 	controls_panel.toggled.connect(_on_controls_toggled)
 	controls_panel.escaped.connect(_escape)
 	controls_panel.job_picked.connect(_on_job_picked)
+	controls_panel.output.chunk_wanted.connect(_on_chunk_wanted)
 	controls_panel.build_of = _job_build_of
 	hud.attach_controls(controls_panel)
 	controls_panel.set_width(Settings.load_panel_width(ControlsPanel.WIDTH, settings_path))
@@ -694,21 +695,36 @@ func _fetch_result() -> void:
 	var due := controls_panel.desk.result_due()
 	if due.is_empty() or control_poll == null:
 		return
-	control_poll.fetch("/control/result?control=%s&target=%s" % [str(due["control"]).uri_encode(), str(due["target"]).uri_encode()])
+	control_poll.fetch("/control/result?control=%s&target=%s&limit=%d" % [str(due["control"]).uri_encode(), str(due["target"]).uri_encode(), OutputPane.WINDOW_MAX / 2])
 
 
-## The whole answer lands in the output pane (a followed log gives way to it until the highlight
-## moves); a read that failed changes nothing.
+## The newest window of the answer lands in the output pane (a followed log gives way to it until
+## the highlight moves); the pane pages back through the rest (`_on_chunk_wanted`). A read that
+## failed changes nothing.
 func _on_control_result(_path: String, ok: bool, answer: Dictionary, star: StarSystem) -> void:
 	if not ok or star != system:
 		return
-	log_tail.stop()
+	var source := {"kind": "result", "seq": int(answer.get("seq", 0))}
+	if source != controls_panel.output.source:
+		log_tail.stop()
 	var what := ("%s %s" % [str(answer.get("control", "")), str(answer.get("target", ""))]).strip_edges()
 	var at := str(answer.get("at", ""))
 	var note := at.get_slice(" ", at.get_slice_count(" ") - 1)  # the clock of a "MM-DD H:MMPM" stamp
-	if answer.get("truncated", false):
-		note += " · oldest cut"
-	controls_panel.show_output(what, str(answer.get("text", "")), "answer" if Controls._flag(answer.get("ok", true)) else "error", note)
+	controls_panel.show_window(what, source, answer, "answer" if Controls._flag(answer.get("ok", true)) else "error", note)
+
+
+## The output pane nears an edge of its window: the chunk beyond it comes from the text's source,
+## the bridge for a log (the tail fetches it), the control server for an answer (`from` NEWEST
+## asks for the newest window).
+func _on_chunk_wanted(from: int, limit: int) -> void:
+	var source: Dictionary = controls_panel.output.source
+	match str(source.get("kind", "")):
+		"log":
+			log_tail.fetch(from, limit)
+		"result":
+			if control_poll:
+				var window := "&limit=%d" % limit if from < 0 else "&from=%d&limit=%d" % [from, limit]
+				control_poll.fetch("/control/result?seq=%d%s" % [int(source.get("seq", 0)), window])
 
 
 ## The output pane follows the highlighted build's or exec job's log while the controls panel shows
@@ -725,7 +741,11 @@ func _sync_log() -> void:
 		return
 	log_tail.follow(kind, wanted)
 	if log_tail.following():
-		controls_panel.show_output(_log_caption(), "", "live", "waiting")
+		controls_panel.show_output(_log_caption(), "", "live", "waiting", _log_source())
+
+
+func _log_source() -> Dictionary:
+	return {"kind": "log", "id": log_tail.id}
 
 
 func _log_caption() -> String:
@@ -753,8 +773,9 @@ func _on_log(state: Dictionary, star: StarSystem) -> void:
 		return
 	var error: String = LogTail.error_text(state["error"])
 	var done: bool = state["done"]
-	var note := error if error else ("oldest cut" if state["truncated"] else "")
-	controls_panel.show_output(_log_caption(), state["text"], "error" if error else ("done" if done else "live"), note)
+	var document := {"from": state["from"], "text": state["text"], "cursor": maxi(int(state["cursor"]), 0), "head": state["head"],
+					 "done": done, "error": state["error"]}
+	controls_panel.show_window(_log_caption(), _log_source(), document, "error" if error else ("done" if done else "live"), error)
 
 
 ## What the desk has for the feed: a fire sent, its outcome, a refusal.

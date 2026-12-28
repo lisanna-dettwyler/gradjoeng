@@ -308,8 +308,9 @@ func test_the_output_pane_shows_a_whole_text_under_the_controls_and_the_brackets
 	for i in 9000:
 		long += "line %d of a long log\n" % i
 	panel_.show_output("worker_metrics w-1", long, "answer")
-	check(panel_.output.body.text.length() <= OutputPane.KEEP and panel_.output.body.text.begins_with("line "), "only the newest characters are laid out, from a line start")
-	check(panel_.output.count_label.text.ends_with(" · oldest cut"), "and the count says so")
+	check(panel_.output.body.text.length() <= OutputPane.WINDOW_MAX and panel_.output.body.text.begins_with("line "), "only the newest characters are laid out, from a line start")
+	check(panel_.output.window.from > 0 and panel_.output.above_mark.visible and not panel_.output.below_mark.visible, "the window starts into the text and the mark says there is more above")
+	check(not panel_.output.count_label.text.contains("oldest cut"), "nothing was lost: the text is all there, above the window")
 	equal(OutputPane.line_count(""), 0)
 	equal(OutputPane.line_count("a\nb\n"), 2)
 	panel_.clear_output()
@@ -408,16 +409,16 @@ func test_a_held_view_keeps_its_top_line_as_lines_come_in_even_as_the_oldest_are
 	pane.show_text("log · hello.drv", text, "live")
 	for frame in 3:
 		await tree.process_frame
-	check(pane.count_label.text.ends_with(" · oldest cut") and pane._from > 0, "a log past KEEP: the oldest cut")
+	check(pane.above_mark.visible and pane.window.from > 0, "a log past WINDOW_MAX: the window starts into it")
 	pane._scroll.scroll_vertical = 9000
 	await tree.process_frame
 	top = pane.top_line()
-	var cut_before: int = pane._from
+	var cut_before: int = pane.window.from
 	for round in 4:
 		text += _log_lines(30, 1500 + round * 30)
 		pane.show_text("log · hello.drv", text, "live")
 		await tree.process_frame
-	check(pane._from > cut_before and pane.body.text.contains(top), "more cut above as lines came in, the line in view still there")
+	check(pane.window.from > cut_before and pane.body.text.contains(top), "more cut above as lines came in, the line in view still there")
 	equal(pane.top_line(), top, "the top line stays as the oldest are cut above it")
 	check(pane._scroll.scroll_vertical > 0 and pane._scroll.scroll_vertical < 9000, "the box moved up by the cut: %d" % pane._scroll.scroll_vertical)
 	pane.set_follow(true)

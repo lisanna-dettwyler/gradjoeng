@@ -301,8 +301,14 @@ func output_key(keycode: int) -> bool:
 
 ## The output pane shows a whole text: a build's log so far (live, done or failed) or the answer of
 ## the fired control; the note joins the line count.
-func show_output(caption: String, text: String, state: String, note: String = "") -> void:
-	output.show_text(caption, text, state, note)
+func show_output(caption: String, text: String, state: String, note: String = "", source: Dictionary = {}) -> void:
+	output.show_text(caption, text, state, note, source)
+
+
+## A window of a text lands in the output pane (a log's from the bridge, an answer's from the
+## server); the pane asks for more through `output.chunk_wanted` as the view nears an edge.
+func show_window(caption: String, source: Dictionary, document: Dictionary, state: String, note: String = "") -> void:
+	output.show_window(caption, source, document, state, note)
 
 
 func clear_output() -> void:
