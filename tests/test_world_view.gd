@@ -152,22 +152,33 @@ func test_an_activity_link_is_a_ribbon_with_packets_lit_links_mark_their_ends_an
 	view.build_links = links
 	world.time = 0.3
 	view.draw(world, Vector3(0, 0, 80), moons)
-	equal(view.ribbons._count, ribbons_alone + 2, "a guide per link whose node the view has (the third job's node is no moon)")
-	equal(view.activity_lanes._count, lanes_alone + 2, "and a dashed lane each")
+	equal(view.activity_lanes._count, lanes_alone + 4, "a guide and a dashed lane per link whose node the view has (the third job's node is no moon)")
+	equal(view.ribbons._count, ribbons_alone, "nothing of a link in the ribbons batch (its shader adds and blooms)")
 	equal(view.links._count, links_alone, "the server's own links keep their batch")
 	var moon: FleetMoons.Moon = moons.moons["x86-0"]
 	var evaluation: Bodies.Evaluation = world.evaluations["e1"]
 	var periods: float = evaluation.position.distance_to(moon.position) / LinkDashes.period_for(WorldView.moon_radius(moon) * WorldView.ACTIVITY_REACH)
-	near(view.activity_lanes._buffer[lanes_alone * SpriteBatch.STRIDE + 3], periods, 1e-3, "the lane counts its dash periods along it, from the evaluation")
-	near(view.activity_lanes._buffer[lanes_alone * SpriteBatch.STRIDE + 10], 0.0, 1e-6)
+	var guide := lanes_alone * SpriteBatch.STRIDE
+	var lane := (lanes_alone + 1) * SpriteBatch.STRIDE
+	equal([view.activity_lanes._buffer[guide + 7], view.activity_lanes._buffer[lane + 7]], [1.0, 0.0], "the guide is flagged solid, the lane dashed")
+	near(view.activity_lanes._buffer[lane + 3], periods, 1e-3, "the lane counts its dash periods along it, from the evaluation")
+	near(view.activity_lanes._buffer[lane + 10], 0.0, 1e-6)
+	equal([view.activity_lanes._buffer[lane + 2], view.activity_lanes._buffer[lane + 6]], [WorldView.ACTIVITY_DASH_PIXELS, WorldView.ACTIVITY_DASH_PIXELS], "the dashes are a few screen pixels wide, whatever the moon's size")
+	near(view.activity_lanes._buffer[guide + 2], WorldView.ACTIVITY_DASH_PIXELS * WorldView.ACTIVITY_GUIDE_WIDTH, 1e-6, "the guide thinner")
+	check(view.activity_lanes._buffer[lane + 15] <= 1.0, "the lane's alpha at rest is under one")
 	near(view.activity_lanes.material_override.get_shader_parameter("offset"), LinkDashes.phase(0.3), 1e-6, "the dashes march with the world's time")
-	equal(view.activity_lanes.material_override.get_shader_parameter("dash"), LinkDashes.FILL)
+	equal(view.activity_lanes.material_override.get_shader_parameter("fill"), LinkDashes.FILL)
+	equal(view.activity_lanes.material_override.get_shader_parameter("exposure"), WorldView.SHOW_EXPOSURE, "the lane undoes the show's exposure, as the ring does")
+	view.set_flat(true)
+	equal(view.activity_lanes.material_override.get_shader_parameter("exposure"), 1.0, "none in the tree")
+	view.set_flat(false)
 	links.light(["e1"], [])
 	view.draw(world, Vector3(0, 0, 80), moons)
-	equal(view.ribbons._count, ribbons_alone + 2 + 2 * WorldView.MARK_SEGMENTS, "lit: a mark around each node at the far end")
+	equal(view.ribbons._count, ribbons_alone + 2 * WorldView.MARK_SEGMENTS, "lit: a mark around each node at the far end")
+	near(view.activity_lanes._buffer[lane + 2], WorldView.ACTIVITY_LIT_PIXELS, 1e-5, "a lit lane is wider, still in pixels")
 	links.light([], ["x86-0"])
 	view.draw(world, Vector3(0, 0, 80), moons)
-	equal(view.ribbons._count, ribbons_alone + 2 + WorldView.MARK_SEGMENTS, "a lit node marks the evaluation once")
+	equal(view.ribbons._count, ribbons_alone + WorldView.MARK_SEGMENTS, "a lit node marks the evaluation once")
 	TreeLayout.blend = 1.0
 	view.draw(world, Vector3(0, 0, 80), moons)
 	equal([view.links._count, view.activity_lanes._count], [0, 0], "in the tree the lanes are empty")
@@ -193,7 +204,7 @@ func test_a_switch_between_the_views_clears_the_other_views_lines_at_once() -> v
 	links.light(["e1"], [])
 	view.build_links = links
 	view.draw(world, Vector3(0, 0, 80), moons)
-	check(view.ribbons._count > 0 and view.activity_lanes._count > 0, "lines in the solar system")
+	check(view.ribbons._count > 0 and view.activity_lanes._count > 0, "lines in the solar system (the lanes, and the lit link's mark in the ribbons)")
 	view.set_flat(true)
 	equal([view.ribbons._count, view.activity_lanes._count, view.links._count], [0, 0, 0], "the switch empties the line batches at once")
 	equal([view.ribbons.multimesh.visible_instance_count, view.activity_lanes.multimesh.visible_instance_count, view.links.multimesh.visible_instance_count], [0, 0, 0], "and the meshes show none")
@@ -202,5 +213,5 @@ func test_a_switch_between_the_views_clears_the_other_views_lines_at_once() -> v
 	equal([view.ribbons._count, view.activity_lanes._count, view.links._count], [0, 0, 0], "the tree's frames draw none, even before the blend has moved")
 	view.set_flat(false)
 	view.draw(world, Vector3(0, 0, 80), moons)
-	check(view.activity_lanes._count > 0 and view.ribbons._count > 0 and view.links.visible, "back in the solar system the lines return on the next frame")
+	check(view.activity_lanes._count > 0 and view.links.visible, "back in the solar system the lines return on the next frame")
 	view.free()

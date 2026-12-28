@@ -106,5 +106,35 @@ func test_the_card_tiles_the_nodes_the_evaluation_builds_on() -> void:
 	equal(EvaluationFacts.of(world_, "e1", fleet)["nodes"], [], "no links: no nodes")
 	check(not EvaluationFacts.card(EvaluationFacts.of(world_, "e1", fleet))["rows"].any(func(row: Dictionary) -> bool: return row["label"] == "nodes"), "and no row")
 	equal(Celestials.link_facts(world_, links, "evaluation", "e1"), PackedStringArray(["building on: arm-0, x86-0"]))
-	equal(Celestials.link_facts(world_, links, "moon", "x86-0"), PackedStringArray(["building for: hello-eval"]))
+	equal(Celestials.link_facts(world_, links, "moon", "x86-0"), PackedStringArray(["building for:", Celestials.evaluation_row("hello-eval", "e1")]), "a heading and a row per evaluation, never one line of names")
 	equal(Celestials.link_facts(world_, links, "moon", "x86-9"), PackedStringArray())
+
+
+func test_a_nodes_evaluations_are_rows_of_columns_capped_with_a_count() -> void:
+	equal(Celestials.evaluation_row("PR 1204 - feat: poll the weather buoy for its state", "0193f00a-0000-7000-8000-000000000004"), "PR 1204   feat: poll the weather buoy f…  0193f00a", "the number, the title cut, the id short, in columns")
+	equal(Celestials.evaluation_row("Weekly Chart Review", "0193f00b-0000-7000-8000-000000000004"), "          Weekly Chart Review             0193f00b", "no pull request: a blank tag, the columns still aligned")
+	equal(Celestials.evaluation_row("PR 1210: fix the compass driver", "e2"), "PR 1210   fix the compass driver          e2")
+	equal(Celestials.evaluation_row("", "e3"), "                                          e3")
+	equal(Celestials.evaluation_row("PR 1 - " + "x".repeat(40), "e4").length(), Celestials.LINK_TAG + 2 + Celestials.LINK_TITLE + 2 + 2, "every row the same width up to the id")
+	var world_ := world()
+	for index in 9:
+		world_.apply(Effects.EvaluationChanged.new("e%d" % (index + 1), "building"))
+	var jobs := []
+	for index in 9:
+		jobs.append({"id": str(index), "name": "Nix Build - %d.drv" % index, "state": "running", "node": "x86-0", "evaluations": [{"id": "e%d" % (index + 1), "build": "b%d" % index, "name": "thing"}]})
+	var fleet := Fleet.parse({"nodes": [{"name": "x86-0", "arch": "x86_64"}], "jobs": jobs})
+	var links := BuildLinks.new()
+	links.observe(fleet, world_.evaluations, 0.0)
+	var lines := Celestials.link_facts(world_, links, "moon", "x86-0")
+	equal(lines.size(), Celestials.LINK_ROWS + 2, "a heading, LINK_ROWS rows, the rest counted")
+	equal([lines[0], lines[lines.size() - 1]], ["building for:", "+%d more" % (9 - Celestials.LINK_ROWS)])
+	check(not lines[1].contains(","), "no comma-joining")
+	var nodes := []
+	for index in 9:
+		nodes.append({"name": "x86-%d" % index, "arch": "x86_64"})
+	var wide_jobs := []
+	for index in 9:
+		wide_jobs.append({"id": str(index), "name": "Nix Build - %d.drv" % index, "state": "running", "node": "x86-%d" % index, "evaluations": [{"id": "e1", "build": "b%d" % index, "name": "thing"}]})
+	var wide := BuildLinks.new()
+	wide.observe(Fleet.parse({"nodes": nodes, "jobs": wide_jobs}), world_.evaluations, 0.0)
+	equal(Celestials.link_facts(world_, wide, "evaluation", "e1"), PackedStringArray(["building on: x86-0, x86-1, x86-2, x86-3, x86-4, x86-5 +3"]), "an evaluation's nodes, the rest counted")

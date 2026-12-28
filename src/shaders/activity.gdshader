@@ -6,8 +6,9 @@
 // arcs clockwise from the top, one colour per state the host is in (building, running, fetching,
 // copying, uploading, waiting, idle, draining, down, failed: FleetMoons.ACTIVITY_ORDER, the
 // colours FleetMoons.ACTIVITY_COLORS), each arc as long as the host's share in that state, a dark
-// seam between arcs; inside it a thin ring in the pool's colour; a state change bursts the pool's
-// colour over the ring. Instance colour: the pool's colour, alpha the moon's. The shares come
+// seam between arcs (SEAM_PIXELS wide on screen, with a one-pixel edge: sharp at every zoom);
+// inside it a thin ring in the pool's colour; a state change bursts the pool's colour over the
+// ring. Instance colour: the pool's colour, alpha the moon's. The shares come
 // from `facts`, a texture with a row of bytes per instance (row INSTANCE_ID: the ten shares,
 // then the flash, see FleetMoons.pack_activity and ActivityBatch), not from the instance custom
 // data, which the Compatibility renderer keeps as half floats. `exposure` is the scene's tonemap
@@ -24,6 +25,8 @@ uniform float exposure = 1.0;
 uniform sampler2D facts : filter_nearest, repeat_disable;
 
 const int STATES = 10;
+// the dark seam between two arcs, in screen pixels (its edge one pixel more each side)
+const float SEAM_PIXELS = 2.0;
 const vec3 COLORS[STATES] = vec3[](
 	vec3(0.235, 0.588, 1.0),    // building
 	vec3(0.196, 0.941, 0.471),  // running
@@ -84,7 +87,11 @@ void fragment() {
 	float along = turn * total;
 	vec3 hue = COLORS[6];
 	float seam = 1.0;
-	float edge = 0.012 * total;
+	float px = fwidth(r);
+	// one pixel along the ring, in the same units as `along`: the ring's radius in pixels is
+	// r / px, so a pixel is 1 / (TAU * r / px) of a turn; the seam is SEAM_PIXELS wide with a
+	// one-pixel edge, sharp at every zoom (never a share of the circumference)
+	float pixel = total * px / max(TAU * r, 1e-4);
 	float cumulative = 0.0;
 	for (int i = 0; i < STATES; i++) {
 		if (shares[i] <= 0.0) {
@@ -96,12 +103,11 @@ void fragment() {
 			hue = COLORS[i];
 			if (arcs > 1) {
 				float to_edge = min(along - lo, hi - along);
-				seam = smoothstep(0.0, edge, to_edge);
+				seam = smoothstep(SEAM_PIXELS * 0.5 * pixel, (SEAM_PIXELS * 0.5 + 1.0) * pixel, to_edge);
 			}
 		}
 		cumulative = hi;
 	}
-	float px = fwidth(r);
 	// the band: solid between 0.70 and 0.95 of the sprite, soft at its edges
 	float band = smoothstep(0.70 - px, 0.70 + px, r) * (1.0 - smoothstep(0.95 - px, 0.95 + px, r));
 	// the inner ring: thin, in the pool's colour

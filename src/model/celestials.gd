@@ -217,22 +217,51 @@ static func facts(world: World, entry: Entry, fleet: Fleet = null, moons: FleetM
 	return lines
 
 
-## `building on: x86-0, x86-3` for an evaluation, `building for: a, b` for a slurm node (the
-## evaluations by name), from the activity links; nothing without any.
+## How many nodes or evaluations the link facts name before counting the rest, and how long an
+## evaluation's title may run in its row.
+const LINK_ROWS := 6
+const LINK_TITLE := 30
+const LINK_TAG := 8
+
+
+## `building on: x86-0, x86-3 +2` for an evaluation (the nodes by name, LINK_ROWS of them, the
+## rest counted) and, for a slurm node, a heading `building for:` over a row per evaluation
+## (evaluation_row: the pull request's number, the title cut, the id short, in columns; LINK_ROWS
+## rows, then `+N more`), from the activity links; nothing without any. Never one line of
+## names: the rows read in a hover box and on a card.
 static func link_facts(world: World, links: BuildLinks, kind: String, id: String) -> PackedStringArray:
 	var lines := PackedStringArray()
 	if kind == "evaluation":
 		var nodes := links.nodes_of(id)
 		if not nodes.is_empty():
-			lines.append("building on: " + ", ".join(nodes))
+			var shown := nodes.slice(0, LINK_ROWS)
+			var rest := nodes.size() - shown.size()
+			lines.append("building on: " + ", ".join(shown) + (" +%d" % rest if rest > 0 else ""))
 	elif kind == "moon":
-		var names := PackedStringArray()
-		for evaluation_id in links.evaluations_of(id):
-			var evaluation: Bodies.Evaluation = world.evaluations.get(evaluation_id) if world else null
-			names.append(evaluation_name(world, evaluation) if evaluation else evaluation_id.left(8))
-		if not names.is_empty():
-			lines.append("building for: " + ", ".join(names))
+		var ids := links.evaluations_of(id)
+		if not ids.is_empty():
+			lines.append("building for:")
+			for evaluation_id in ids.slice(0, LINK_ROWS):
+				var evaluation: Bodies.Evaluation = world.evaluations.get(evaluation_id) if world else null
+				lines.append(evaluation_row(evaluation_name(world, evaluation) if evaluation else "", evaluation_id))
+			if ids.size() > LINK_ROWS:
+				lines.append("+%d more" % (ids.size() - LINK_ROWS))
 	return lines
+
+
+## One evaluation as a row of aligned columns: its pull request's number (`PR 1204`, from a
+## label `PR 1204 - title`; blank without one), its title cut to LINK_TITLE glyphs with an
+## ellipsis, its id's first eight characters: `PR 1204   feat: poll the weather buoy f…  0193f00a`.
+static func evaluation_row(label: String, id: String) -> String:
+	var tag := ""
+	var title := label.strip_edges()
+	var found := RegEx.create_from_string("^(PR \\d+)\\s*[-:·]\\s*(.*)$").search(title)
+	if found:
+		tag = found.get_string(1)
+		title = found.get_string(2).strip_edges()
+	if title.length() > LINK_TITLE:
+		title = title.left(LINK_TITLE - 1).rstrip(" ") + "…"
+	return "%s  %s  %s" % [tag.rpad(LINK_TAG), title.rpad(LINK_TITLE), id.left(8)]
 
 
 ## A slurm node's place in the fleet: its partition, the worker it orbits (or that none is known:
