@@ -29,11 +29,9 @@ func test_a_fleet_moon_wears_an_activity_ring_and_solid_motes_and_no_glow() -> v
 	moon.lit = 1.0
 	moon.jobs = 12
 	moon.flash = 0.5
+	moon.shares = PackedFloat32Array([0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0])
 	var facts := WorldView.activity_of(moon)
-	equal([facts.r, facts.g, facts.b], [1.0, float(FleetMoons.MAX_MOTES), 0.5], "lit, the beads capped, the flash")
-	near(facts.a, WorldView.moon_seed("host-a", 1), 1e-6, "its own seed")
-	moon.lit = FleetMoons.IDLE_LIT
-	near(WorldView.activity_of(moon).r, FleetMoons.IDLE_LIT, 1e-6, "idle: faint")
+	equal(facts, FleetMoons.pack_activity(moon.shares, 0.5), "the shares and the flash, packed for the ring shader")
 	var view := WorldView.new()
 	view._ready()
 	check(view.activity.get_parent() == view and view.activity.visible, "the ring batch is the view's")

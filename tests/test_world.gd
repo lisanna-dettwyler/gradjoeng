@@ -1252,3 +1252,20 @@ func test_operator_lines_join_the_headlines_newest_first_in_their_class_tone() -
 		world.note("line %d" % index, "info")
 	equal(world.headlines.size(), World.LOG_KEPT, "the log keeps its cap")
 	equal(world.headlines[0].text, "line %d" % (World.LOG_KEPT + 1))
+
+
+func test_a_chatty_worker_keeps_at_most_its_share_of_comets_in_flight() -> void:
+	var world := World.new()
+	for index in World.WORKER_FX * 2:
+		world.apply(Effects.WorkerMessage.new("w1", false, "log_chunk", 100, "job:%d" % index))
+	step(world, 0.2)
+	equal(fx_of(world, Comet).size(), World.WORKER_FX, "the rest of the burst is thinned away")
+	equal(world.comets_of("w1"), World.WORKER_FX)
+	world.apply(Effects.WorkerMessage.new("w2", false, "log_chunk", 100))
+	step(world, 0.1)
+	equal(fx_of(world, Comet).size(), World.WORKER_FX + 1, "another worker has its own share")
+	step(world, 3.0, 1.0 / 60)
+	check(fx_of(world, Comet).is_empty(), "all landed")
+	equal([world.comets_of("w1"), world.comets_of("w2")], [0, 0], "the counts let go with the comets")
+	world.apply(Effects.WorkerMessage.new("w1", false, "log_chunk", 100))
+	equal(world.comets_of("w1"), 1)

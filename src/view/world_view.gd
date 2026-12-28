@@ -38,6 +38,8 @@ const MOON_RADIUS := 0.5
 const MOTE_RADIUS := 0.09
 ## A moon's activity ring: its sprite's radius over the moon's (the bands sit just outside the limb).
 const ACTIVITY_REACH := 2.0
+## A moon's name in a crowd: its text shrinks with the moon, to this share at the least.
+const CROWD_TEXT := 0.7
 const FLEET_MOON_TEXT := 0.85
 const CACHE_RADIUS := 2.0
 const SUNLIGHT := Color("ff6a3d")
@@ -179,9 +181,10 @@ func _apply_flat() -> void:
 	sun.material_override = _flat_sun_material if flat else _sun_material
 	chromosphere.visible = not flat
 	lens.visible = not flat and lens_on
-	for batch in [glows, activity, planets, fleet_moons, ribbons, comets, comet_heads, prominences, labels]:
+	for batch in [glows, planets, fleet_moons, ribbons, comets, comet_heads, prominences, labels]:
 		batch.visible = not flat
 	bodies.material_override.set_shader_parameter("flatness", 1.0 if flat else 0.0)
+	activity.material_override.set_shader_parameter("flatness", 1.0 if flat else 0.0)
 
 
 ## A body's colour as the view shows it: muted in the flat view.
@@ -743,18 +746,18 @@ func _vms(world: World) -> void:
 			labels.show_text(world.names[moon.job_id], moon.position + Vector3.UP * 0.8, Color(LABEL, alpha), EVALUATION_TEXT * 0.8)
 
 
-## What a moon's activity ring shows (the ring shader's instance facts): how lit the host is
-## (0 idle .. 1 busy), its running jobs as beads (at most MAX_MOTES), the burst of a state change
-## (the flash, fading) and the moon's seed, so no two rings turn in step.
+## What a moon's activity ring shows (the ring shader's instance facts): the host's shares by
+## state as arcs and the burst of a state change (the flash, fading), packed as the shader reads them.
 static func activity_of(moon: FleetMoons.Moon) -> Color:
-	return Color(clampf(moon.lit, 0.0, 1.0), float(mini(moon.jobs, FleetMoons.MAX_MOTES)), clampf(moon.flash, 0.0, 1.0), moon_seed(moon.name, moon.ring))
+	return FleetMoons.packed_of(moon)
 
 
-## The fleet's hosts as moons: a faint ring per pool at the centre and one around each worker
-## that has moons, the moon lit by its pool colour while it builds, an activity ring around it (no
-## glow: a turning rainbow band with a bead per running job, a dashed inner ring in the pool's
-## colour, a burst on a state change, faint when idle), a solid mote per running job, the host's
-## name beneath. A selected moon is marked by the overlay, as every picked body is.
+## The fleet's hosts as moons: a faint ring per pool shell at the centre and one per orbit shell
+## around each worker that has moons, the moon lit by its pool colour while it builds, a solid
+## activity ring around it (no glow: an arc per state the host is in, as long as its share, a
+## thin inner ring in the pool's colour, a burst on a state change) in the flat view too, a
+## solid mote per running job, the host's name beneath (in a crowd only the busy, hovered and
+## selected moons carry theirs). A selected moon is marked by the overlay, as every picked body is.
 func _fleet_moons(moons: FleetMoons) -> void:
 	var dressing := TreeLayout.dressing()
 	for ring in moons.rings():
@@ -767,17 +770,21 @@ func _fleet_moons(moons: FleetMoons) -> void:
 			continue
 		var color: Color = moons.color_of(moon)
 		var alpha: float = moon.alpha * TreeLayout.alpha("moon", moon.name)
-		var size := TreeLayout.radius("moon", moon.size, TreeLayout.moon_pixels(moon.size))
+		var scaled: float = moon.size * moon.scale
+		var size := TreeLayout.radius("moon", scaled, TreeLayout.moon_pixels(scaled))
 		var shade := Palette.shade(color, 0.35 + 0.65 * moon.lit)
+		var detailed := moons.labelled(moon)
 		if flat:
 			bodies.add(moon.position, size, Color(tint(color), alpha), Color(0.3, 0, 0, 0))
 		else:
 			fleet_moons.add(moon.position, size, Color(shade, alpha), Color(moon.phase, 1.0 if moon.cracked else 0.0, 1.0 if moon.dark else 0.0, moon_seed(moon.name, moon.ring)))
-			activity.add(moon.position, size * ACTIVITY_REACH, Color(color, alpha), activity_of(moon))
-			for mote in FleetMoons.motes(moon, moons.time):
-				bodies.add(mote, MOTE_RADIUS * 1.5, Color(Palette.PROGRESS, alpha), Color(0.3, 0, 0, 0))
-		var label := Color(color if moon.lit > 0.6 else LABEL, alpha * (0.45 + 0.55 * moon.lit))
-		labels.show_text(moon.name, moon.position + Vector3.DOWN * (size + 0.7), label, FLEET_MOON_TEXT)
+			if detailed and moon.jobs > 0:
+				for mote in FleetMoons.motes(moon, moons.time):
+					bodies.add(mote, MOTE_RADIUS * 1.5 * moon.scale, Color(Palette.PROGRESS, alpha), Color(0.3, 0, 0, 0))
+		activity.add(moon.position, size * ACTIVITY_REACH, Color(tint(color), alpha), activity_of(moon))
+		if detailed:
+			var label := Color(color if moon.lit > FleetMoons.BUSY_LIT else LABEL, alpha * (0.45 + 0.55 * moon.lit))
+			labels.show_text(moon.name, moon.position + Vector3.DOWN * (size + 0.7), label, FLEET_MOON_TEXT * lerpf(CROWD_TEXT, 1.0, moon.scale))
 
 
 func _build(build: Bodies.Build, alpha: float) -> void:

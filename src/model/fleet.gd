@@ -138,6 +138,12 @@ var stale_s := 0.0
 var stale_since := ""
 var last_error := ""
 var received := 0.0
+## jobs_on's index (host name -> its running jobs) and the host and job counts it was built for;
+## groups() and the host count it was built for.
+var _jobs_by_host := {}
+var _jobs_index_for := Vector2i(-1, -1)
+var _groups: Array[Dictionary] = []
+var _groups_for := -1
 
 
 static func parse(snapshot: Variant) -> Fleet:
@@ -335,7 +341,11 @@ static func normalize_state(raw: String) -> String:
 
 
 ## Hosts grouped by architecture: [{"arch": String, "hosts": Array}], named architectures first, then unknown.
+## The hosts by architecture, built once per snapshot (a snapshot's hosts do not change once
+## parsed; one that grows afterwards, as in a test, starts the cache over).
 func groups() -> Array[Dictionary]:
+	if _groups_for == hosts.size():
+		return _groups
 	var by_arch := {}
 	for host in hosts:
 		if not by_arch.has(host.arch):
@@ -346,6 +356,8 @@ func groups() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for arch in archs:
 		result.append({"arch": arch, "hosts": by_arch[arch]})
+	_groups = result
+	_groups_for = hosts.size()
 	return result
 
 
@@ -364,7 +376,32 @@ func pending_jobs() -> int:
 	return jobs.filter(func(job: Job) -> bool: return job.state == "pending").size()
 
 
+## The running jobs on a host (by the host's job ids or the job's node), in the feed's order. The
+## index over every host is built on the first ask and kept for the snapshot: the band, the moon
+## overlay and the moons ask for every host every frame, and a filter per host per frame was the
+## costliest thing in a frame at fleet scale.
 func jobs_on(host: Host) -> Array[Job]:
+	var counts := Vector2i(hosts.size(), jobs.size())
+	if counts != _jobs_index_for:
+		_jobs_index_for = counts
+		_jobs_by_host = {}
+		var hosts_by_job := {}
+		for other in hosts:
+			_jobs_by_host[other.name] = [] as Array[Job]
+			for id in other.job_ids:
+				if not hosts_by_job.has(id):
+					hosts_by_job[id] = []
+				hosts_by_job[id].append(other.name)
+		for job in jobs:
+			if job.state != "running":
+				continue
+			var names: Array = hosts_by_job.get(job.id, []).duplicate()
+			if _jobs_by_host.has(job.node) and job.node not in names:
+				names.append(job.node)
+			for name in names:
+				_jobs_by_host[name].append(job)
+	if _jobs_by_host.has(host.name):
+		return _jobs_by_host[host.name]
 	return jobs.filter(func(job: Job) -> bool: return job.state == "running" and (job.id in host.job_ids or job.node == host.name))
 
 

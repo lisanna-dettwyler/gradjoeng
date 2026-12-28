@@ -190,3 +190,32 @@ func test_parse_reads_the_evaluations_status_the_lean_mark_and_names_the_routes_
 	poll.since["cached"] = "2026-01-01T00:00:01Z"
 	equal(poll.route_url("cached"), "http://h:1/cached?since=2026-01-01T00%3A00%3A01Z")
 	poll.free()
+
+
+func test_jobs_on_indexes_every_host_once_in_feed_order_and_starts_over_when_the_snapshot_grows() -> void:
+	var fleet := Fleet.parse({"nodes": [
+		{"name": "a", "arch": "x86_64", "state": "allocated", "cpus_alloc": 8, "cpus_total": 8, "jobs": ["2"]},
+		{"name": "b", "arch": "x86_64", "state": "allocated", "cpus_alloc": 8, "cpus_total": 8, "jobs": []},
+	], "jobs": [
+		{"id": "1", "state": "running", "node": "a"},
+		{"id": "2", "state": "running", "node": "b"},
+		{"id": "3", "state": "pending", "node": "a"},
+		{"id": "4", "state": "running", "node": "a"},
+	]})
+	equal(ids(fleet.jobs_on(fleet.hosts[0])), ["1", "2", "4"], "by id or node, in the feed's order, a pending job left out")
+	equal(ids(fleet.jobs_on(fleet.hosts[1])), ["2"], "a job counts once per host it is on")
+	var stranger := Fleet.Host.new()
+	stranger.name = "zzz"
+	equal(fleet.jobs_on(stranger).size(), 0, "a host outside the snapshot has no jobs")
+	var late := Fleet.Job.new()
+	late.id = "5"
+	late.state = "running"
+	late.node = "b"
+	fleet.jobs.append(late)
+	equal(ids(fleet.jobs_on(fleet.hosts[1])), ["2", "5"], "a job added afterwards is seen (the index is rebuilt)")
+	equal(fleet.groups().size(), 1)
+	var extra := Fleet.Host.new()
+	extra.name = "c"
+	extra.arch = "aarch64"
+	fleet.hosts.append(extra)
+	equal(fleet.groups().size(), 2, "groups follow a host added afterwards")

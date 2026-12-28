@@ -32,7 +32,7 @@ func test_the_band_is_a_strip_until_its_details_open() -> void:
 
 func test_tile_width_fills_then_clamps() -> void:
 	near(FleetPanel.tile_width(1000.0, 4), FleetPanel.TILE.x)
-	near(FleetPanel.tile_width(400.0, 10), (400.0 + FleetPanel.GAP) / 10 - FleetPanel.GAP)
+	near(FleetPanel.tile_width(500.0, 10), (500.0 + FleetPanel.GAP) / 10 - FleetPanel.GAP)
 	near(FleetPanel.tile_width(100.0, 50), FleetPanel.TILE_MIN_WIDTH)
 	near(FleetPanel.tile_width(100.0, 0), FleetPanel.TILE.x)
 
@@ -221,3 +221,55 @@ func test_a_stale_feed_reads_calm_and_dims_while_a_feed_error_stays_red() -> voi
 	panel.show_fleet(Fleet.parse({"nodes": [{"name": "x86-1", "arch": "x86_64", "state": "idle"}]}))
 	check(panel.status_line(now)["text"].begins_with("polled "), "live again")
 	panel.free()
+
+
+func many_hosts(count: int, prefix: String, arch: String) -> Array:
+	var nodes := []
+	for index in count:
+		nodes.append({"name": "%s-%d" % [prefix, index], "arch": arch, "state": "idle"})
+	return nodes
+
+
+func test_a_big_fleet_wraps_its_tiles_onto_more_rows_so_every_name_reads() -> void:
+	equal(FleetPanel.columns_for(1920.0, 10), 10, "ten fit one row")
+	var most := floori((1920.0 + FleetPanel.GAP) / (FleetPanel.TILE_MIN_WIDTH + FleetPanel.GAP))
+	equal(FleetPanel.columns_for(1920.0, most), most, "as many as keep the narrowest tile")
+	equal(FleetPanel.rows_for(1920.0, 64), 2, "sixty-four take two rows at 1920")
+	equal(FleetPanel.columns_for(1920.0, 64), 32, "spread evenly over them")
+	equal(FleetPanel.rows_for(1200.0, 64), 3)
+	equal(FleetPanel.columns_for(100.0, 0), 0)
+	var fleet := Fleet.parse({"nodes": many_hosts(64, "x86", "x86_64") + many_hosts(1, "arm", "aarch64")})
+	equal(FleetPanel.rows_of(fleet, 1280.0), 1 + FleetPanel.rows_for(1280.0 - FleetPanel.MARGIN.x - FleetPanel.ROW_LABEL - FleetPanel.MARGIN.x, 64))
+	var tiles := FleetPanel.tiles_of(fleet, 1280.0, 600.0)
+	equal(tiles.size(), 65)
+	var first: Rect2 = tiles[1]["rect"]
+	var columns := FleetPanel.columns_for(1280.0 - FleetPanel.MARGIN.x - FleetPanel.ROW_LABEL - FleetPanel.MARGIN.x, 64)
+	equal(tiles[1 + columns]["rect"].position.y, first.position.y + FleetPanel.ROW_HEIGHT, "the next row of the same architecture")
+	equal(tiles[1 + columns]["rect"].position.x, first.position.x, "back at the left")
+	for tile in tiles:
+		check(tile["rect"].end.x <= 1280.0 - FleetPanel.MARGIN.x + 0.01, "%s stays inside the window" % tile["host"].name)
+		check(tile["rect"].size.x >= FleetPanel.TILE_MIN_WIDTH - 0.01, "%s keeps a readable tile" % tile["host"].name)
+	var x86_rows := FleetPanel.rows_for(1280.0 - FleetPanel.MARGIN.x - FleetPanel.ROW_LABEL - FleetPanel.MARGIN.x, 64)
+	check(x86_rows >= 2)
+	equal(tiles[0]["host"].name, "arm-0", "the arm row first")
+	equal(tiles[1]["rect"].position.y, tiles[0]["rect"].position.y + FleetPanel.ROW_HEIGHT, "x86 on the next row")
+	var panel := FleetPanel.new(5.0)
+	panel.show_fleet(fleet)
+	panel.details = true
+	near(panel.height(), FleetPanel.height_for(FleetPanel.rows_of(fleet, 1152.0)), 1e-4, "the band grows by the wrapped rows")
+
+
+func test_a_host_tooltip_names_its_rings_arcs_with_swatches() -> void:
+	var fleet := Fleet.parse({"nodes": [{"name": "a", "arch": "x86_64", "state": "mixed", "cpus_alloc": 8, "cpus_total": 16}],
+		"jobs": [{"id": "1", "state": "running", "node": "a", "building": ["zlib-1.3"], "building_kind": "live"}]})
+	var host := fleet.hosts[0]
+	var lines := FleetPanel.host_tooltip(host, 1, FleetMoons.activity_shares(host, fleet.jobs_on(host)))
+	equal(lines[1]["text"], "building 50%")
+	equal(lines[1]["color"], FleetMoons.ACTIVITY_COLORS["building"])
+	equal(lines[2]["text"], "idle 50%")
+	equal(lines[2]["color"], FleetMoons.ACTIVITY_COLORS["idle"])
+	check(FleetPanel.swatch_width(lines) > 0.0)
+	equal(FleetPanel.swatch_width(FleetPanel.host_tooltip(host, 1)), 0.0, "no shares, no swatches")
+	var legend := FleetPanel.legend()
+	equal(legend.size(), FleetMoons.ACTIVITY_ORDER.size() - 1, "down and failed share a swatch")
+	equal(legend[0]["word"], "building")

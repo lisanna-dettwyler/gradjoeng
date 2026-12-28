@@ -35,6 +35,9 @@ const CALM_DELAY := 30.0
 const CALM_FADE := 1.5
 const PUSH_DROUGHT := 600.0
 const MAX_FX := 2500
+## Comets in flight for one worker at most: a chatty worker's traffic thins to this, so a big
+## fleet's messages never bury the system.
+const WORKER_FX := 24
 const MAX_HEADLINES := 14
 const MAX_MESSAGES := 14
 ## Lines of each feed kept for the log over the tree (the solar system shows the newest MAX_* of them).
@@ -103,6 +106,8 @@ var offers := {}
 var pacing := {}
 var backlog := []
 var fx := []
+## Worker id -> its comets in flight (WORKER_FX at most).
+var fx_by_worker := {}
 var headlines: Array[Bodies.Headline] = []
 var messages: Array[Bodies.Headline] = []
 
@@ -192,6 +197,8 @@ func update(dt: float) -> void:
 	for effect in current:
 		if effect.update(dt):
 			alive.append(effect)
+		elif effect is Comet and effect.owner:
+			fx_by_worker[effect.owner] = maxi(comets_of(effect.owner) - 1, 0)
 	fx = alive + fx
 
 
@@ -310,7 +317,7 @@ func _message(message: Effects.WorkerMessage) -> void:
 	if message.kind in JOB_OFFER_REPLIES and offers.has(worker.id):
 		_answer(worker)
 		return
-	if fx.size() > MAX_FX:
+	if fx.size() > MAX_FX or comets_of(worker.id) >= WORKER_FX:
 		return
 	if VmMoons.exec_message(self, message, worker):
 		return
@@ -325,7 +332,15 @@ func _message(message: Effects.WorkerMessage) -> void:
 	var route := RandomNumberGenerator.new()
 	route.seed = hash("%s:%s:%s" % [message.worker_id, message.job_id, message.kind]) if message.job_id else randi()
 	var size := Comet.size_from_byte_count(message.size)
-	spawn([Comet.new(source, target, Palette.message(message.kind), size, route.randf_range(0.55, 0.9), route.randf_range(-0.3, 0.3), arrive)])
+	var comet := Comet.new(source, target, Palette.message(message.kind), size, route.randf_range(0.55, 0.9), route.randf_range(-0.3, 0.3), arrive)
+	comet.owner = worker.id
+	fx_by_worker[worker.id] = comets_of(worker.id) + 1
+	spawn([comet])
+
+
+## The comets in flight for a worker.
+func comets_of(worker_id: String) -> int:
+	return int(fx_by_worker.get(worker_id, 0))
 
 
 func _workers_connected(cpu_loads: Dictionary) -> void:

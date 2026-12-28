@@ -219,3 +219,30 @@ func test_the_log_scrolls_stays_put_as_lines_come_and_peeks_a_lines_time_at_its_
 	hud._fill(traffic, lines, 100.0, Hud.MESSAGE_FADE, Palette.message, text, 0.0, false, true, 0, 1000.0, true, 10)
 	equal(traffic[0].text, "line 101", "not at the label's far left")
 	hud.free()
+
+
+func test_the_feeds_keep_outside_the_systems_box_and_never_under_their_minimum() -> void:
+	var free := Hud.feed_widths(2000.0, 0.0, 0.0, Rect2())
+	near(free["feed"], 2000.0 * Hud.FEED_SHARE - Hud.FEED_MARGIN, 1e-4, "no box: the share as before")
+	near(free["traffic"], free["feed"])
+	var boxed := Hud.feed_widths(2000.0, 0.0, 0.0, Rect2(600.0, 100.0, 800.0, 500.0))
+	near(boxed["feed"], 600.0 - 2.0 * Hud.FEED_MARGIN, 1e-4, "the headline feed stops at the box")
+	near(boxed["traffic"], 2000.0 - 1400.0 - 2.0 * Hud.FEED_MARGIN, 1e-4, "the traffic feed from the right")
+	var inset := Hud.feed_widths(2000.0, 200.0, 300.0, Rect2(600.0, 100.0, 800.0, 500.0))
+	near(inset["feed"], 600.0 - 200.0 - 2.0 * Hud.FEED_MARGIN, 1e-4, "less the list at its side")
+	near(inset["traffic"], 2000.0 - 300.0 - 1400.0 - 2.0 * Hud.FEED_MARGIN, 1e-4, "less the controls panel")
+	var buried := Hud.feed_widths(2000.0, 0.0, 0.0, Rect2(-100.0, 0.0, 2200.0, 900.0))
+	equal([buried["feed"], buried["traffic"]], [Hud.FEED_MIN, Hud.FEED_MIN], "a box over the whole window: the minimum, never less")
+
+
+func test_a_feed_is_refilled_when_its_key_changes_and_ten_times_a_second_otherwise() -> void:
+	var hud := Hud.new(false, "")
+	var key := [3, 1.0, 10, 0, 300.0, false, -1, Vector2.ZERO]
+	check(hud._feed_due("feed", key, 10.0), "the first ask fills")
+	check(not hud._feed_due("feed", key.duplicate(), 10.05), "the same key within the interval waits")
+	check(hud._feed_due("feed", [4, 2.0, 10, 0, 300.0, false, -1, Vector2.ZERO], 10.06), "a new line fills at once")
+	check(not hud._feed_due("feed", [4, 2.0, 10, 0, 300.0, false, -1, Vector2.ZERO], 10.1))
+	check(hud._feed_due("feed", [4, 2.0, 10, 0, 300.0, false, -1, Vector2.ZERO], 10.06 + Hud.FEED_REFILL + 0.01), "the interval passed: filled for the fades")
+	check(hud._feed_due("traffic", key, 10.0), "the other feed keeps its own key")
+	check(hud._feed_due("feed", [4, 2.0, 10, 0, 300.0, false, 2, Vector2(20.0, 400.0)], 10.17), "the pointer over a row fills")
+	hud.free()

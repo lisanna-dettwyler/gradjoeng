@@ -232,3 +232,231 @@ func test_moons_dim_to_the_feeds_dim_while_it_is_stale_and_come_back() -> void:
 	moons.dim = 1.0
 	step(moons, 4.0)
 	near(moons.moons["a"].alpha, 1.0, 0.01, "and comes back")
+
+
+func test_a_crowd_shares_its_ring_in_shells_and_shrinks_when_its_room_runs_out() -> void:
+	var one := FleetMoons.shells(1, 24.0, 35.0)
+	equal([one["scale"], one["radii"], one["counts"]], [1.0, [24.0], PackedInt32Array([1])], "one moon, one shell at the base")
+	equal(FleetMoons.shells(0, 24.0, 35.0)["radii"], [], "no moon, no shell")
+	var sixteen := FleetMoons.shells(16, 24.0, 35.0)
+	equal([sixteen["radii"].size(), sixteen["scale"]], [1, 1.0], "sixteen fit one ring of radius 24")
+	var sixty_four := FleetMoons.shells(64, 24.0, 35.0)
+	equal([sixty_four["radii"].size(), sixty_four["scale"]], [2, 1.0], "sixty-four take two shells at full size")
+	near(sixty_four["radii"][1], 24.0 + FleetMoons.SHELL_GAP, 1e-5, "the next shell a gap out")
+	equal(sixty_four["counts"][0], floori(TAU * 24.0 / FleetMoons.SPACING), "the inner shell is filled first")
+	equal(sixty_four["counts"][0] + sixty_four["counts"][1], 64)
+	var many := FleetMoons.shells(128, 24.0, 35.0)
+	check(many["radii"].size() >= 3 and many["radii"][many["radii"].size() - 1] <= 35.0, "128 stay inside the pool limit")
+	var total := 0
+	for count in many["counts"]:
+		total += count
+	equal(total, 128)
+	equal(FleetMoons.shell_of(sixty_four, 0), [0, 0, sixty_four["counts"][0]])
+	equal(FleetMoons.shell_of(sixty_four, 63), [1, 63 - sixty_four["counts"][0], sixty_four["counts"][1]])
+	near(FleetMoons.outer_radius(sixty_four, 24.0), sixty_four["radii"][1])
+	near(FleetMoons.outer_radius(FleetMoons.shells(0, 24.0), 24.0), 24.0)
+	var tight := FleetMoons.shells(64, 24.0, 25.0)
+	check(tight["scale"] < 1.0, "a crowd with no room shrinks")
+	check(tight["scale"] >= FleetMoons.SCALE_MIN)
+	var hopeless := FleetMoons.shells(400, 8.0, 8.4)
+	near(hopeless["scale"], FleetMoons.SCALE_MIN, 1e-6, "never below the floor: the shells overflow instead")
+	total = 0
+	for count in hopeless["counts"]:
+		total += count
+	equal(total, 400)
+
+
+func test_a_workers_orbit_keeps_one_shell_while_it_fits_and_shells_up_in_a_crowd() -> void:
+	var twelve := FleetMoons.local_shells(12, 20.0)
+	equal(twelve["radii"].size(), 1, "twelve moons: the one capped orbit as before")
+	near(twelve["radii"][0], FleetMoons.local_radius(12, 20.0), 1e-6)
+	var two := FleetMoons.local_shells(2)
+	near(two["radii"][0], FleetMoons.local_radius(2), 1e-6, "alone: the base plus a gap per moon")
+	var crowd := FleetMoons.local_shells(62, 40.0)
+	var limit := 40.0 * FleetMoons.LOCAL_ROOM
+	check(crowd["radii"].size() > 1, "sixty-two moons take several shells")
+	near(crowd["radii"][0], FleetMoons.LOCAL_BASE, 1e-6, "from the base out")
+	check(crowd["radii"][crowd["radii"].size() - 1] <= limit + 1e-6, "inside the worker's share of the room")
+	check(crowd["scale"] < 1.0 and crowd["scale"] > FleetMoons.SCALE_MIN, "shrunk a little, not to the floor: scale %.2f" % crowd["scale"])
+	var total := 0
+	for count in crowd["counts"]:
+		total += count
+	equal(total, 62)
+	var huge := FleetMoons.local_shells(128, 40.0)
+	check(huge["radii"][huge["radii"].size() - 1] <= limit + 1e-6, "128 moons still inside the room")
+	check(huge["scale"] >= FleetMoons.SCALE_MIN)
+
+
+func nodes_named(count: int, prefix: String, arch: String, partition: String) -> Array:
+	var nodes := []
+	for index in count:
+		nodes.append({"name": "%s-%d" % [prefix, index], "arch": arch, "partition": partition, "state": "idle", "cpus_total": 16})
+	return nodes
+
+
+func closest_pair(positions: Array) -> float:
+	var closest := INF
+	for a in positions.size():
+		for b in range(a + 1, positions.size()):
+			closest = minf(closest, positions[a].distance_to(positions[b]))
+	return closest
+
+
+func test_sixty_four_moons_on_a_pool_ring_keep_apart_on_two_shells() -> void:
+	var moons := FleetMoons.new()
+	moons.observe(Fleet.parse({"nodes": nodes_named(64, "x86", "x86_64", "x86") + nodes_named(1, "arm", "aarch64", "arm")}), 0.0)
+	step(moons, 12.0)
+	equal(moons.pools, ["arm", "x86"])
+	equal(moons.pool_shells[1]["radii"].size(), 2, "the x86 pool takes two shells")
+	near(moons.pool_shells[1]["base"], FleetMoons.ring_radius(1), 1e-6, "after the arm ring")
+	var positions := []
+	var radii := {}
+	for index in 64:
+		var moon: FleetMoons.Moon = moons.moons["x86-%d" % index]
+		positions.append(moon.position)
+		radii[moon.pool_shell] = moon.pool_radius
+		near(moon.position.length(), moon.pool_radius, 0.05, "x86-%d rides its shell" % index)
+	equal(radii.keys().size(), 2)
+	check(closest_pair(positions) > 2.4, "no two moons closer than 2.4 units: %.2f" % closest_pair(positions))
+	var rings := moons.rings().filter(func(ring: Dictionary) -> bool: return ring["centre"] == Vector3.ZERO)
+	equal(rings.size(), 3, "a drawn ring per pool shell")
+
+
+func test_a_crowd_around_a_worker_takes_shells_inside_its_room_and_shrinks() -> void:
+	var moons := FleetMoons.new()
+	moons.observe(Fleet.parse({"nodes": nodes_named(64, "x86", "x86_64", "x86")}), 0.0)
+	moons.set_parents({"x86": "w-a"})
+	var anchors := {"w-a": Vector3(40, 0, 0), "w-b": Vector3(40, 0, 40)}
+	step_with(moons, FleetMoons.REPARENT + 4.0, anchors)
+	var limit := 40.0 * FleetMoons.LOCAL_ROOM
+	var positions := []
+	var shells := {}
+	for index in 64:
+		var moon: FleetMoons.Moon = moons.moons["x86-%d" % index]
+		positions.append(moon.position)
+		shells[moon.shell] = true
+		check(moon.position.distance_to(anchors["w-a"]) <= limit + 0.1, "x86-%d inside the room" % index)
+		check(moon.position.distance_to(anchors["w-b"]) > limit, "x86-%d clear of the next worker" % index)
+		near(moon.scale, moon.target_scale, 0.02, "the scale settled")
+		check(moon.scale < 1.0 and moon.scale > FleetMoons.SCALE_MIN, "a smaller moon in the crowd")
+	check(shells.size() > 1, "several shells")
+	check(closest_pair(positions) > 1.5, "the shells keep the moons apart: %.2f" % closest_pair(positions))
+	var family := moons.rings().filter(func(ring: Dictionary) -> bool: return ring["centre"] == anchors["w-a"])
+	equal(family.size(), shells.size(), "a drawn ring per shell")
+	check(FleetMoons.motes(moons.moons["x86-0"], 0.0).is_empty())
+
+
+func test_names_show_in_a_small_crowd_and_only_for_the_busy_hovered_or_selected_in_a_big_one() -> void:
+	var moons := FleetMoons.new()
+	moons.observe(Fleet.parse({"nodes": nodes_named(3, "a", "aarch64", "arm")}), 0.0)
+	check(moons.labelled(moons.moons["a-0"]), "three moons: every name")
+	equal(moons.crowd_of(moons.moons["a-0"]), 3)
+	var big := FleetMoons.new()
+	var nodes := nodes_named(40, "x86", "x86_64", "x86")
+	nodes[5]["state"] = "allocated"
+	nodes[5]["cpus_alloc"] = 16
+	big.observe(Fleet.parse({"nodes": nodes, "jobs": [{"id": "1", "state": "running", "node": "x86-5"}]}), 0.0)
+	step(big, 10.0)
+	check(not big.labelled(big.moons["x86-0"]), "forty moons: an idle one is nameless")
+	check(big.labelled(big.moons["x86-5"]), "the busy one keeps its name")
+	big.hovered = "x86-0"
+	check(big.labelled(big.moons["x86-0"]), "hovered: named")
+	big.hovered = ""
+	big.select("x86-1")
+	check(big.labelled(big.moons["x86-1"]), "selected: named")
+	check(not big.labelled(big.moons["x86-2"]))
+
+
+func job_dict(id: String, node: String, extra: Dictionary = {}) -> Dictionary:
+	var job := {"id": id, "state": "running", "node": node}
+	job.merge(extra)
+	return job
+
+
+func share_of(shares: PackedFloat32Array, state: String) -> float:
+	return shares[FleetMoons.ACTIVITY_ORDER.find(state)]
+
+
+func test_the_activity_ring_splits_a_host_by_what_its_jobs_do() -> void:
+	var idle := Fleet.parse({"nodes": [node("a", "x86_64")]})
+	var shares := FleetMoons.activity_shares(idle.hosts[0], [])
+	equal(shares.size(), FleetMoons.ACTIVITY_ORDER.size())
+	near(share_of(shares, "idle"), 1.0, 1e-6, "an idle host: all idle")
+	var down := Fleet.parse({"nodes": [node("a", "x86_64", "down*")]})
+	near(share_of(FleetMoons.activity_shares(down.hosts[0], []), "down"), 1.0, 1e-6, "a down host: all down")
+	var drained := Fleet.parse({"nodes": [node("a", "x86_64", "drained")]})
+	near(share_of(FleetMoons.activity_shares(drained.hosts[0], []), "drain"), 1.0, 1e-6, "a drained host: all draining")
+	var busy := Fleet.parse({"nodes": [node("a", "x86_64", "mixed", 8, 16)], "jobs": [
+		job_dict("1", "a", {"building": ["zlib-1.3"], "building_kind": "live"}),
+		job_dict("2", "a", {"activity": "fetching: foo", "activity_kind": "fetching"})]})
+	shares = FleetMoons.activity_shares(busy.hosts[0], busy.jobs_on(busy.hosts[0]))
+	near(share_of(shares, "building"), 0.25, 1e-6, "half the cpus, two jobs: a quarter each")
+	near(share_of(shares, "fetching"), 0.25, 1e-6)
+	near(share_of(shares, "idle"), 0.5, 1e-6)
+	var total := 0.0
+	for share in shares:
+		total += share
+	near(total, 1.0, 1e-6, "the arcs close the ring")
+	var kinds := Fleet.parse({"nodes": [node("a", "x86_64", "allocated", 16, 16)], "jobs": [
+		job_dict("1", "a", {"activity_kind": "uploading", "activity": "copying path: x"}), job_dict("2", "a", {"activity_kind": "copying", "activity": "copying in: y"}),
+		job_dict("3", "a", {"activity_kind": "waiting", "activity": "waiting for its output"}), job_dict("4", "a", {"activity_kind": "error", "activity": "error: boom"}),
+		job_dict("5", "a", {"activity_kind": "substituting", "activity": "substituting: z"}), job_dict("6", "a", {})]})
+	shares = FleetMoons.activity_shares(kinds.hosts[0], kinds.jobs_on(kinds.hosts[0]))
+	for state in ["uploading", "copying", "waiting", "failed", "fetching", "running"]:
+		near(share_of(shares, state), 1.0 / 6.0, 1e-6, "%s takes a sixth" % state)
+	near(share_of(shares, "idle"), 0.0, 1e-6)
+	var unattributed := Fleet.parse({"nodes": [{"name": "a", "arch": "x86_64", "state": "allocated", "cpus_alloc": 4, "cpus_total": 16, "building": ["zlib-1.3"], "building_kind": "live"}]})
+	shares = FleetMoons.activity_shares(unattributed.hosts[0], [])
+	near(share_of(shares, "building"), 0.5, 1e-6, "a live build without a job in the feed: building, half at the least")
+	var quiet := Fleet.parse({"nodes": [node("a", "x86_64", "allocated", 0, 16)], "jobs": [job_dict("1", "a")]})
+	shares = FleetMoons.activity_shares(quiet.hosts[0], quiet.jobs_on(quiet.hosts[0]))
+	near(share_of(shares, "running"), 0.5, 1e-6, "a job with no allocation reported: running, half")
+	var moons := FleetMoons.new()
+	moons.observe(busy, 0.0)
+	near(share_of(moons.moons["a"].shares, "building"), 0.25, 1e-6, "the moon carries its host's shares")
+
+
+func unpack3(value: float) -> Array:
+	var a := floorf(value / 65536.0)
+	var b := floorf((value - a * 65536.0) / 256.0)
+	var c := value - a * 65536.0 - b * 256.0
+	return [int(a), int(b), int(c)]
+
+
+func test_the_ring_shader_reads_the_shares_as_bytes_three_to_a_float() -> void:
+	near(FleetMoons.pack3(1, 2, 3), 65536.0 + 512.0 + 3.0)
+	equal(unpack3(FleetMoons.pack3(255, 0, 128)), [255, 0, 128])
+	var shares := PackedFloat32Array([0.25, 0.0, 0.25, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0])
+	var packed := FleetMoons.pack_activity(shares, 0.5)
+	equal(unpack3(packed.r), [64, 0, 64], "building and fetching a quarter each")
+	equal(unpack3(packed.g), [0, 0, 0])
+	equal(unpack3(packed.b), [128, 0, 0], "idle a half")
+	equal(unpack3(packed.a), [0, 128, 0], "failed none, the flash a half")
+	var legend := FleetMoons.activity_legend(shares)
+	equal(legend.map(func(arc: Dictionary) -> String: return arc["state"]), ["idle", "building", "fetching"], "by share, ties in the ring's order, the empty ones left out")
+	equal(legend[0]["word"], "idle")
+	equal(legend[1]["color"], FleetMoons.ACTIVITY_COLORS["building"])
+	equal(FleetMoons.activity_legend(PackedFloat32Array()), [])
+	check(FleetMoons.ACTIVITY_COLORS.keys().size() == FleetMoons.ACTIVITY_ORDER.size() and FleetMoons.ACTIVITY_WORDS.keys().size() == FleetMoons.ACTIVITY_ORDER.size())
+
+
+func test_the_crowd_and_the_packed_ring_are_kept_per_moon() -> void:
+	var moons := FleetMoons.new()
+	var nodes := nodes_named(20, "x86", "x86_64", "x86")
+	nodes[3]["state"] = "allocated"
+	nodes[3]["cpus_alloc"] = 16
+	moons.observe(Fleet.parse({"nodes": nodes, "jobs": [{"id": "1", "state": "running", "node": "x86-3"}]}), 0.0)
+	equal(moons.crowd_of(moons.moons["x86-0"]), 20, "after observe: the pool's count")
+	var busy: FleetMoons.Moon = moons.moons["x86-3"]
+	equal(FleetMoons.packed_of(busy), FleetMoons.pack_activity(busy.shares, busy.flash), "packed_of is pack_activity with the flash")
+	check(busy.packed.r >= 0.0, "and the shares stay packed")
+	busy.flash = 0.0
+	equal(FleetMoons.packed_of(busy), FleetMoons.pack_activity(busy.shares, 0.0), "the flash byte follows the flash")
+	moons.set_parents({"x86": "w-a"})
+	step_with(moons, 10.0, {"w-a": Vector3(30, 0, 0)})
+	equal(moons.crowd_of(moons.moons["x86-0"]), 20, "orbiting one worker: the family's count")
+	moons.observe(Fleet.parse({"nodes": nodes.slice(0, 5)}), 20.0)
+	step_with(moons, 10.0, {"w-a": Vector3(30, 0, 0)})
+	equal(moons.crowd_of(moons.moons["x86-0"]), 5, "the crowd follows the fleet")
+	check(moons.moons["x86-3"].packed.r < 0.0, "a changed ring (the job is gone) is packed again on the next ask")
+	equal(moons.rings(), moons.rings(), "rings() answers the same between updates")

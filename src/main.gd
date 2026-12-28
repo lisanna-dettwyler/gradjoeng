@@ -305,6 +305,8 @@ func _process(delta: float) -> void:
 	moon_overlay.shift = _shift()
 	hud.set_shift(_shift())
 	moon_overlay.track(fleet_moons, fleet, rig, world.substituters)
+	if fleet_moons:
+		fleet_moons.hovered = str(moon_overlay.hover.get("id", "")) if moon_overlay.hover.get("kind", "") == "moon" else ""
 	_watch_link()
 	if control_poll:
 		control_state = controls.header(ApiSource.now())
@@ -319,7 +321,48 @@ func _process(delta: float) -> void:
 		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
 	if celestial_list.visible and celestial_list.due(ApiSource.now()):
 		celestial_list.refresh(world, fleet_moons, ApiSource.now())
+	hud.set_system_box(_system_box())
 	hud.draw(world, transmission, rig, fleet if fleet_poll else null, control_state)
+
+
+## The current system's bodies on screen as one box (an empty rect while the tree is up or
+## nothing shows): the sun, the workers, the caches and every moon ring; the HUD's feeds keep
+## outside it.
+func _system_box() -> Rect2:
+	if TreeLayout.blend > 0.0 or not rig.is_inside_tree():
+		return Rect2()
+	var points: Array[Vector3] = [Vector3.ZERO]
+	var radii: Array[float] = [World.SUN_RADIUS * 1.6]
+	for worker in world.workers.values():
+		points.append(worker.position)
+		radii.append(WorldView.WORKER_RADIUS * 2.5)
+	for cache in world.caches.values():
+		points.append(cache.position)
+		radii.append(WorldView.CACHE_RADIUS)
+	if fleet_moons and moon_overlay.visible:
+		for ring in fleet_moons.rings():
+			if ring["alpha"] > 0.0:
+				points.append(ring["centre"])
+				radii.append(ring["radius"] + 1.5)
+	return screen_box(points, radii, _shift(), rig)
+
+
+## The box around bodies at `points` with reaches `radii` (world units) as a camera sees them;
+## an empty rect when every one is behind it.
+static func screen_box(points: Array[Vector3], radii: Array[float], shift: Vector3, camera: Camera3D) -> Rect2:
+	var box := Rect2()
+	var first := true
+	for index in points.size():
+		var at: Vector3 = points[index] + shift
+		if camera.is_position_behind(at):
+			continue
+		var centre := camera.unproject_position(at)
+		var edge := camera.unproject_position(at + camera.global_basis.x * radii[index])
+		var reach := centre.distance_to(edge)
+		var rect := Rect2(centre - Vector2(reach, reach), Vector2(reach * 2.0, reach * 2.0))
+		box = rect if first else box.merge(rect)
+		first = false
+	return box
 
 
 func _unhandled_input(event: InputEvent) -> void:

@@ -110,6 +110,14 @@ const FLEET_TAB_TEXT := "▸ b fleet"
 var _fleet_tab: Button
 ## Share of the window the headline feed may use before its lines are cut.
 const FEED_SHARE := 0.55
+## A feed's width at the least, and the system's screen box (set_system_box) the feeds stay
+## outside of, when there is one: a feed narrows to the room between its edge and the box.
+const FEED_MIN := 240.0
+## Seconds between refills of a feed whose key (_feed_key) has not changed.
+const FEED_REFILL := 0.1
+var _feed_keys := {}
+var _feed_filled := {}
+var system_box := Rect2()
 ## The columns a headline's marker glyph and its space take before the text.
 const MARKER_WIDTH := 2
 const ELLIPSIS := "…"
@@ -602,9 +610,14 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 	var clock := Time.get_unix_time_from_system() - world.time if log else -1.0
 	var feed_rows := mini(fit_rows(_heights(_headlines), feed_room()), LOG_ROWS if log else World.MAX_HEADLINES)
 	var traffic_rows := mini(fit_rows(_heights(_messages), traffic_room()), LOG_ROWS if log else World.MAX_MESSAGES)
-	_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe, feed_width(), true, log, log_offset("feed", world.headlines, feed_rows) if log else 0, clock, false, feed_rows)
-	_show_quiet(world)
-	_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe, 0.0, false, log, log_offset("traffic", world.messages, traffic_rows) if log else 0, clock, true, traffic_rows)
+	var feed_offset := log_offset("feed", world.headlines, feed_rows) if log else 0
+	var traffic_offset := log_offset("traffic", world.messages, traffic_rows) if log else 0
+	var real := Time.get_ticks_msec() / 1000.0
+	if _feed_due("feed", _feed_key(_headlines, world.headlines, feed_rows, feed_offset, feed_width(), log), real):
+		_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe, feed_width(), true, log, feed_offset, clock, false, feed_rows)
+		_show_quiet(world)
+	if _feed_due("traffic", _feed_key(_messages, world.messages, traffic_rows, traffic_offset, traffic_width(), log), real):
+		_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe, traffic_width(), false, log, traffic_offset, clock, true, traffic_rows)
 	place_feeds()
 	_fold_feeds(get_process_delta_time())
 	if _banner:
@@ -664,10 +677,37 @@ func _fill_segments(box: HBoxContainer, segments: Array[Dictionary]) -> void:
 
 
 ## The width the headline feed has before a line wraps: its share of the window, less the panels
-## at its side.
+## at its side, and never over the system's box (see feed_widths).
 func feed_width() -> float:
-	var window := get_viewport().get_visible_rect().size.x if get_viewport() else 1152.0
-	return maxf(240.0, (window - _left_inset - _right_inset) * FEED_SHARE - FEED_MARGIN)
+	return feed_widths(_window_width(), _left_inset, _right_inset, Rect2() if log_over_tree() else system_box)["feed"]
+
+
+## The traffic feed's width, by the same rule from the right.
+func traffic_width() -> float:
+	return feed_widths(_window_width(), _left_inset, _right_inset, Rect2() if log_over_tree() else system_box)["traffic"]
+
+
+func _window_width() -> float:
+	return get_viewport().get_visible_rect().size.x if get_viewport() else 1152.0
+
+
+## The feeds' widths: each its FEED_SHARE of the window between the panels, less FEED_MARGIN,
+## cut to the room between its own edge (past its panel) and the system's box when the box is
+## there, never under FEED_MIN. {feed, traffic}.
+static func feed_widths(window: float, left_inset: float, right_inset: float, box: Rect2) -> Dictionary:
+	var share := maxf(FEED_MIN, (window - left_inset - right_inset) * FEED_SHARE - FEED_MARGIN)
+	var feed := share
+	var traffic := share
+	if box.size.x > 0.0:
+		feed = minf(feed, box.position.x - FEED_MARGIN - left_inset - FEED_MARGIN)
+		traffic = minf(traffic, window - right_inset - FEED_MARGIN - box.end.x - FEED_MARGIN)
+	return {"feed": maxf(FEED_MIN, feed), "traffic": maxf(FEED_MIN, traffic)}
+
+
+## Where the system's bodies are on screen (their bounding box; an empty rect for none): the
+## feeds keep outside it.
+func set_system_box(box: Rect2) -> void:
+	system_box = box
 
 
 ## The feed's labels, one per line, newest first. With a width each line is cut to one line of
@@ -706,6 +746,25 @@ func _fill(labels: Array[Label], lines: Array[Bodies.Headline], now: float, fade
 		label.text = text
 		var fade := 1.0 if plain else maxf(1.0 - (now - line.born) / fade_time, 0.15) * (1.0 - row * 0.05)
 		label.modulate = Color(color_of.call(line.tone), fade)
+
+
+## What a feed's text depends on: its lines (how many, the newest), the rows shown, the scroll,
+## the width, whether it is the log, and the row under the pointer with the pointer itself (the
+## hovered row wraps, and peeks at its clock by where the pointer is).
+func _feed_key(labels: Array[Label], lines: Array[Bodies.Headline], rows: int, offset: int, width: float, plain: bool) -> Array:
+	var hovered := _hovered_row(labels)
+	return [lines.size(), lines[0].born if not lines.is_empty() else 0.0, rows, offset, width, plain, hovered, _pointer() if hovered >= 0 else Vector2.ZERO]
+
+
+## Whether a feed's labels are refilled this frame: when its key changed, and FEED_REFILL apart
+## otherwise (the fades and a peeked clock drift that little between fills). Filling lays the
+## labels' text out again, the costly part of a frame at fleet scale.
+func _feed_due(which: String, key: Array, real: float) -> bool:
+	if _feed_keys.get(which) == key and real - float(_feed_filled.get(which, -INF)) < FEED_REFILL:
+		return false
+	_feed_keys[which] = key
+	_feed_filled[which] = real
+	return true
 
 
 ## The pointer: the viewport's, or the one a test set.

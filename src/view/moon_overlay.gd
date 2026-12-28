@@ -56,6 +56,8 @@ func track(moons: FleetMoons, fleet: Fleet, camera: Camera3D, substituters: Subs
 		var center := camera.unproject_position(moon.position + shift)
 		var edge := camera.unproject_position(moon.position + shift + camera.global_basis.x * moon.size)
 		_spots.append({"center": center, "radius": maxf(center.distance_to(edge), HIT), "moon": moon, "job": null})
+		if moon.jobs <= 0 or not moons.labelled(moon):
+			continue
 		var jobs := fleet.jobs_on(moon.host)
 		var motes := FleetMoons.motes(moon, moons.time)
 		for index in mini(motes.size(), jobs.size()):
@@ -102,7 +104,7 @@ func tooltip_under(point: Vector2) -> Array[Dictionary]:
 		return Substituters.tooltip(spot["source"])
 	var moon: FleetMoons.Moon = spot["moon"]
 	hover = {"kind": "moon", "id": moon.name}
-	return FleetPanel.host_tooltip(moon.host, _fleet.jobs_on(moon.host).size())
+	return FleetPanel.host_tooltip(moon.host, _fleet.jobs_on(moon.host).size(), moon.shares)
 
 
 func _input(event: InputEvent) -> void:
@@ -131,12 +133,10 @@ func _draw() -> void:
 	var width := 0.0
 	for line in _tooltip:
 		width = maxf(width, font.get_string_size(line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, FleetPanel.TOOLTIP_SIZE).x)
-	var text_size := Vector2(width, row * _tooltip.size())
+	var text_size := Vector2(width + FleetPanel.swatch_width(_tooltip), row * _tooltip.size())
 	var box := Rect2(_tooltip_at + Vector2(14.0, 14.0), text_size + Vector2(14.0, 8.0))
 	box.position.x = minf(box.position.x, get_viewport_rect().size.x - box.size.x - 4.0)
 	box.position.y = minf(box.position.y, get_viewport_rect().size.y - box.size.y - 4.0)
 	draw_rect(box, TOOLTIP)
 	draw_rect(box, Color(DetectionOverlay.ACCENT, 0.6), false, 1.0)
-	for index in _tooltip.size():
-		var line: Dictionary = _tooltip[index]
-		draw_string(font, box.position + Vector2(7.0, row * (index + 1) - 1.0), line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, FleetPanel.TOOLTIP_SIZE, DIM if line["dim"] else TEXT)
+	FleetPanel.draw_tooltip_lines(self, font, box, row, _tooltip)

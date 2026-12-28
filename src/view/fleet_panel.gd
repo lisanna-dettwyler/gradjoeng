@@ -4,9 +4,11 @@
 
 class_name FleetPanel
 extends Control
-## Band along the bottom: one tile per fleet host, a row per architecture, colored by state,
-## a pulsing puck per running job on its host, a glow on tiles whose load just changed, and a header
-## with the counts, a start/finish meter with a sparkline and a heartbeat dot for the feed.
+## Band along the bottom: one tile per fleet host, a row per architecture (wrapping onto more
+## rows once the tiles would get narrower than TILE_MIN_WIDTH, so every host keeps a readable
+## name), colored by state, a pulsing puck per running job on its host, a glow on tiles whose
+## load just changed, and a header with the counts, a start/finish meter with a sparkline, the
+## activity ring's legend when the window has room, and a heartbeat dot for the feed.
 ## Hovering a puck or a tile names it; a click on a tile selects its host.
 
 signal host_selected(name: String)
@@ -17,7 +19,7 @@ const MARGIN := Vector2(14, 8)
 const HEADER := 20.0
 const ROW_LABEL := 52.0
 const TILE := Vector2(64, 36)
-const TILE_MIN_WIDTH := 24.0
+const TILE_MIN_WIDTH := 40.0
 const GAP := 5.0
 const NAME_SIZE := 9
 const ROW_HEIGHT := TILE.y + NAME_SIZE + 8.0
@@ -52,6 +54,9 @@ var _activity := FleetActivity.new()
 var _interval := 5.0
 var _outage := 0.0
 var _tiles: Array[Dictionary] = []
+## Fitted tile names by name and width (_name_text).
+var _names := {}
+const NAME_CACHE := 1024
 var _pucks: Array[Dictionary] = []
 var _tooltip: Array[Dictionary] = []
 var _tooltip_at := Vector2.ZERO
@@ -91,9 +96,13 @@ func activity() -> FleetActivity:
 
 
 ## Band height in pixels; the HUD lifts its bottom feeds by this much. The strip alone until the
-## details are open.
+## details are open; then a row per architecture, more where its tiles wrap.
 func height() -> float:
-	return height_for(_fleet.groups().size() if details else 0)
+	return height_for(rows_of(_fleet, _width()) if details else 0)
+
+
+func _width() -> float:
+	return get_viewport_rect().size.x if is_inside_tree() else 1152.0
 
 
 ## The strip's badges: one per host state present, in the fleet's state order, {state, count, color}.
@@ -135,6 +144,40 @@ static func tile_width(available: float, columns: int) -> float:
 	if columns < 1:
 		return TILE.x
 	return clampf((available + GAP) / columns - GAP, TILE_MIN_WIDTH, TILE.x)
+
+
+## The tiles per row for `count` hosts in `available` pixels: all on one row while each keeps
+## TILE_MIN_WIDTH, else as many rows as that takes, the hosts spread evenly over them.
+static func columns_for(available: float, count: int) -> int:
+	if count < 1:
+		return 0
+	var most := maxi(1, floori((available + GAP) / (TILE_MIN_WIDTH + GAP)))
+	if count <= most:
+		return count
+	return ceili(float(count) / ceili(float(count) / most))
+
+
+static func rows_for(available: float, count: int) -> int:
+	var columns := columns_for(available, count)
+	return ceili(float(count) / columns) if columns > 0 else 0
+
+
+## The rows every architecture's tiles take together in a band `width` wide.
+static func rows_of(fleet: Fleet, width: float) -> int:
+	var rows := 0
+	for group in fleet.groups():
+		rows += maxi(1, rows_for(width - MARGIN.x - ROW_LABEL - MARGIN.x, group["hosts"].size()))
+	return rows
+
+
+## The legend of the moons' activity rings: a swatch and a word per state (down and failed share a colour).
+static func legend() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for state in FleetMoons.ACTIVITY_ORDER:
+		if state == "failed":
+			continue
+		result.append({"state": state, "word": state, "color": FleetMoons.ACTIVITY_COLORS[state]})
+	return result
 
 
 static func fit_text(text: String, font: Font, font_size: int, width: float) -> String:
@@ -298,6 +341,14 @@ static func bounded(lines: Array[Dictionary]) -> Array[Dictionary]:
 	return kept
 
 
+## The room the swatches of a tooltip's lines take (0 without one).
+static func swatch_width(lines: Array[Dictionary]) -> float:
+	for line in lines:
+		if line.has("color"):
+			return BADGE + 5.0
+	return 0.0
+
+
 static func size_text(bytes: int) -> String:
 	if bytes < 1000:
 		return "%d B" % bytes
@@ -314,13 +365,19 @@ func _tooltip_under(mouse: Vector2) -> Array[Dictionary]:
 			return job_tooltip(puck["job"])
 	for tile in _tiles:
 		if tile["rect"].has_point(mouse):
-			return host_tooltip(tile["host"], _fleet.jobs_on(tile["host"]).size())
+			var host: Fleet.Host = tile["host"]
+			var jobs := _fleet.jobs_on(host)
+			return host_tooltip(host, jobs.size(), FleetMoons.activity_shares(host, jobs))
 	return []
 
 
-## Tooltip lines of a host tile: the host, what it does when nothing builds, then what it builds or built last.
-static func host_tooltip(host: Fleet.Host, jobs: int) -> Array[Dictionary]:
+## Tooltip lines of a host tile: the host, its ring's arcs (a swatch, the state and its share
+## each, `ring` the shares when given), what it does when nothing builds, then what it builds or
+## built last.
+static func host_tooltip(host: Fleet.Host, jobs: int, ring: PackedFloat32Array = PackedFloat32Array()) -> Array[Dictionary]:
 	var lines: Array[Dictionary] = [{"text": "%s · %s · %d/%d cpus · %d jobs" % [host.name, host.state, host.cpus_alloc, host.cpus_total, jobs], "dim": false}]
+	for arc in FleetMoons.activity_legend(ring):
+		lines.append({"text": "%s %d%%" % [arc["word"], roundi(arc["share"] * 100.0)], "dim": false, "color": arc["color"]})
 	if host.building_kind != "live" and host.activity:
 		lines.append_array(activity_lines(host.activity, host.activity_kind))
 	if host.building.is_empty():
@@ -341,7 +398,7 @@ func _draw() -> void:
 		var y := top + MARGIN.y + HEADER
 		for group in _fleet.groups():
 			_draw_row(group, y, size.x, now)
-			y += ROW_HEIGHT
+			y += ROW_HEIGHT * maxi(1, rows_for(size.x - MARGIN.x - ROW_LABEL - MARGIN.x, group["hosts"].size()))
 	if _tooltip:
 		_draw_tooltip()
 
@@ -382,6 +439,25 @@ func _draw_header(top: float, width: float, now: float) -> void:
 	draw_circle(Vector2(right - 4.0, baseline - 4.0), 3.0 + (1.5 if now - _fleet.received < BLINK and not stale() else 0.0), dot)
 	if not healthy(now):
 		draw_string(Hud.monospace(), Vector2(right - 14.0 - 500.0, baseline), line["text"], HORIZONTAL_ALIGNMENT_RIGHT, 500.0, 10, line["color"])
+	elif details:
+		_draw_legend(x + SPARK.x + 24.0, right - 14.0, baseline)
+
+
+## The ring legend between `left` and `right` on the baseline, right-aligned, only when it fits.
+func _draw_legend(left: float, right: float, baseline: float) -> void:
+	var font := Hud.monospace()
+	var entries := legend()
+	var width := 0.0
+	for entry in entries:
+		width += BADGE + 4.0 + font.get_string_size(entry["word"], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 10.0
+	if right - left < width:
+		return
+	var x := right - width
+	for entry in entries:
+		draw_rect(Rect2(x, baseline - 8.0, BADGE, BADGE), entry["color"])
+		x += BADGE + 4.0
+		draw_string(font, Vector2(x, baseline), entry["word"], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, DIM)
+		x += font.get_string_size(entry["word"], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 10.0
 
 
 ## The badges from x along the baseline; the x after them.
@@ -424,17 +500,21 @@ static func tiles_of(fleet: Fleet, width: float, top: float) -> Array[Dictionary
 	var y := top + MARGIN.y + HEADER
 	for group in fleet.groups():
 		result.append_array(row_tiles(group["hosts"], width, y))
-		y += ROW_HEIGHT
+		y += ROW_HEIGHT * maxi(1, rows_for(width - MARGIN.x - ROW_LABEL - MARGIN.x, group["hosts"].size()))
 	return result
 
 
-## One row's tiles, a host each, left to right after the row label.
+## An architecture's tiles, a host each, left to right after the row label, wrapping onto the
+## next row (ROW_HEIGHT down) once a row holds columns_for() of them.
 static func row_tiles(hosts: Array, width: float, y: float) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var left := MARGIN.x + ROW_LABEL
-	var tile_w := tile_width(width - left - MARGIN.x, hosts.size())
+	var columns := columns_for(width - left - MARGIN.x, hosts.size())
+	var tile_w := tile_width(width - left - MARGIN.x, columns)
 	for index in hosts.size():
-		result.append({"rect": Rect2(left + index * (tile_w + GAP), y, tile_w, TILE.y), "host": hosts[index]})
+		var row := index / columns if columns > 0 else 0
+		var column := index % columns if columns > 0 else 0
+		result.append({"rect": Rect2(left + column * (tile_w + GAP), y + row * ROW_HEIGHT, tile_w, TILE.y), "host": hosts[index]})
 	return result
 
 
@@ -496,8 +576,19 @@ func _draw_tile(host: Fleet.Host, rect: Rect2, now: float) -> void:
 		var puck_alpha := (0.55 + 0.45 * beat) * (QUIET if quiet else 1.0) * dim
 		draw_circle(center, PUCK + PUCK_PULSE * beat, Color(Palette.PROGRESS, puck_alpha))
 		_pucks.append({"center": center, "job": jobs[index]})
-	draw_string(Hud.monospace(), Vector2(rect.position.x, rect.end.y + NAME_SIZE + 3.0), fit_text(host.name, Hud.monospace(), NAME_SIZE, rect.size.x), HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE, Color(TEXT, alpha))
+	draw_string(Hud.monospace(), Vector2(rect.position.x, rect.end.y + NAME_SIZE + 3.0), _name_text(host.name, rect.size.x), HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE, Color(TEXT, alpha))
 	_tiles.append({"rect": rect, "host": host})
+
+
+## A host's name fitted to its tile, measured once per name and tile width (the band draws every
+## tile every frame).
+func _name_text(name: String, width: float) -> String:
+	var key := "%s|%d" % [name, int(width)]
+	if not _names.has(key):
+		if _names.size() >= NAME_CACHE:
+			_names.clear()
+		_names[key] = fit_text(name, Hud.monospace(), NAME_SIZE, width)
+	return _names[key]
 
 
 func _draw_tooltip() -> void:
@@ -506,12 +597,21 @@ func _draw_tooltip() -> void:
 	var width := 0.0
 	for line in _tooltip:
 		width = maxf(width, font.get_string_size(line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, TOOLTIP_SIZE).x)
-	var text_size := Vector2(width, row * _tooltip.size())
+	var text_size := Vector2(width + swatch_width(_tooltip), row * _tooltip.size())
 	var box := Rect2(_tooltip_at + Vector2(12.0, -text_size.y - 18.0), text_size + Vector2(14.0, 8.0))
 	box.position.x = minf(box.position.x, get_viewport_rect().size.x - box.size.x - 4.0)
 	box.position.y = maxf(box.position.y, 4.0)
 	draw_rect(box, TOOLTIP)
 	draw_rect(box, Color(DetectionOverlay.ACCENT, 0.6), false, 1.0)
-	for index in _tooltip.size():
-		var line: Dictionary = _tooltip[index]
-		draw_string(font, box.position + Vector2(7.0, row * (index + 1) - 1.0), line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, TOOLTIP_SIZE, DIM if line["dim"] else TEXT)
+	draw_tooltip_lines(self, font, box, row, _tooltip)
+
+
+## The lines of a tooltip in its box: a line with a `color` carries a swatch of it before its text.
+static func draw_tooltip_lines(canvas: CanvasItem, font: Font, box: Rect2, row: float, lines: Array[Dictionary]) -> void:
+	for index in lines.size():
+		var line: Dictionary = lines[index]
+		var at := box.position + Vector2(7.0, row * (index + 1) - 1.0)
+		if line.has("color"):
+			canvas.draw_rect(Rect2(at.x, at.y - 8.0, BADGE, BADGE), line["color"])
+			at.x += BADGE + 5.0
+		canvas.draw_string(font, at, line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, TOOLTIP_SIZE, DIM if line["dim"] else TEXT)
