@@ -312,6 +312,7 @@ func attach_controls(panel: ControlsPanel) -> void:
 	_controls = panel
 	add_child(panel)
 	add_child(panel.tab)
+	add_child(panel.handle)
 	add_child(panel.hover_box)
 
 

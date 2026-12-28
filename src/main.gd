@@ -105,11 +105,14 @@ func _ready() -> void:
 	controls_panel.job_picked.connect(_on_job_picked)
 	controls_panel.build_of = _job_build_of
 	hud.attach_controls(controls_panel)
+	controls_panel.set_width(Settings.load_panel_width(ControlsPanel.WIDTH, settings_path))
+	controls_panel.width_changed.connect(func(new_width: float) -> void: Settings.save_panel_width(new_width, settings_path))
 	log_tail.token = options.token
 	log_tail.updated.connect(_on_log)
 	add_child(log_tail)
 	moon_overlay.shields.append(controls_panel)
 	moon_overlay.shields.append(controls_panel.tab)
+	moon_overlay.shields.append(controls_panel.handle)
 	celestial_list = CelestialList.new()
 	celestial_list.visible = false
 	celestial_list.selected.connect(_on_celestial_selected)

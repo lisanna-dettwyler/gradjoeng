@@ -17,6 +17,50 @@ func panel() -> ControlsPanel:
 	return panel_
 
 
+func test_the_handle_drags_the_panels_width_within_the_windows_bounds() -> void:
+	equal([ControlsPanel.clamp_width(100.0, 1152.0), ControlsPanel.clamp_width(400.0, 1152.0), ControlsPanel.clamp_width(2000.0, 1152.0)], [ControlsPanel.MIN_WIDTH, 400.0, 1152.0 * ControlsPanel.MAX_SHARE], "never narrower than MIN_WIDTH nor wider than MAX_SHARE of the window")
+	var panel_ := panel()
+	panel_.visible = true
+	equal([panel_.width, panel_.custom_minimum_size.x, panel_.offset_left], [ControlsPanel.WIDTH, ControlsPanel.WIDTH, -ControlsPanel.WIDTH - ControlsPanel.MARGIN], "WIDTH to start with")
+	panel_.set_width(400.0)
+	equal([panel_.width, panel_.custom_minimum_size.x, panel_.offset_left, panel_.offset_right], [400.0, 400.0, -400.0 - ControlsPanel.MARGIN, -ControlsPanel.MARGIN], "a remembered width lays the panel out again")
+	equal(panel_.tab.offset_right, panel_.offset_left - 2.0, "the tab follows the edge")
+	equal([panel_.handle.offset_left, panel_.handle.offset_right, panel_.handle.visible], [panel_.offset_left - ControlsPanel.HANDLE / 2.0, panel_.offset_left + ControlsPanel.HANDLE / 2.0, true], "the handle sits on the edge")
+	var told: Array[float] = []
+	panel_.width_changed.connect(func(new_width: float) -> void: told.append(new_width))
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.global_position = Vector2(700.0, 300.0)
+	panel_._on_handle_input(press)
+	var motion := InputEventMouseMotion.new()
+	motion.global_position = Vector2(600.0, 310.0)
+	panel_._on_handle_input(motion)
+	equal(panel_.width, 500.0, "a pull to the left widens the panel by the distance")
+	motion.global_position = Vector2(900.0, 310.0)
+	panel_._on_handle_input(motion)
+	equal(panel_.width, ControlsPanel.MIN_WIDTH, "a push past the right edge stops at MIN_WIDTH")
+	motion.global_position = Vector2(650.0, 310.0)
+	panel_._on_handle_input(motion)
+	equal(panel_.width, 450.0)
+	equal(told, [], "nothing told while the drag goes on")
+	var release := InputEventMouseButton.new()
+	release.button_index = MOUSE_BUTTON_LEFT
+	release.pressed = false
+	release.global_position = Vector2(650.0, 310.0)
+	panel_._on_handle_input(release)
+	equal(told, [450.0], "the release tells the owner the width")
+	motion.global_position = Vector2(100.0, 310.0)
+	panel_._on_handle_input(motion)
+	equal(panel_.width, 450.0, "motion without a press moves nothing")
+	panel_.visible = false
+	panel_._on_visibility_changed()
+	check(not panel_.handle.visible, "the handle hides with the panel")
+	panel_.tab.free()
+	panel_.handle.free()
+	panel_.free()
+
+
 func test_panel_shows_badges_selection_and_a_button_per_control() -> void:
 	var panel_ := panel()
 	panel_.refresh(100.0)

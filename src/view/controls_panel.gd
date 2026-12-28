@@ -25,8 +25,16 @@ signal toggled(open: bool)
 signal escaped
 ## A job row clicked: the job's facts (JobFacts.of), after the server was asked to select it.
 signal job_picked(job: Dictionary)
+## The operator let go of the handle: the panel's width now (for the owner to remember).
+signal width_changed(width: float)
 
+## The panel's width to start with; the operator drags its left edge between MIN_WIDTH and
+## MAX_SHARE of the window (the owner remembers the result).
 const WIDTH := 296.0
+const MIN_WIDTH := 220.0
+const MAX_SHARE := 0.6
+## The drag handle's width, centred on the panel's left edge.
+const HANDLE := 8.0
 const MARGIN := 10.0
 ## The tab at the panel's edge: always drawn, it names the keys and opens or closes the panel.
 const TAB_SIZE := Vector2(150.0, 20.0)
@@ -64,6 +72,13 @@ var _reveal_token := ""
 var _reveal_frames := 0
 ## The tab: a sibling of the panel on the HUD (a child would hide with it), placed by _layout_tab().
 var tab: Button
+## The handle on the panel's left edge, a sibling too (the panel container would lay a child out):
+## dragging it widens or narrows the panel, see _on_handle_input.
+var handle: Control
+## The panel's width now: WIDTH, or where the handle was dragged (the owner may set a remembered one).
+var width := WIDTH
+## The pointer's x and the width when the handle was pressed; x below 0 while nothing drags.
+var _drag_from := Vector2(-1.0, 0.0)
 var _title_row := HBoxContainer.new()
 var _badges: Array[Label] = []
 var _cluster := Label.new()
@@ -127,10 +142,11 @@ var status_label := Label.new()
 func _init() -> void:
 	name = "ControlsPanel"
 	add_theme_stylebox_override("panel", _box(FILL, EDGE))
-	custom_minimum_size = Vector2(WIDTH, 0.0)
+	custom_minimum_size = Vector2(width, 0.0)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_layout()
 	_build_tab()
+	_build_handle()
 	visibility_changed.connect(_on_visibility_changed)
 	var scroll := _scroll
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -191,10 +207,27 @@ func _ready() -> void:
 
 func _layout() -> void:
 	set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	offset_left = -WIDTH - MARGIN
+	custom_minimum_size.x = width
+	offset_left = -width - MARGIN
 	offset_right = -MARGIN
 	offset_top = MARGIN
 	offset_bottom = MARGIN + _height
+	_layout_handle()
+
+
+## The width the panel may have in a window `window_width` wide: MIN_WIDTH up to MAX_SHARE of it.
+static func clamp_width(wanted: float, window_width: float) -> float:
+	return clampf(wanted, MIN_WIDTH, maxf(MIN_WIDTH, window_width * MAX_SHARE))
+
+
+## Gives the panel this width (held within the window) and lays it, its tab and its handle again;
+## the lines wrap at the new width on the next draw.
+func set_width(wanted: float) -> void:
+	var window := get_viewport_rect().size.x if is_inside_tree() else 1152.0
+	width = clamp_width(wanted, window)
+	_layout()
+	_layout_tab()
+	_fit()
 
 
 ## The fleet band's height: the panel stops above it.
@@ -223,6 +256,7 @@ func _fit() -> void:
 	if absf(height - _height) > 0.5:
 		_height = height
 		offset_bottom = offset_top + height
+		_layout_handle()
 
 
 func content_height() -> float:
@@ -300,6 +334,7 @@ func _on_visibility_changed() -> void:
 	if not visible and is_inside_tree():
 		get_viewport().gui_release_focus()
 	_layout_tab()
+	_layout_handle()
 
 
 ## The tab: at the window's right edge while the panel is closed, at the panel's left edge (its
@@ -332,6 +367,50 @@ func _layout_tab() -> void:
 	tab.offset_bottom = MARGIN + TAB_SIZE.y
 	tab.offset_right = (offset_left - 2.0) if visible else -MARGIN
 	tab.offset_left = tab.offset_right - TAB_SIZE.x
+
+
+## The handle: a thin strip over the panel's left edge under the tab, the resize cursor on it, a
+## faint line drawn down its middle.
+func _build_handle() -> void:
+	handle = Control.new()
+	handle.name = "ControlsHandle"
+	handle.mouse_filter = Control.MOUSE_FILTER_STOP
+	handle.mouse_default_cursor_shape = Control.CURSOR_HSIZE
+	handle.gui_input.connect(_on_handle_input)
+	handle.draw.connect(_draw_handle)
+	_layout_handle()
+
+
+func _layout_handle() -> void:
+	if handle == null:
+		return
+	handle.visible = visible
+	handle.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	handle.offset_left = offset_left - HANDLE / 2.0
+	handle.offset_right = offset_left + HANDLE / 2.0
+	handle.offset_top = MARGIN + TAB_SIZE.y + 4.0
+	handle.offset_bottom = offset_bottom
+
+
+func _draw_handle() -> void:
+	var lit := _drag_from.x >= 0.0
+	handle.draw_rect(Rect2(HANDLE / 2.0 - 1.0, 0.0, 2.0, handle.size.y), Color(DetectionOverlay.ACCENT, 0.8 if lit else 0.3))
+
+
+## A press on the handle starts a drag and the width follows the pointer (the panel hangs from the
+## window's right edge, so a pull to the left widens it); the release tells the owner the width.
+func _on_handle_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_drag_from = Vector2(event.global_position.x, width)
+		elif _drag_from.x >= 0.0:
+			_drag_from.x = -1.0
+			width_changed.emit(width)
+		handle.queue_redraw()
+		handle.accept_event()
+	elif event is InputEventMouseMotion and _drag_from.x >= 0.0:
+		set_width(_drag_from.y + (_drag_from.x - event.global_position.x))
+		handle.accept_event()
 
 
 static func _tab_box(fill: Color) -> StyleBoxFlat:
