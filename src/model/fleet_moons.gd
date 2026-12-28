@@ -475,6 +475,31 @@ func crowd_of(moon: Moon) -> int:
 	return moon.crowd
 
 
+## The band a moon count falls in, for the camera's auto-fit: 0 up to LABEL_ALL moons, then one
+## band per doubling (17-32, 33-64, 65-128, ...), so the view refits as the fleet grows or
+## shrinks past a doubling and not on every host that comes and goes.
+static func count_band(count: int) -> int:
+	if count <= LABEL_ALL:
+		return 0
+	return ceili(log(float(count)) / log(2.0))
+
+
+## How far the moons reach from the origin by their layout's targets: a pool ring's outer shell,
+## or a worker's anchor plus its orbit shell, plus the moon's own reach (`reach` world units).
+func extent(reach: float = 1.5) -> float:
+	var farthest := 0.0
+	for layout in pool_shells:
+		farthest = maxf(farthest, outer_radius(layout, layout.get("base", RING_BASE)) + reach)
+	for moon in moons.values():
+		if moon.gone:
+			continue
+		if moon.parent and anchors.has(moon.parent):
+			farthest = maxf(farthest, Vector3(anchors[moon.parent]).length() + moon.radius + reach)
+		elif moon.parent.is_empty():
+			farthest = maxf(farthest, moon.pool_radius + reach)
+	return farthest
+
+
 ## Whether the moon's name shows: always in a small crowd (LABEL_ALL at most), else only while
 ## it is busy, hovered or selected.
 func labelled(moon: Moon) -> bool:

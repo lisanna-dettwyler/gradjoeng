@@ -710,6 +710,11 @@ func set_system_box(box: Rect2) -> void:
 	system_box = box
 
 
+## The height the fleet band (or its tab) takes at the window's bottom, as of the last draw.
+func band_inset() -> float:
+	return _inset
+
+
 ## The feed's labels, one per line, newest first. With a width each line is cut to one line of
 ## it with an ellipsis, except the line under the pointer, which shows its whole text wrapped under
 ## its text column. With `markers` each line is led by its tone's glyph (Palette.marker).

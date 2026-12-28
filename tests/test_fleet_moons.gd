@@ -460,3 +460,15 @@ func test_the_crowd_and_the_packed_ring_are_kept_per_moon() -> void:
 	equal(moons.crowd_of(moons.moons["x86-0"]), 5, "the crowd follows the fleet")
 	check(moons.moons["x86-3"].packed.r < 0.0, "a changed ring (the job is gone) is packed again on the next ask")
 	equal(moons.rings(), moons.rings(), "rings() answers the same between updates")
+
+
+func test_the_moons_extent_follows_their_layouts_targets() -> void:
+	var moons := FleetMoons.new()
+	moons.observe(Fleet.parse({"nodes": nodes_named(8, "x86", "x86_64", "x86")}), 0.0)
+	near(moons.extent(), FleetMoons.RING_BASE + 1.5, 1e-5, "one pool ring: its radius plus the reach")
+	moons.set_parents({"x86": "w-a"})
+	var anchors := {"w-a": Vector3(40.0, 0.0, 0.0), "w-b": Vector3(-40.0, 0.0, 0.0)}
+	step_with(moons, 1.0, anchors)
+	var orbit: float = moons.moons["x86-0"].radius
+	near(moons.extent(), 40.0 + orbit + 1.5, 1e-5, "orbiting a worker: its anchor plus the orbit shell, before the moons have moved there")
+	equal(FleetMoons.new().extent(), 0.0, "no moons, no reach")

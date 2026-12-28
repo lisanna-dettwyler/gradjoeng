@@ -21,6 +21,11 @@ const DISTANCE_RANGE := Vector2(6.0, 400.0)
 const PITCH_RANGE := Vector2(-0.2, 1.45)
 const SHAKE := 0.3
 const FIT_WIDTH := 150.0
+## The room an auto-fit leaves around the system (fit_distance), and how thick the system's disc
+## counts on screen beyond its foreshortening (the sun, the glyphs, the tilted orbits): a share
+## of its radius.
+const FIT_MARGIN := 1.12
+const FIT_THICKNESS := 0.12
 
 var yaw := 0.0
 var pitch := PITCH
@@ -28,6 +33,9 @@ var distance := DISTANCE
 var goal_distance := DISTANCE
 ## What the camera looks at: the focus's centre, eased by the focus toward the locked body.
 var anchor := Vector3.ZERO
+## The share of the window's height a band covers at the bottom (0 to 0.9): the view's centre is
+## lifted by half of it (follow), so the look point sits in the middle of what is left.
+var bottom_cut := 0.0
 ## Extra distance while a flight between star systems runs (the camera pulls away and settles).
 var lift := 0.0
 var _time := 0.0
@@ -51,6 +59,30 @@ func look_point() -> Vector3:
 	return anchor
 
 
+## The distance at which the system's disc of `radius` around the look point fits a view of
+## `fov_deg` (vertical) and `aspect` seen from `pitch_` (radians above the disc; the disc is
+## foreshortened to its sine, plus FIT_THICKNESS), with FIT_MARGIN of room, when the bottom
+## `bottom_cut_` of the window (0 to 0.9) is covered by a band (the view's centre lifted over it,
+## see bottom_cut): the tighter of the height and the width, inside DISTANCE_RANGE.
+static func fit_distance(radius: float, fov_deg: float, aspect: float, bottom_cut_: float = 0.0, pitch_: float = PITCH) -> float:
+	var half := tan(deg_to_rad(fov_deg) / 2.0)
+	var usable := 1.0 - clampf(bottom_cut_, 0.0, 0.9)
+	var by_height := radius * (sin(absf(pitch_)) + FIT_THICKNESS) * FIT_MARGIN / (half * usable)
+	var by_width := radius * FIT_MARGIN / (half * maxf(aspect, 0.1))
+	return clampf(maxf(by_height, by_width), DISTANCE_RANGE.x, DISTANCE_RANGE.y)
+
+
+## Slides the camera out (eased, by follow) until the system's disc of `radius` around the look
+## point fits the view, never closer than DISTANCE (the resting framing); `bottom_cut` as for
+## fit_distance. A later wheel or pinch moves the goal as ever. The distance set, for a test or
+## a log.
+func fit_to(radius: float, bottom_cut_: float = 0.0) -> float:
+	var aspect := get_viewport().get_visible_rect().size.aspect() if is_inside_tree() else 16.0 / 9.0
+	var goal := maxf(DISTANCE, fit_distance(radius, fov, aspect, bottom_cut_, pitch) / fit())
+	zoom_to(goal)
+	return goal
+
+
 func follow(shake: float, delta: float) -> void:
 	_time += delta
 	distance = lerpf(distance, goal_distance, 1.0 - exp(-delta / ZOOM_SETTLE))
@@ -58,6 +90,7 @@ func follow(shake: float, delta: float) -> void:
 	var look := look_point()
 	position = look + offset(_time) * (distance + lift) * fit() + jitter
 	look_at(look + jitter, Vector3.UP)
+	v_offset = -bottom_cut * tan(deg_to_rad(fov) / 2.0) * (distance + lift) * fit()
 
 
 ## Unit direction from the look point to the camera at time `at`: the yaw (plus the slow sway) and

@@ -110,6 +110,9 @@ const TREE_EASE := 0.9
 ## PRIME_LINES; the lines after it play their effects.
 const PRIME_LINES := 3
 var focus := Focus.new()
+## What the last auto-fit was for (_auto_fit): the moon count's band, the dispatchers known, the
+## workers' presence and the fleet band's height.
+var _fit_key := []
 ## The open panels in the order they opened: Esc closes the last.
 var panels := PanelStack.new()
 var _press_at := Vector2.INF
@@ -297,6 +300,8 @@ func _process(delta: float) -> void:
 	focus.update(delta, Vector3.ZERO if flat else _focused_position())
 	rig.anchor = focus.centre
 	rig.lift = flight.lift()
+	rig.bottom_cut = 0.0 if flat or TreeLayout.blend > 0.0 else hud.band_inset() / maxf(get_viewport().get_visible_rect().size.y, 1.0)
+	_auto_fit()
 	rig.follow(world.shake, delta)
 	galaxy.position = flight.step(delta)
 	_tree_step(delta)
@@ -328,6 +333,37 @@ func _process(delta: float) -> void:
 ## The current system's bodies on screen as one box (an empty rect while the tree is up or
 ## nothing shows): the sun, the workers, the caches and every moon ring; the HUD's feeds keep
 ## outside it.
+## The camera slides out to hold the whole system when the fleet arrives and whenever its moon
+## count crosses a doubling, its dispatchers are learnt, its workers appear or the fleet band's
+## height changes (so a crowd on one worker never hangs off the edge); never while a body is
+## followed or the tree is up, and a wheel or pinch afterwards moves the camera as ever.
+func _auto_fit() -> void:
+	if fleet_moons == null or flat or TreeLayout.blend > 0.0 or focus.active() or not rig.is_inside_tree():
+		return
+	var key := [FleetMoons.count_band(fleet_moons.moons.size()), fleet_moons.parents.size(), world.workers.is_empty(), roundi(hud.band_inset() / 24.0)]
+	if key == _fit_key:
+		return
+	_fit_key = key
+	if fleet_moons.moons.is_empty():
+		return
+	var radius := system_radius()
+	var goal := rig.fit_to(radius, rig.bottom_cut)
+	print_verbose("auto-fit: %d moons reach %.1f, camera to %.1f" % [fleet_moons.moons.size(), radius, goal])
+
+
+## How far the system reaches from its centre: the sun, the workers and caches with their glyphs,
+## the moons by their layouts' targets.
+func system_radius() -> float:
+	var radius := World.SUN_RADIUS * 1.6
+	for worker in world.workers.values():
+		radius = maxf(radius, Vector3(worker.position).length() + WorldView.WORKER_RADIUS * 2.5)
+	for cache in world.caches.values():
+		radius = maxf(radius, Vector3(cache.position).length() + WorldView.CACHE_RADIUS)
+	if fleet_moons and moon_overlay.visible:
+		radius = maxf(radius, fleet_moons.extent())
+	return radius
+
+
 func _system_box() -> Rect2:
 	if TreeLayout.blend > 0.0 or not rig.is_inside_tree():
 		return Rect2()
