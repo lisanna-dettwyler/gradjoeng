@@ -86,3 +86,45 @@ func test_the_view_draws_a_lane_per_queue_and_hides_the_lane_of_a_queue_that_lef
 	view.draw(world, Vector3(0, 0, 80))
 	check(not lane.visible, "the lane of a queue that left the feed is hidden")
 	view.free()
+
+
+func test_an_empty_queue_is_a_lit_gate_with_its_name_on_the_plate_at_the_caches_label_size() -> void:
+	var script: GDScript = load("res://tests/test_queue_card.gd")
+	var queue: Dictionary = script.feed()["merge_queues"][0]
+	queue["entries"] = []
+	queue["total"] = 0
+	var view := WorldView.new()
+	view._ready()
+	var world := World.new()
+	var bodies := QueueBodies.new()
+	var fleet_ := fleet([queue])
+	bodies.place(fleet_.queues, 0.0)
+	view.queues = fleet_.queues
+	view.queue_bodies = bodies
+	view.draw(world, Vector3(0, 0, 80))
+	var lane: QueueLane = view.lanes["org-a/repo-a"]
+	check(QueueLane.presence(0, 0.0) > QueueLane.presence(3, 0.0), "an empty gate carries a steady light, a filled one rests")
+	check(QueueLane.presence(3, 1.0) > QueueLane.presence(3, 0.0), "the flash adds")
+	equal(lane._gate.emission, Color(Palette.kind("queue"), 1.0), "the gate glows in the queue's colour")
+	check(lane._gate.emission_energy_multiplier >= QueueLane.PRESENCE_EMPTY, "lit while empty")
+	equal(lane._plate.emission, Color(Palette.kind("queue"), 1.0), "so does the plate")
+	for cell in lane._cells:
+		equal(cell.albedo_color, Color(QueueLane.EMPTY, 1.0), "every cell empty")
+	check(lane.get_node("PostL") != null and lane.get_node("PostR") != null and lane.get_node("Plate") != null, "two posts and a plate")
+	var name_label: Label3D = null
+	var depth_label: Label3D = null
+	for label in view.labels._labels:
+		if label.visible and label.text == "proj-a":
+			name_label = label
+		if label.visible and label.text == "0 queued":
+			depth_label = label
+	check(name_label != null, "the project's name is drawn")
+	check(depth_label != null, "and the depth")
+	equal(name_label.modulate.a, 1.0, "the name at full strength")
+	var expected := LabelPool.PIXEL_SIZE * WorldView.CACHE_TEXT * LabelPool.scale_for(name_label.position.distance_to(view.labels.eye), view.labels.reference)
+	check(is_equal_approx(name_label.pixel_size, expected), "at the caches' label size")
+	var plate: Vector3 = lane.transform * Vector3(0, QueueLane.PLATE_AT, 0)
+	check(name_label.position.distance_to(plate) < 0.5, "on the plate: %s vs %s" % [name_label.position, plate])
+	check(depth_label.position.y > lane.position.y, "the depth over the gate")
+	check(depth_label.modulate.a >= 0.85, "the depth at full strength")
+	view.free()

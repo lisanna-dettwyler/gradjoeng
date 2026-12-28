@@ -61,8 +61,9 @@ const BUILDING_SPIN := 2.6
 const BUILDING_RING := 2.3
 const SUBSTITUTER_RADIUS := 1.1
 const SUBSTITUTER_TEXT := 1.0
-## The merge queues' lanes in the band: their radius for the hit test and their text.
-const QUEUE_RADIUS := 1.4
+## The merge queues' gates in the band: their radius for the hit test and their depth's text (the
+## name sits on the gate's plate at the caches' label size).
+const QUEUE_RADIUS := 2.2
 const QUEUE_TEXT := 1.0
 
 var glows := SpriteBatch.new(GLOW_SHADER)
@@ -539,9 +540,10 @@ func _substituters(world: World) -> void:
 		stacks[id].visible = shown.has(id)
 
 
-## The merge queues as lanes in the band beyond the caches: the cells from the head in the
-## entries' state colours, a glow that swells as the queue changes, the depth above and the
-## project beneath; a lane whose queue left the feed is hidden.
+## The merge queues as gates in the band beyond the caches: the cells from the head in the
+## entries' state colours, a glow that swells as the queue changes, the depth over the posts and
+## the project's name on the plate, full strength at the caches' label size whether or not
+## anything is queued; a gate whose queue left the feed is hidden.
 func _queues() -> void:
 	var shown := {}
 	if queue_bodies:
@@ -556,12 +558,15 @@ func _queues() -> void:
 			if queue:
 				for index in mini(queue.entries.size(), QueueLane.SLOTS):
 					colors.append(tint(QueueFacts.color_of(str(queue.entries[index].get("state", "")))))
-			var color := tint(colors[0] if not colors.is_empty() else Palette.kind("queue"))
+			var kind := tint(Palette.kind("queue"))
+			var color: Color = colors[0] if not colors.is_empty() else kind
 			glows.add(at, 1.2 + flash * 1.8, Palette.shade(color, 0.2 + flash * 0.7))
-			_lane(body.id).place(at, flash, colors, QueueLane.SIZE * TreeLayout.radius("queue", QUEUE_RADIUS) / QUEUE_RADIUS)
+			var lane := _lane(body.id)
+			lane.place(at, flash, colors, QueueLane.SIZE * TreeLayout.radius("queue", QUEUE_RADIUS) / QUEUE_RADIUS, kind)
 			var depth := "%d queued" % (maxi(queue.total, queue.entries.size()) if queue else 0) if queue and queue.known else "no read"
-			labels.show_text(depth, at + Vector3.UP * 1.5, Color(color, 0.6 + flash * 0.4), QUEUE_TEXT * 0.85)
-			labels.show_text(body.label, at + Vector3.DOWN * 1.7, Color(Palette.kind("queue"), 0.5 + flash * 0.5), QUEUE_TEXT)
+			labels.show_text(depth, lane.transform * Vector3(0, QueueLane.TOP, 0) + Vector3.UP * 0.6, Color(color, 0.85 + flash * 0.15), QUEUE_TEXT * 0.85)
+			var plate: Vector3 = lane.transform * Vector3(0, QueueLane.PLATE_AT, 0)
+			labels.show_text(body.label, plate + (labels.eye - plate).normalized() * 0.4, LABEL, CACHE_TEXT)
 			shown[body.id] = true
 	for id in lanes:
 		lanes[id].visible = shown.has(id)
