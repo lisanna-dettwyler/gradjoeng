@@ -416,22 +416,14 @@ func test_the_activity_ring_splits_a_host_by_what_its_jobs_do() -> void:
 	near(share_of(moons.moons["a"].shares, "building"), 0.25, 1e-6, "the moon carries its host's shares")
 
 
-func unpack3(value: float) -> Array:
-	var a := floorf(value / 65536.0)
-	var b := floorf((value - a * 65536.0) / 256.0)
-	var c := value - a * 65536.0 - b * 256.0
-	return [int(a), int(b), int(c)]
-
-
-func test_the_ring_shader_reads_the_shares_as_bytes_three_to_a_float() -> void:
-	near(FleetMoons.pack3(1, 2, 3), 65536.0 + 512.0 + 3.0)
-	equal(unpack3(FleetMoons.pack3(255, 0, 128)), [255, 0, 128])
+func test_the_ring_shader_reads_the_shares_as_a_row_of_bytes() -> void:
 	var shares := PackedFloat32Array([0.25, 0.0, 0.25, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0])
-	var packed := FleetMoons.pack_activity(shares, 0.5)
-	equal(unpack3(packed.r), [64, 0, 64], "building and fetching a quarter each")
-	equal(unpack3(packed.g), [0, 0, 0])
-	equal(unpack3(packed.b), [128, 0, 0], "idle a half")
-	equal(unpack3(packed.a), [0, 128, 0], "failed none, the flash a half")
+	var row := FleetMoons.pack_activity(shares, 0.5)
+	equal(row.size(), FleetMoons.ROW_BYTES, "one row of the facts texture")
+	equal(Array(row.slice(0, 10)), [64, 0, 64, 0, 0, 0, 128, 0, 0, 0], "the ten shares as bytes: building and fetching a quarter each, idle a half")
+	equal(row[FleetMoons.FLASH_BYTE], 128, "then the flash as a byte")
+	equal(Array(row.slice(11)), [0, 0, 0, 0, 0], "the rest spare")
+	equal(Array(FleetMoons.pack_activity(PackedFloat32Array([2.0, -1.0]), 3.0).slice(0, 11)), [255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255], "short shares padded, every byte clamped")
 	var legend := FleetMoons.activity_legend(shares)
 	equal(legend.map(func(arc: Dictionary) -> String: return arc["state"]), ["idle", "building", "fetching"], "by share, ties in the ring's order, the empty ones left out")
 	equal(legend[0]["word"], "idle")
@@ -449,7 +441,7 @@ func test_the_crowd_and_the_packed_ring_are_kept_per_moon() -> void:
 	equal(moons.crowd_of(moons.moons["x86-0"]), 20, "after observe: the pool's count")
 	var busy: FleetMoons.Moon = moons.moons["x86-3"]
 	equal(FleetMoons.packed_of(busy), FleetMoons.pack_activity(busy.shares, busy.flash), "packed_of is pack_activity with the flash")
-	check(busy.packed.r >= 0.0, "and the shares stay packed")
+	check(not busy.packed.is_empty(), "and the shares stay packed")
 	busy.flash = 0.0
 	equal(FleetMoons.packed_of(busy), FleetMoons.pack_activity(busy.shares, 0.0), "the flash byte follows the flash")
 	moons.set_parents({"x86": "w-a"})
@@ -458,7 +450,7 @@ func test_the_crowd_and_the_packed_ring_are_kept_per_moon() -> void:
 	moons.observe(Fleet.parse({"nodes": nodes.slice(0, 5)}), 20.0)
 	step_with(moons, 10.0, {"w-a": Vector3(30, 0, 0)})
 	equal(moons.crowd_of(moons.moons["x86-0"]), 5, "the crowd follows the fleet")
-	check(moons.moons["x86-3"].packed.r < 0.0, "a changed ring (the job is gone) is packed again on the next ask")
+	check(moons.moons["x86-3"].packed.is_empty(), "a changed ring (the job is gone) is packed again on the next ask")
 	equal(moons.rings(), moons.rings(), "rings() answers the same between updates")
 
 

@@ -38,6 +38,8 @@ const MOON_RADIUS := 0.5
 const MOTE_RADIUS := 0.09
 ## A moon's activity ring: its sprite's radius over the moon's (the bands sit just outside the limb).
 const ACTIVITY_REACH := 2.0
+## The show environment's tonemap exposure; the activity ring undoes it to keep its colours.
+const SHOW_EXPOSURE := 5.2
 ## A moon's name in a crowd: its text shrinks with the moon, to this share at the least.
 const CROWD_TEXT := 0.7
 const FLEET_MOON_TEXT := 0.85
@@ -83,7 +85,7 @@ var glows := SpriteBatch.new(GLOW_SHADER)
 var bodies := SpriteBatch.new(BODY_SHADER)
 var planets := SpriteBatch.new(PLANET_SHADER)
 var fleet_moons := SpriteBatch.new(MOON_SHADER)
-var activity := SpriteBatch.new(ACTIVITY_SHADER)
+var activity := ActivityBatch.new(ACTIVITY_SHADER)
 var ribbons := RibbonBatch.new(RIBBON_SHADER)
 var links := RibbonBatch.new(LINK_SHADER)
 var comets := SpriteBatch.new(COMET_SHADER, SpriteBatch.strip(Comet.TRAIL_SEGMENTS))
@@ -185,6 +187,7 @@ func _apply_flat() -> void:
 		batch.visible = not flat
 	bodies.material_override.set_shader_parameter("flatness", 1.0 if flat else 0.0)
 	activity.material_override.set_shader_parameter("flatness", 1.0 if flat else 0.0)
+	activity.material_override.set_shader_parameter("exposure", 1.0 if flat else SHOW_EXPOSURE)
 
 
 ## A body's colour as the view shows it: muted in the flat view.
@@ -266,7 +269,7 @@ func _environment() -> WorldEnvironment:
 	environment.sky = Sky.new()
 	environment.sky.sky_material = sky_material
 	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
-	environment.tonemap_exposure = 5.2
+	environment.tonemap_exposure = SHOW_EXPOSURE
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = AMBIENT
 	environment.ambient_light_energy = 0.35
@@ -746,9 +749,9 @@ func _vms(world: World) -> void:
 			labels.show_text(world.names[moon.job_id], moon.position + Vector3.UP * 0.8, Color(LABEL, alpha), EVALUATION_TEXT * 0.8)
 
 
-## What a moon's activity ring shows (the ring shader's instance facts): the host's shares by
+## What a moon's activity ring shows (its row in the ring shader's facts): the host's shares by
 ## state as arcs and the burst of a state change (the flash, fading), packed as the shader reads them.
-static func activity_of(moon: FleetMoons.Moon) -> Color:
+static func activity_of(moon: FleetMoons.Moon) -> PackedByteArray:
 	return FleetMoons.packed_of(moon)
 
 
@@ -781,7 +784,7 @@ func _fleet_moons(moons: FleetMoons) -> void:
 			if detailed and moon.jobs > 0:
 				for mote in FleetMoons.motes(moon, moons.time):
 					bodies.add(mote, MOTE_RADIUS * 1.5 * moon.scale, Color(Palette.PROGRESS, alpha), Color(0.3, 0, 0, 0))
-		activity.add(moon.position, size * ACTIVITY_REACH, Color(tint(color), alpha), activity_of(moon))
+		activity.add_ring(moon.position, size * ACTIVITY_REACH, Color(tint(color), alpha), activity_of(moon))
 		if detailed:
 			var label := Color(color if moon.lit > FleetMoons.BUSY_LIT else LABEL, alpha * (0.45 + 0.55 * moon.lit))
 			labels.show_text(moon.name, moon.position + Vector3.DOWN * (size + 0.7), label, FLEET_MOON_TEXT * lerpf(CROWD_TEXT, 1.0, moon.scale))

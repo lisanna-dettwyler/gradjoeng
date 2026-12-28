@@ -31,10 +31,11 @@ func test_a_fleet_moon_wears_an_activity_ring_and_solid_motes_and_no_glow() -> v
 	moon.flash = 0.5
 	moon.shares = PackedFloat32Array([0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0])
 	var facts := WorldView.activity_of(moon)
-	equal(facts, FleetMoons.pack_activity(moon.shares, 0.5), "the shares and the flash, packed for the ring shader")
+	equal(facts, FleetMoons.pack_activity(moon.shares, 0.5), "the shares and the flash, packed as the ring shader's row of bytes")
 	var view := WorldView.new()
 	view._ready()
 	check(view.activity.get_parent() == view and view.activity.visible, "the ring batch is the view's")
+	check(view.activity is ActivityBatch, "a batch that carries the rings' facts")
 	var world := World.new()
 	view.draw(world, Vector3(0, 0, 80))
 	var glows_alone: int = view.glows._count
@@ -48,8 +49,64 @@ func test_a_fleet_moon_wears_an_activity_ring_and_solid_motes_and_no_glow() -> v
 	view.draw(world, Vector3(0, 0, 80), moons)
 	equal(view.activity._count, 1, "one ring for the moon")
 	equal(view.activity.multimesh.visible_instance_count, 1, "and it is committed to the mesh")
+	equal(view.activity.rings(), 1)
+	equal(view.activity.row_of(0), facts, "the ring's row of facts is the moon's shares and flash")
+	var material: ShaderMaterial = view.activity.material_override
+	equal(material.get_shader_parameter("facts"), view.activity.facts, "the facts texture is the ring shader's")
+	equal(view.activity.facts.get_width(), ActivityBatch.ROW_TEXELS)
+	check(view.activity.facts.get_height() >= 1, "a row per ring at least")
+	equal(Array(view.activity.facts.get_image().get_data().slice(0, FleetMoons.ROW_BYTES)), Array(facts), "row 0 of the texture holds the moon's facts")
 	equal(view.glows._count, glows_alone, "no glow for the moon, its motes or its selection")
 	equal(view.bodies._count, bodies_alone + 2, "a solid mote per running job")
+	view.free()
+
+
+func test_the_activity_ring_undoes_the_show_environment_exposure_and_keeps_its_colours_flat() -> void:
+	var view := WorldView.new()
+	view._ready()
+	var material: ShaderMaterial = view.activity.material_override
+	near(view._show_environment.tonemap_exposure, WorldView.SHOW_EXPOSURE, 1e-5, "the show environment's exposure is the view's constant")
+	near(material.get_shader_parameter("exposure"), WorldView.SHOW_EXPOSURE, 1e-5, "the ring divides by it, so its arcs reach the tonemapper at the palette's strength")
+	equal(material.get_shader_parameter("flatness"), 0.0)
+	view.set_flat(true)
+	equal(material.get_shader_parameter("exposure"), 1.0, "the flat view's environment has no exposure")
+	equal(material.get_shader_parameter("flatness"), 1.0)
+	view.set_flat(false)
+	near(material.get_shader_parameter("exposure"), WorldView.SHOW_EXPOSURE, 1e-5)
+	view.free()
+
+
+func test_the_rings_facts_keep_a_row_per_moon_and_grow_with_the_fleet() -> void:
+	var view := WorldView.new()
+	view._ready()
+	var world := World.new()
+	var moons := FleetMoons.new()
+	moons.pools = ["x86"] as Array[String]
+	var count := 70
+	for index in count:
+		var moon := FleetMoons.Moon.new()
+		moon.name = "host-%d" % index
+		moon.pool = "x86"
+		moon.alpha = 1.0
+		moon.shares = PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0])
+		moon.shares[index % 10] = 0.5
+		moon.flash = float(index) / count
+		moons.moons[moon.name] = moon
+	view.draw(world, Vector3(0, 0, 80), moons)
+	equal(view.activity.rings(), count, "a ring per moon")
+	check(view.activity.facts.get_height() >= count, "the facts texture has a row for each")
+	var data := view.activity.facts.get_image().get_data()
+	var drawn := 0
+	for moon in moons.moons.values():
+		var row := data.slice(drawn * FleetMoons.ROW_BYTES, (drawn + 1) * FleetMoons.ROW_BYTES)
+		equal(row, FleetMoons.pack_activity(moon.shares, moon.flash), "row %d is %s's" % [drawn, moon.name])
+		drawn += 1
+	var texture := view.activity.facts
+	view.draw(world, Vector3(0, 0, 80), moons)
+	check(view.activity.facts == texture, "the same texture is updated while the fleet keeps its size")
+	moons.moons.clear()
+	view.draw(world, Vector3(0, 0, 80), moons)
+	equal(view.activity.rings(), 0, "no moons, no rings")
 	view.free()
 
 

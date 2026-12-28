@@ -94,9 +94,9 @@ class Moon:
 	var gone := false
 	var jobs := 0
 	## The host's shares by state (ACTIVITY_ORDER), summing to 1; and the shares packed for the
-	## ring shader without the flash (packed_of; a negative red means not packed yet).
+	## ring shader as its row of bytes (packed_of; empty means not packed yet).
 	var shares := PackedFloat32Array()
-	var packed := Color(-1.0, 0.0, 0.0, 0.0)
+	var packed := PackedByteArray()
 	## The moons in its pool, and the moons sharing its ring or orbit now (crowd_of).
 	var pool_crowd := 1
 	var crowd := 1
@@ -301,7 +301,7 @@ func observe(fleet: Fleet, now: float) -> void:
 			var shares := activity_shares(host, jobs)
 			if shares != moon.shares:
 				moon.shares = shares
-				moon.packed = Color(-1.0, 0.0, 0.0, 0.0)
+				moon.packed = PackedByteArray()
 			var building := host.building_kind == "live" and not host.building.is_empty()
 			moon.target_lit = 1.0 if building or moon.jobs > 0 else IDLE_LIT
 			if moon.gone:
@@ -628,30 +628,30 @@ static func activity_shares(host: Fleet.Host, jobs: Array) -> PackedFloat32Array
 	return shares
 
 
-## Three bytes as one float (exact below 2^24), the ring shader's packing.
-static func pack3(a: int, b: int, c: int) -> float:
-	return float(clampi(a, 0, 255) * 65536 + clampi(b, 0, 255) * 256 + clampi(c, 0, 255))
+## The ring shader's row of facts for a moon: ROW_BYTES bytes, the ten shares (ACTIVITY_ORDER)
+## as bytes, then the flash as a byte, the rest spare; the shader reads the row from the rings'
+## facts texture (ActivityBatch), which arrives exact on every renderer.
+const ROW_BYTES := 16
+const FLASH_BYTE := 10
 
 
-## The ring shader's instance facts for a moon: its ten shares as bytes, three to a float
-## (x: building, running, fetching · y: copying, uploading, waiting · z: idle, drain, down ·
-## w: failed, the flash as a byte, a spare byte).
-static func pack_activity(shares: PackedFloat32Array, flash: float) -> Color:
-	var bytes := PackedInt32Array()
+static func pack_activity(shares: PackedFloat32Array, flash: float) -> PackedByteArray:
+	var row := PackedByteArray()
+	row.resize(ROW_BYTES)
+	row.fill(0)
 	for index in ACTIVITY_ORDER.size():
-		bytes.append(roundi(clampf(shares[index] if index < shares.size() else 0.0, 0.0, 1.0) * 255.0))
-	return Color(pack3(bytes[0], bytes[1], bytes[2]), pack3(bytes[3], bytes[4], bytes[5]), pack3(bytes[6], bytes[7], bytes[8]),
-		pack3(bytes[9], roundi(clampf(flash, 0.0, 1.0) * 255.0), 0))
+		row[index] = roundi(clampf(shares[index] if index < shares.size() else 0.0, 0.0, 1.0) * 255.0)
+	row[FLASH_BYTE] = roundi(clampf(flash, 0.0, 1.0) * 255.0)
+	return row
 
 
 ## pack_activity for a moon: its shares packed once per change (on the first ask), the flash
-## byte added each time.
-static func packed_of(moon: Moon) -> Color:
-	if moon.packed.r < 0.0:
+## byte written each time.
+static func packed_of(moon: Moon) -> PackedByteArray:
+	if moon.packed.is_empty():
 		moon.packed = pack_activity(moon.shares, 0.0)
-	var result := moon.packed
-	result.a += float(roundi(clampf(moon.flash, 0.0, 1.0) * 255.0) * 256)
-	return result
+	moon.packed[FLASH_BYTE] = roundi(clampf(moon.flash, 0.0, 1.0) * 255.0)
+	return moon.packed
 
 
 ## The states a host is in, for a legend or a hover: [{state, word, share, color}] by share,
