@@ -17,6 +17,11 @@ const RESULTS := 12
 ## The toggle's key and the panel's own key; every action carries its key from the server.
 const KEY_ARMED := "A"
 const KEY_PANEL := "C"
+## The console's own keys, bound whatever is shown (main.gd's key map, the README's table): ARMED,
+## the fleet band, the controls panel, the flat view, the feeds over the tree, the list, the moons,
+## quit and copy. A control the server spells with one of them yields: the key keeps its meaning,
+## the control keeps its button and loses its key.
+const GLOBAL_KEYS := {"A": "ARMED", "B": "fleet band", "C": "controls panel", "F": "flat view", "G": "feeds over the tree", "L": "list", "M": "moons", "Q": "quit", "Y": "copy"}
 
 
 ## One control: the dashboard's own key and label, what it needs selected, whether the server arms it
@@ -39,7 +44,7 @@ class Action:
 	var prompt := ""
 
 	func caption() -> String:
-		return "%s  %s" % [key, label]
+		return "%s  %s" % [key, label] if key else label
 
 
 ## A group of controls for one kind of body: `moon` (a fleet host; the default), `worker`,
@@ -153,6 +158,8 @@ static func parse(snapshot: Variant) -> Controls:
 			var action := Action.new()
 			action.id = _text(entry.get("id"))
 			action.key = _text(entry.get("key")).to_upper()
+			if GLOBAL_KEYS.has(action.key):
+				action.key = ""
 			action.label = _text(entry.get("label"))
 			action.needs = _text(entry.get("needs"))
 			action.two_press = _flag(entry.get("two_press", false))

@@ -18,8 +18,8 @@ static func autovon(more: Dictionary = {}) -> Dictionary:
 static func group() -> Dictionary:
 	return {"id": "autovon", "title": "AUTOVON", "kind": "queue", "lines": ["org-a/repo-a · main", "picked #42 fix the thing · rebase"], "controls": [
 		{"id": "mq_status", "key": "I", "label": "queue status (depth · target · last bump)", "needs": "queue", "two_press": false, "mutates": false, "enabled": true, "hint": ""},
-		{"id": "mq_bump", "key": "F", "label": "FLASH OVERRIDE #42 fix the thing: first in line", "needs": "queue_pr", "two_press": false, "mutates": true, "enabled": false, "hint": "ARMED off"},
-		{"id": "mq_merge", "key": "M", "label": "DIRECT MERGE #42 fix the thing (bypass the queue)", "needs": "queue_pr", "two_press": false, "mutates": true, "elevated": true, "enabled": false, "hint": "ARMED off"}]}
+		{"id": "mq_bump", "key": "J", "label": "FLASH OVERRIDE #42 fix the thing: first in line", "needs": "queue_pr", "two_press": false, "mutates": true, "enabled": false, "hint": "ARMED off"},
+		{"id": "mq_merge", "key": "D", "label": "DIRECT MERGE #42 fix the thing (bypass the queue)", "needs": "queue_pr", "two_press": false, "mutates": true, "elevated": true, "enabled": false, "hint": "ARMED off"}]}
 
 
 static func snapshot() -> Dictionary:
@@ -113,13 +113,13 @@ func test_a_lane_click_picks_the_entry_and_the_server_takes_it_with_the_queue() 
 	# an entry control on the picked entry arms at once; a changed pick is selected first
 	controls.armed = true
 	desk._gate_armed()
-	equal(desk.press("m", 102.0), {"path": "/control/arm", "body": {"control": "mq_merge"}})
+	equal(desk.press("d", 102.0), {"path": "/control/arm", "body": {"control": "mq_merge"}})
 	desk.answer("/control/arm", true, {"control": "mq_merge", "target": "org-a/repo-a#43", "confirm": "DIRECT MERGE #43 add a thing on org-a/repo-a: rebase onto main, bypassing the merge queue · CLEAN, APPROVED",
 		"runs": "gh pr merge 43 --repo org-a/repo-a --rebase", "seconds": 10.0}, 102.5)
 	equal([desk.pending.id, desk.pending.runs], ["mq_merge", "gh pr merge 43 --repo org-a/repo-a --rebase"])
 	desk.cancel(103.0)
 	desk.pick = {"id": "org-a/repo-a", "number": 42, "title": "fix the thing", "state": "LOCKED", "position": 1}
-	equal(desk.press("f", 104.0), {"path": "/control/select", "body": {"kind": "queue", "id": "org-a/repo-a", "name": "proj-a", "pr": 42, "title": "fix the thing", "state": "LOCKED", "position": 1}})
+	equal(desk.press("j", 104.0), {"path": "/control/select", "body": {"kind": "queue", "id": "org-a/repo-a", "name": "proj-a", "pr": 42, "title": "fix the thing", "state": "LOCKED", "position": 1}})
 
 
 func test_the_panel_draws_the_autovon_card_and_a_lane_click_sends_the_pick() -> void:
@@ -136,7 +136,7 @@ func test_the_panel_draws_the_autovon_card_and_a_lane_click_sends_the_pick() -> 
 	var group_card: FactCard = panel.group_cards["autovon"]
 	check(group_card.visible)
 	equal(group_card.card["caption"]["name"], "AUTOVON")
-	equal(panel.button_captions(), PackedStringArray(["I  queue status (depth · target · last bump)", "F  FLASH OVERRIDE #42 fix the thing: first in line", "M  DIRECT MERGE #42 fix the thing (bypass the queue)"]))
+	equal(panel.button_captions(), PackedStringArray(["I  queue status (depth · target · last bump)", "J  FLASH OVERRIDE #42 fix the thing: first in line", "D  DIRECT MERGE #42 fix the thing (bypass the queue)"]))
 	check(panel.card.visible and panel.card.card["caption"]["name"] == "proj-a")
 	equal(panel.card.card["rows"][0]["items"].map(func(tile: Dictionary) -> bool: return tile["outline"]), [true, false, false], "the server's pick (#42, the head) is outlined")
 	var sent: Array = []

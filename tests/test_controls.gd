@@ -32,6 +32,36 @@ static func snapshot() -> Dictionary:
 		"polled_at": 999.0, "poll_error": "", "log_seq": 2, "alerts": 0}
 
 
+## The control server's letters as this console expects them, group by group. None is a key of the
+## console's own (Controls.GLOBAL_KEYS), none repeats within a group, and the groups shown together
+## on one body share none: SERVER and HEAL on the sun, WORKER with SCALING or EXEC HOST on a worker.
+const SERVER_KEYS := {
+	"fleet": "DUIXKH", "scale": "UDNXPRZ", "exec": "STHZ", "evaluation": "IRK", "build": "RKS", "worker": "IV",
+	"exec_job": "IVKS", "server": "IVSTPRZX", "heal": "HUDON", "autovon": "IHVONJEXTD"}
+const TOGETHER := [["server", "heal"], ["worker", "scale"], ["worker", "exec"]]
+
+
+func test_the_consoles_own_keys_are_never_a_groups_and_the_servers_letters_clash_with_none() -> void:
+	equal(Controls.GLOBAL_KEYS.keys(), ["A", "B", "C", "F", "G", "L", "M", "Q", "Y"], "the console's own keys: ARMED, the band, the panel, flat, the feeds, the list, the moons, quit, copy")
+	for group in SERVER_KEYS:
+		var letters: String = SERVER_KEYS[group]
+		for index in letters.length():
+			var letter := letters[index]
+			check(not Controls.GLOBAL_KEYS.has(letter), "%s spells %s, a key of the console's own" % [group, letter])
+			check(letters.count(letter) == 1, "%s spells %s twice" % [group, letter])
+	for pair in TOGETHER:
+		for index in SERVER_KEYS[pair[0]].length():
+			var letter: String = SERVER_KEYS[pair[0]][index]
+			check(not SERVER_KEYS[pair[1]].contains(letter), "%s and %s share %s on one body" % [pair[0], pair[1], letter])
+	var controls := Controls.parse({"groups": [{"id": "autovon", "title": "AUTOVON", "kind": "queue", "controls": [
+		{"id": "mq_bump", "key": "F", "label": "FLASH OVERRIDE", "needs": "queue_pr", "mutates": true, "enabled": true},
+		{"id": "mq_status", "key": "I", "label": "queue status", "needs": "queue", "enabled": true}]}]})
+	var actions := controls.groups[0].actions
+	equal([actions[0].key, actions[1].key], ["", "I"], "a group key of the console's own yields: the control keeps its button and loses its key")
+	equal([actions[0].caption(), actions[1].caption()], ["FLASH OVERRIDE", "I  queue status"])
+	equal(controls.by_key("F", "queue"), null, "so the key reaches the console's own binding")
+
+
 func test_parse_reads_the_server_state() -> void:
 	var controls := Controls.parse(snapshot())
 	check(controls.known(), "a parsed snapshot is an answer")
