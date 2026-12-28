@@ -499,6 +499,16 @@ func _on_controls(snapshot: Controls) -> void:
 	controls = snapshot
 	controls_panel.desk.update(snapshot)
 	_control_news()
+	_queue_modes()
+
+
+## Each gate's mode from the console (QueueFacts.mode_of), read once per snapshot, never a frame.
+func _queue_modes() -> void:
+	view.queue_modes.clear()
+	for body in queue_bodies.ordered():
+		var mode := QueueFacts.mode_of(controls.autovon, controls.armed, body.id)
+		if mode:
+			view.queue_modes[body.id] = mode
 
 
 func _on_control_request(path: String, body: Dictionary) -> void:

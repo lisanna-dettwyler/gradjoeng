@@ -120,7 +120,7 @@ func test_a_merged_entry_warps_through_the_gate_a_removed_one_drops_out_and_an_u
 	var merged: QueueBodies.Ship = body.ships[numbers[0]]
 	var removed: QueueBodies.Ship = body.ships[numbers[2]]
 	var stays: QueueBodies.Ship = body.ships[numbers[1]]
-	equal([merged.fate, removed.fate, stays.fate, Array(body.line), stays.slot, body.pulse, body.warped, body.dropped], ["warp", "drop", "", [numbers[1]], 0, 1.0, 1, 1])
+	equal([merged.fate, removed.fate, stays.fate, Array(body.line), stays.slot, body.pulse, body.sputter, body.warped, body.dropped], ["warp", "drop", "", [numbers[1]], 0, 1.0, 1.0, 1, 1])
 	equal([merged.pr_state, merged.merged_at, removed.pr_state], ["merged", "2026-01-01T01:00:00Z", "open"])
 	var merged_from := merged.at
 	var removed_from := removed.at
@@ -130,11 +130,11 @@ func test_a_merged_entry_warps_through_the_gate_a_removed_one_drops_out_and_an_u
 	var slid := removed.at - removed_from
 	check(absf(slid.dot(outward)) < 0.01 and Vector2(slid.x, slid.z).length() > 0.5, "the removed ship slides out sideways")
 	check(removed.alpha() < 1.0 and removed.at.y < removed_from.y, "fading and sinking")
-	check(body.pulse < 1.0, "the gate's pulse fades")
+	check(body.pulse < 1.0 and body.sputter < 1.0, "the gate's pulse and sputter fade")
 	var through := QueueBodies.fate_position(merged_from, gate, outward, "warp", 1.0)
 	var ring := QueueBodies.ring_of(gate)
 	check((through - ring).dot(outward) < 0.0 and is_equal_approx(through.distance_to(ring), QueueBodies.WARP_REACH), "a warp ends past the ring, toward the sun")
-	check(is_equal_approx(QueueBodies.SHIP_LIFT, QueueLane.RING_AT * QueueLane.SIZE), "the line starts at the ring the view draws")
+	check(is_equal_approx(QueueBodies.SHIP_LIFT, WarpGate.RING_AT * WarpGate.SIZE), "the line starts at the ring the view draws")
 	for _i in 60:
 		bodies.tick(0.05)
 	equal(body.ships.keys(), [numbers[1]], "both are gone once their leaving is done")
@@ -183,16 +183,16 @@ func test_the_view_draws_a_lane_per_queue_and_hides_the_lane_of_a_queue_that_lef
 	view.queues = fleet_.queues
 	view.queue_bodies = bodies
 	view.draw(world, Vector3(0, 0, 80))
-	equal(view.lanes.keys(), ["org-a/repo-a"], "a lane per queue")
-	var lane: QueueLane = view.lanes["org-a/repo-a"]
+	equal(view.gates.keys(), ["org-a/repo-a"], "a gate per queue")
+	var lane: WarpGate = view.gates["org-a/repo-a"]
 	check(lane.visible)
 	equal(lane.position, bodies.position_of("org-a/repo-a"))
-	equal(lane._cells.size(), QueueLane.SLOTS)
+	equal(lane._cells.size(), WarpGate.SLOTS)
 	equal(lane._cells[0].albedo_color, Color(QueueFacts.color_of("LOCKED"), 1.0), "the head cell wears the head's state colour")
 	equal(lane._cells[1].albedo_color, Color(QueueFacts.color_of("AWAITING_CHECKS"), 1.0))
 	equal(lane._cells[2].albedo_color, Color(QueueFacts.color_of("UNMERGEABLE"), 1.0))
-	equal(lane._cells[3].albedo_color, Color(QueueLane.EMPTY, 1.0), "the rest are empty")
-	check(QueueLane.lit(0, true, 1.0) > QueueLane.lit(1, true, 1.0) and QueueLane.lit(1, true, 0.0) > QueueLane.lit(4, false, 0.0), "the head is brightest, an empty cell dimmest")
+	equal(lane._cells[3].albedo_color, Color(WarpGate.EMPTY, 1.0), "the rest are empty")
+	check(WarpGate.lit(0, true, 1.0) > WarpGate.lit(1, true, 1.0) and WarpGate.lit(1, true, 0.0) > WarpGate.lit(4, false, 0.0), "the head is brightest, an empty cell dimmest")
 	equal(view.ship_nodes.size(), 3, "a ship per queued pull request")
 	var head: Dictionary = fleet_.queues[0].entries[0]
 	var head_id := QueueBodies.ship_id("org-a/repo-a", int(head["number"]))
@@ -205,11 +205,15 @@ func test_the_view_draws_a_lane_per_queue_and_hides_the_lane_of_a_queue_that_lef
 		if label.visible and label.text == "#%d" % int(head["number"]):
 			number_label = label
 	check(number_label != null, "its number beneath")
-	check(QueueLane.shimmer(0.0, 1.0) > QueueLane.shimmer(0.0, 0.0), "a warp's pulse lifts the portal's light")
 	bodies.bodies["org-a/repo-a"].pulse = 1.0
 	view.draw(world, Vector3(0, 0, 80))
-	check(lane._ring.emission_energy_multiplier > QueueLane.presence(3, 0.0) + QueueLane.PULSE_LIGHT - 0.01 and lane._ring_node.scale.x > 1.3, "the ring lights and swells on a warp")
-	check(lane.get_node("Ring") != null and lane.get_node("Portal") != null, "a ring and a portal between the posts")
+	check(lane._ring.emission_energy_multiplier > WarpGate.presence(3, 0.0) + WarpGate.PULSE_LIGHT - 0.01 and lane._hub.scale.x > 1.3, "the hub lights and swells on a warp")
+	check(lane._burst_node.visible and is_equal_approx(float(lane._portal.get_shader_parameter("pulse")), 1.0), "the shock ring shows and the portal flares")
+	equal(lane._portal.get_shader_parameter("activity"), WarpGate.activity_of("merging", 3), "the head is merging: the gate at full activity")
+	check(lane.get_node("Hub") != null and lane.get_node("Portal") != null and lane.get_node("Segments") != null, "a hub ring, a portal and segments between the pylons")
+	view.queue_modes["org-a/repo-a"] = "paused"
+	view.draw(world, Vector3(0, 0, 80))
+	equal(lane._portal.get_shader_parameter("tint"), WarpGate.WARN, "the console's mode wins: paused is amber")
 	bodies.place([], 1.0)
 	view.queues = []
 	view.draw(world, Vector3(0, 0, 80))
@@ -232,15 +236,16 @@ func test_an_empty_queue_is_a_lit_gate_with_its_name_on_the_plate_at_the_caches_
 	view.queues = fleet_.queues
 	view.queue_bodies = bodies
 	view.draw(world, Vector3(0, 0, 80))
-	var lane: QueueLane = view.lanes["org-a/repo-a"]
-	check(QueueLane.presence(0, 0.0) > QueueLane.presence(3, 0.0), "an empty gate carries a steady light, a filled one rests")
-	check(QueueLane.presence(3, 1.0) > QueueLane.presence(3, 0.0), "the flash adds")
+	var lane: WarpGate = view.gates["org-a/repo-a"]
+	check(WarpGate.presence(0, 0.0) > WarpGate.presence(3, 0.0), "an empty gate carries a steady light, a filled one rests")
+	check(WarpGate.presence(3, 1.0) > WarpGate.presence(3, 0.0), "the flash adds")
 	equal(lane._gate.emission, Color(Palette.kind("queue"), 1.0), "the gate glows in the queue's colour")
-	check(lane._gate.emission_energy_multiplier >= QueueLane.PRESENCE_EMPTY, "lit while empty")
+	check(lane._gate.emission_energy_multiplier >= WarpGate.PRESENCE_EMPTY, "lit while empty")
 	equal(lane._plate.emission, Color(Palette.kind("queue"), 1.0), "so does the plate")
 	for cell in lane._cells:
-		equal(cell.albedo_color, Color(QueueLane.EMPTY, 1.0), "every cell empty")
-	check(lane.get_node("PostL") != null and lane.get_node("PostR") != null and lane.get_node("Plate") != null, "two posts and a plate")
+		equal(cell.albedo_color, Color(WarpGate.EMPTY, 1.0), "every cell empty")
+	check(lane.get_node("PylonL") != null and lane.get_node("PylonR") != null and lane.get_node("Plate") != null, "two pylons and a plate")
+	equal(lane._portal.get_shader_parameter("activity"), WarpGate.activity_of("idle", 0), "nothing queued: idle")
 	var name_label: Label3D = null
 	var depth_label: Label3D = null
 	for label in view.labels._labels:
@@ -253,8 +258,86 @@ func test_an_empty_queue_is_a_lit_gate_with_its_name_on_the_plate_at_the_caches_
 	equal(name_label.modulate.a, 1.0, "the name at full strength")
 	var expected := LabelPool.PIXEL_SIZE * WorldView.CACHE_TEXT * LabelPool.scale_for(name_label.position.distance_to(view.labels.eye), view.labels.reference)
 	check(is_equal_approx(name_label.pixel_size, expected), "at the caches' label size")
-	var plate: Vector3 = lane.transform * Vector3(0, QueueLane.PLATE_AT, 0)
+	var plate: Vector3 = lane.transform * Vector3(0, WarpGate.PLATE_AT, 0)
 	check(name_label.position.distance_to(plate) < 0.5, "on the plate: %s vs %s" % [name_label.position, plate])
 	check(depth_label.position.y > lane.position.y, "the depth over the gate")
 	check(depth_label.modulate.a >= 0.85, "the depth at full strength")
 	view.free()
+
+
+func test_the_gate_is_built_of_pylons_rings_a_portal_emitters_markers_and_lights_that_move_with_the_mode() -> void:
+	var gate := WarpGate.new()
+	var at := Vector3(12.0, 17.0, -38.0)
+	for part in ["PylonL", "PylonR", "CapL", "CapR", "StrutL", "BraceR", "Hub", "Segments", "Counter", "Running", "Portal", "Burst", "Plate", "Rail", "PortalLight", "LampL", "LampR"]:
+		check(gate.get_node(part) != null, "the gate has a %s" % part)
+	for index in WarpGate.EMITTERS:
+		check(gate.get_node("Emitter%d" % index) != null and gate.get_node("Spoke%d" % index) != null)
+	for index in WarpGate.MARKERS:
+		check(gate.get_node("Marker%d" % index) != null)
+	equal(gate.get_node("Segments").get_child_count(), WarpGate.SEGMENTS)
+	equal(gate.get_node("Counter").get_child_count(), WarpGate.COUNTER_SEGMENTS)
+	equal(gate.get_node("Running").get_child_count(), WarpGate.RUNNING)
+	equal(gate._lights.size(), WarpGate.MAX_LIGHTS, "the lights are capped")
+	gate.place(at, 0.0, [], WarpGate.SIZE, Color.WHITE, 0.0, 0.0, 0.0, "idle", 10.0)
+	check(gate._portal_light.visible and gate.get_node("Segments").visible, "near: the lights and the small parts are on")
+	gate.place(at, 0.0, [], WarpGate.SIZE, Color.WHITE, 0.0, 0.0, 0.0, "idle", WarpGate.LOD_FAR + 1.0)
+	check(not gate._portal_light.visible and not gate._lamp_l.visible and not gate.get_node("Segments").visible and not gate.get_node("Marker0").visible, "far: they switch off")
+	gate.place(at, 0.0, [], WarpGate.SIZE, Color.WHITE, 0.0, 0.0, 0.0, "idle", 10.0)
+	var idle := gate._portal_light.light_energy
+	gate.place(at, 0.0, [Color.RED], WarpGate.SIZE, Color.WHITE, 0.0, 0.0, 0.0, "queued", 10.0)
+	var queued := gate._portal_light.light_energy
+	gate.place(at, 0.0, [Color.RED], WarpGate.SIZE, Color.WHITE, 0.0, 0.0, 0.0, "merging", 10.0)
+	var merging := gate._portal_light.light_energy
+	check(idle < queued and queued < merging, "the portal's light comes up with the mode: %s %s %s" % [idle, queued, merging])
+	check(WarpGate.activity_of("idle", 0) < WarpGate.activity_of("queued", 1) and WarpGate.activity_of("queued", 1) < WarpGate.activity_of("merging", 1))
+	check(WarpGate.spin_of(1.0) > WarpGate.spin_of(0.0) and WarpGate.chase_of(1.0) > WarpGate.chase_of(0.0), "faster turn and chase at full activity")
+	equal([WarpGate.mode_color("paused", Color.RED), WarpGate.mode_color("override", Color.RED), WarpGate.mode_color("direct", Color.RED), WarpGate.mode_color("queued", Color.RED)], [WarpGate.WARN, WarpGate.ALERT, WarpGate.ACCENT, Color.RED])
+	check(WarpGate.blink_of("idle", 0.3) == 1.0 and WarpGate.blink_of("paused", 0.3) != WarpGate.blink_of("paused", 1.1), "paused blinks, idle is steady")
+	gate.place(at, 0.0, [Color.RED], WarpGate.SIZE, Color.WHITE, 0.0, 0.0, 0.0, "merging", 10.0)
+	var turn_0: float = gate._segments_node.rotation.z
+	var counter_0: float = gate._counter_node.rotation.z
+	var bulb_0 := _brightest(gate._running)
+	gate.place(at, 0.0, [Color.RED], WarpGate.SIZE, Color.WHITE, 0.5, 0.0, 0.0, "merging", 10.0)
+	check(gate._segments_node.rotation.z > turn_0 and gate._counter_node.rotation.z < counter_0, "the segment rings turn, against each other")
+	check(_brightest(gate._running) != bulb_0, "the running lights chase")
+	gate.place(at, 0.0, [Color.RED], WarpGate.SIZE, Color.WHITE, 0.5, 1.0, 0.0, "merging", 10.0)
+	check(gate._burst_node.visible and is_equal_approx(gate._burst_node.scale.x, 1.0), "a burst starts at the hub")
+	gate.place(at, 0.0, [Color.RED], WarpGate.SIZE, Color.WHITE, 0.5, 0.5, 0.0, "merging", 10.0)
+	check(gate._burst_node.visible and gate._burst_node.scale.x > 1.5, "and the shock ring widens as the pulse fades")
+	gate.place(at, 0.0, [Color.RED], WarpGate.SIZE, Color.WHITE, 0.5, 0.0, 0.7, "merging", 10.0)
+	check(not gate._burst_node.visible and is_equal_approx(float(gate._portal.get_shader_parameter("sputter")), 0.7), "no pulse: no ring; a drop-out's sputter reaches the portal")
+	gate.place(at, 0.0, [Color.RED], WarpGate.SIZE, Color.WHITE, 0.5, 0.0, 0.0, "paused", 10.0)
+	equal(gate._portal_light.light_color, WarpGate.WARN, "paused: the lights amber")
+	gate.place(at, 0.0, [Color.RED], WarpGate.SIZE, Color.WHITE, 0.0, 0.0, 0.0, "override", 10.0)
+	var left_0: float = gate._lamp_l.light_energy
+	var right_0: float = gate._lamp_r.light_energy
+	gate.place(at, 0.0, [Color.RED], WarpGate.SIZE, Color.WHITE, 0.16, 0.0, 0.0, "override", 10.0)
+	check((left_0 < right_0) != (gate._lamp_l.light_energy < gate._lamp_r.light_energy), "override: the lamps alternate")
+	var outward := QueueBodies.outward_of(at)
+	for index in WarpGate.MARKERS:
+		var marker: Vector3 = gate.transform * WarpGate.marker_at(index)
+		var slot := QueueBodies.ship_slot(at, outward, index) + Vector3.DOWN * WarpGate.MARKER_DROP * WarpGate.SIZE
+		check(marker.distance_to(slot) < 0.05, "marker %d lies under ship slot %d: %s vs %s" % [index, index, marker, slot])
+	gate.free()
+
+
+static func _brightest(materials: Array[StandardMaterial3D]) -> int:
+	var best := 0
+	for index in materials.size():
+		if materials[index].emission_energy_multiplier > materials[best].emission_energy_multiplier:
+			best = index
+	return best
+
+
+func test_the_gates_mode_comes_from_the_consoles_autovon_state_for_its_repository() -> void:
+	equal(QueueFacts.mode_of({}, true, "org-a/repo-a"), "", "no AUTOVON: the gate follows its entries")
+	var autovon := {"enabled": true, "repo": "org-a/repo-a", "paused": false, "busy": "", "plan": {"ready": false}}
+	equal(QueueFacts.mode_of(autovon, true, "org-a/repo-a"), "")
+	equal(QueueFacts.mode_of(autovon, true, "org-b/repo-b"), "", "another repository's gate: untouched")
+	autovon["paused"] = true
+	equal(QueueFacts.mode_of(autovon, false, "org-a/repo-a"), "paused")
+	autovon["plan"] = {"ready": true}
+	equal(QueueFacts.mode_of(autovon, false, "org-a/repo-a"), "paused", "a plan ready while SAFE is not armed")
+	equal(QueueFacts.mode_of(autovon, true, "org-a/repo-a"), "direct", "armed with a direct merge ready")
+	autovon["busy"] = "mq_bump"
+	equal(QueueFacts.mode_of(autovon, true, "org-a/repo-a"), "override", "a flash override running wins")

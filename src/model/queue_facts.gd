@@ -249,3 +249,20 @@ static func pip_row(link: Dictionary) -> Dictionary:
 	var total := int(link.get("queue", {}).get("total", 0))
 	var pip := {"shape": "square" if str(entry.get("stack", "")) else "dot", "color": color_of(str(entry.get("state", ""))), "tip": tip_of(entry, total)}
 	return CardRows.pips_of("queue", [pip], "#%d %d/%d" % [int(entry.get("number", 0)), int(entry.get("position", 0)), maxi(total, int(entry.get("position", 0)))])
+
+
+## The gate's mode from the console's AUTOVON state (Controls.autovon) for its repository: ""
+## (the gate follows its entries) without AUTOVON or for another repository; "override" while a
+## flash override runs; "direct" while the console is armed with a direct merge ready to run;
+## "paused" while AUTOVON is paused.
+static func mode_of(autovon: Dictionary, armed: bool, repo: String) -> String:
+	if not autovon.get("enabled", false) or str(autovon.get("repo", "")) != repo:
+		return ""
+	if str(autovon.get("busy", "")) == "mq_bump":
+		return "override"
+	var plan: Dictionary = autovon.get("plan", {})
+	if armed and plan.get("ready", false):
+		return "direct"
+	if autovon.get("paused", false):
+		return "paused"
+	return ""

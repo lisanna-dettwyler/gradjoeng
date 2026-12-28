@@ -38,8 +38,9 @@ const DROP_SECONDS := 1.8
 const WARP_REACH := 10.0
 const DROP_REACH := 4.0
 const DROP_FALL := 1.5
-## Seconds the gate's pulse on a warp takes to fade.
+## Seconds the gate's pulse on a warp, and its sputter on a drop-out, take to fade.
 const PULSE_FADE := 0.9
+const SPUTTER_FADE := 1.2
 
 
 ## A queued pull request waiting at its gate.
@@ -96,8 +97,10 @@ class Body:
 	## The ships by pull request number, and the numbers still in line, in queue order.
 	var ships := {}
 	var line: Array[int] = []
-	## The gate's pulse (1 on a warp, fading) and how many ships warped and dropped this session.
+	## The gate's pulse (1 on a warp, fading), its sputter (1 on a drop-out, fading) and how many
+	## ships warped and dropped this session.
 	var pulse := 0.0
+	var sputter := 0.0
 	var warped := 0
 	var dropped := 0
 
@@ -263,6 +266,7 @@ func _place_ships(body: Body, queue: Fleet.Queue, time: float) -> void:
 			body.pulse = 1.0
 			body.warped += 1
 		elif ship.fate == "drop":
+			body.sputter = 1.0
 			body.dropped += 1
 
 
@@ -272,6 +276,7 @@ func tick(delta: float) -> void:
 	for body in bodies.values():
 		body.flash = maxf(0.0, body.flash - delta / FLASH_FADE)
 		body.pulse = maxf(0.0, body.pulse - delta / PULSE_FADE)
+		body.sputter = maxf(0.0, body.sputter - delta / SPUTTER_FADE)
 		var outward: Vector3 = body.outward()
 		for number in body.ships.keys():
 			var ship: Ship = body.ships[number]

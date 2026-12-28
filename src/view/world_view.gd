@@ -67,7 +67,7 @@ const QUEUE_RADIUS := 2.2
 const QUEUE_TEXT := 1.0
 ## The ships in line at a gate: their radius for the hit test (world units), their number's text,
 ## and their trail (TRAIL_MAX ship lengths once a pull request has waited TRAIL_HOUR seconds).
-## A ship's mesh is in the gate's units and scaled with it (QueueLane.SIZE).
+## A ship's mesh is in the gate's units and scaled with it (WarpGate.SIZE).
 const SHIP_RADIUS := 1.1
 const SHIP_TEXT := 0.8
 const TRAIL_MAX := 1.2
@@ -89,7 +89,10 @@ var chromosphere := MeshInstance3D.new()
 var lens := ColorRect.new()
 var satellites := {}
 var stacks := {}
-var lanes := {}
+## The warp gates by queue repository, and each queue's mode from the console (QueueFacts.mode_of:
+## paused, override, direct; absent, the gate's mode follows its entries), set by the owner.
+var gates := {}
+var queue_modes := {}
 ## The ships at the gates: a mesh per queued pull request by its id (QueueBodies.ship_id).
 var ship_nodes := {}
 var _ship_serial := 0
@@ -550,13 +553,15 @@ func _substituters(world: World) -> void:
 		stacks[id].visible = shown.has(id)
 
 
-## The merge queues as warp gates in the band beyond the caches: the cells from the head in the
-## entries' state colours, a glow that swells as the queue changes, the portal shimmering and the
-## ring pulsing on a warp, the depth over the posts and the project's name on the plate, full
-## strength at the caches' label size whether or not anything is queued; a gate whose queue left
-## the feed is hidden. Behind each gate its ships: a capsule per queued pull request in its state's
-## colour, pointed at the gate, with its number beneath, a state dot above and a trail that
-## lengthens with the wait; a warping one streaks into the gate, a dropping one fades as it goes.
+## The merge queues as warp gates in the band beyond the caches (WarpGate: the cells from the head
+## in the entries' state colours, a glow that swells as the queue changes, the gate's moving parts
+## and lights in the queue's mode, a burst on a warp and a sputter on a drop-out), the depth over
+## the pylons and the project's name on the plate, full strength at the caches' label size whether
+## or not anything is queued; a gate whose queue left the feed is hidden; a gate far from the eye,
+## or in the tree, runs without its lights and small parts. Behind each gate its ships: a capsule
+## per queued pull request in its state's colour, pointed at the gate, with its number beneath, a
+## state dot above and a trail that lengthens with the wait; a warping one streaks into the gate,
+## a dropping one fades as it goes.
 func _queues(time: float = 0.0) -> void:
 	var shown := {}
 	var shown_ships := {}
@@ -570,21 +575,24 @@ func _queues(time: float = 0.0) -> void:
 			var flash: float = 0.0 if flat else body.flash
 			var colors := []
 			if queue:
-				for index in mini(queue.entries.size(), QueueLane.SLOTS):
+				for index in mini(queue.entries.size(), WarpGate.SLOTS):
 					colors.append(tint(QueueFacts.color_of(str(queue.entries[index].get("state", "")))))
 			var kind := tint(Palette.kind("queue"))
 			var color: Color = colors[0] if not colors.is_empty() else kind
 			glows.add(at, 1.2 + flash * 1.8, Palette.shade(color, 0.2 + flash * 0.7))
-			var lane := _lane(body.id)
-			lane.place(at, flash, colors, QueueLane.SIZE * TreeLayout.radius("queue", QUEUE_RADIUS) / QUEUE_RADIUS, kind, time, 0.0 if flat else body.pulse)
+			var gate := _gate(body.id)
+			var mode: String = queue_modes.get(body.id, "")
+			if mode == "":
+				mode = "idle" if colors.is_empty() else ("merging" if str(queue.entries[0].get("state", "")) == "LOCKED" else "queued")
+			gate.place(at, flash, colors, WarpGate.SIZE * TreeLayout.radius("queue", QUEUE_RADIUS) / QUEUE_RADIUS, kind, time, 0.0 if flat else body.pulse, 0.0 if flat else body.sputter, mode, INF if flat else eye.distance_to(at))
 			_ships(body, shown_ships)
 			var depth := "%d queued" % (maxi(queue.total, queue.entries.size()) if queue else 0) if queue and queue.known else "no read"
-			labels.show_text(depth, lane.transform * Vector3(0, QueueLane.TOP, 0) + Vector3.UP * 0.6, Color(color, 0.85 + flash * 0.15), QUEUE_TEXT * 0.85)
-			var plate: Vector3 = lane.transform * Vector3(0, QueueLane.PLATE_AT, 0)
+			labels.show_text(depth, gate.transform * Vector3(0, WarpGate.TOP, 0) + Vector3.UP * 0.6, Color(color, 0.85 + flash * 0.15), QUEUE_TEXT * 0.85)
+			var plate: Vector3 = gate.transform * Vector3(0, WarpGate.PLATE_AT, 0)
 			labels.show_text(body.label, plate + (labels.eye - plate).normalized() * 0.4, LABEL, CACHE_TEXT)
 			shown[body.id] = true
-	for id in lanes:
-		lanes[id].visible = shown.has(id)
+	for id in gates:
+		gates[id].visible = shown.has(id)
 	for id in ship_nodes.keys():
 		if not shown_ships.has(id):
 			ship_nodes[id].queue_free()
@@ -592,7 +600,7 @@ func _queues(time: float = 0.0) -> void:
 
 
 func _ships(body: QueueBodies.Body, shown_ships: Dictionary) -> void:
-	var ship_scale := QueueLane.SIZE * TreeLayout.radius("ship", SHIP_RADIUS) / SHIP_RADIUS
+	var ship_scale := WarpGate.SIZE * TreeLayout.radius("ship", SHIP_RADIUS) / SHIP_RADIUS
 	var outward: Vector3 = body.outward()
 	var line := QueueBodies.line_of(outward)
 	var upright := Basis(Vector3.RIGHT, -PI / 2.0)
@@ -645,11 +653,11 @@ func _ship_node(id: String) -> MeshInstance3D:
 	return ship_nodes[id]
 
 
-func _lane(repo: String) -> QueueLane:
-	if not lanes.has(repo):
-		lanes[repo] = QueueLane.new()
-		add_child(lanes[repo])
-	return lanes[repo]
+func _gate(repo: String) -> WarpGate:
+	if not gates.has(repo):
+		gates[repo] = WarpGate.new()
+		add_child(gates[repo])
+	return gates[repo]
 
 
 func _stack(source_id: String) -> CacheStack:
