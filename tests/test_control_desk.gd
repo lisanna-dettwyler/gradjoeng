@@ -7,8 +7,8 @@ extends Suite
 const ARM := {"control": "drain", "target": "n1", "confirm": "lab: D drains n1", "runs": "scontrol update nodename=n1 state=drain", "seconds": 10.0}
 
 
-## A desk on the fixture state, with the fleet host n1 highlighted (the pointer or the camera on
-## its moon) unless `highlighted` is false.
+## A desk on the fixture state, with the fleet host n1 highlighted (the camera on its moon, or its
+## row in the list) unless `highlighted` is false.
 func desk(now: float = 100.0, highlighted: bool = true) -> ControlDesk:
 	var desk_ := ControlDesk.new()
 	var script: GDScript = load("res://tests/test_controls.gd")
@@ -140,22 +140,21 @@ func test_cancel_select_and_badges() -> void:
 
 
 func test_at_the_start_the_camera_rests_on_the_server_and_the_panel_says_so() -> void:
-	equal(ControlDesk.highlighted({}, {}, "", "", false), {"kind": "sun", "id": ""}, "no pointer, no list, no followed body: the server")
-	equal(ControlDesk.highlighted({}, {}, "evaluation", "e1", true), {"kind": "evaluation", "id": "e1"}, "the followed body")
-	equal(ControlDesk.highlighted({}, {"kind": "worker", "id": "w1"}, "evaluation", "e1", true), {"kind": "worker", "id": "w1"}, "the list's cursor row before the followed body")
-	equal(ControlDesk.highlighted({"kind": "moon", "id": "n2"}, {"kind": "worker", "id": "w1"}, "evaluation", "e1", true), {"kind": "moon", "id": "n2"}, "the pointer first")
+	equal(ControlDesk.highlighted({}, "", "", false), {"kind": "sun", "id": ""}, "no list, no followed body: the server")
+	equal(ControlDesk.highlighted({}, "evaluation", "e1", true), {"kind": "evaluation", "id": "e1"}, "the followed body")
+	equal(ControlDesk.highlighted({"kind": "worker", "id": "w1"}, "evaluation", "e1", true), {"kind": "worker", "id": "w1"}, "the list's cursor row before the followed body")
 	var desk_ := desk(100.0, false)
 	equal([desk_.controls.selected_node, desk_.controls.selected_job], ["n1", "7"], "an old server naming a node and a job")
 	equal(desk_.header_text(), ControlDesk.NOTHING_HIGHLIGHTED, "but that never stands in for the highlight")
 	equal(desk_.active_kind(), "")
 	check(not desk_.handles("d"))
-	var start := ControlDesk.highlighted({}, {}, "", "", false)
+	var start := ControlDesk.highlighted({}, "", "", false)
 	desk_.set_highlight(start["kind"], start["id"], "the server", PackedStringArray(["server"]))
 	equal(desk_.header_text(), "highlighted: server")
 	equal(desk_.groups().map(func(group: Controls.Group) -> String: return group.title), ["SERVER"])
 	check(not desk_.handles("d") and not desk_.handles("i"), "no fleet keys on the server")
 	desk_.set_highlight("worker", "w1", "worker one")
-	equal(desk_.header_text(), "highlighted: worker one", "another body under the pointer: that one, whatever the server selected")
+	equal(desk_.header_text(), "highlighted: worker one", "another body followed: that one, whatever the server selected")
 	desk_.set_highlight("build", "e1/b1", "build 01a2b5bb")
 	equal(desk_.header_text(), "highlighted: build 01a2b5bb", "the kind once")
 	check(not desk_.shows_node_jobs())
@@ -197,6 +196,34 @@ func test_the_highlight_picks_the_kind_and_the_header_names_it() -> void:
 	equal([bare.active_kind(), bare.header_text(), bare.groups().size()], ["", ControlDesk.NOTHING_HIGHLIGHTED, 0])
 	bare.set_highlight("moon", "n1")
 	equal(bare.groups()[0].lines, PackedStringArray([ControlDesk.NO_SERVER]), "before the server's first answer")
+
+
+## The pointer rests on evaluation e2 while the camera follows e1 and K (abort) is pressed twice:
+## the highlight has no pointer to read (ControlDesk.highlighted takes none), so the select, the
+## arm and the fire all name e1, and nothing ever names e2.
+func test_a_hovered_body_under_an_armed_key_never_receives_the_action() -> void:
+	var desk_ := desk(100.0, false)
+	var script: GDScript = load("res://tests/test_controls.gd")
+	var snapshot: Dictionary = script.snapshot()
+	snapshot["armed"] = true
+	snapshot["armed_for"] = 60.0
+	snapshot["groups"] = snapshot["groups"] + [
+		{"id": "evaluation", "title": "EVALUATION", "kind": "evaluation", "lines": [], "controls": [
+			{"id": "eval_abort", "key": "K", "label": "abort", "needs": "evaluation", "two_press": false, "mutates": true, "enabled": true, "hint": ""}]}]
+	var controls := Controls.parse(snapshot)
+	controls.received = 100.0
+	desk_.update(controls)
+	var hovered := {"kind": "evaluation", "id": "e2"}
+	var picked := ControlDesk.highlighted({}, "evaluation", "e1", true)
+	equal(picked, {"kind": "evaluation", "id": "e1"}, "the followed body, whatever the pointer rests on")
+	check(picked != hovered)
+	desk_.set_highlight(picked["kind"], picked["id"], "proj/task@e1")
+	equal(desk_.press("K", 101.0), {"path": "/control/select", "body": {"kind": "evaluation", "id": "e1", "name": "proj/task@e1"}}, "the armed key selects the followed body on the server")
+	equal(desk_.answer("/control/select", true, {"node": "", "job": "", "kind": "evaluation", "id": "e1", "name": "proj/task@e1", "role": ""}, 101.5), {"path": "/control/arm", "body": {"control": "eval_abort"}})
+	desk_.answer("/control/arm", true, {"control": "eval_abort", "target": "e1", "confirm": "lab: K aborts e1", "runs": "gradient --json evaluation abort e1", "seconds": 10.0}, 102.0)
+	equal([desk_.pending.id, desk_.pending.runs], ["eval_abort", "gradient --json evaluation abort e1"], "the arm names the followed body")
+	equal(desk_.press("K", 103.0), {"path": "/control/fire", "body": {"control": "eval_abort"}}, "the second press fires it")
+	equal([desk_.highlight["kind"], desk_.highlight["id"], desk_.controls.selected_id], ["evaluation", "e1", "e1"], "e2 was never named")
 
 
 func test_a_highlighted_host_is_selected_before_its_control_and_the_arm_follows() -> void:

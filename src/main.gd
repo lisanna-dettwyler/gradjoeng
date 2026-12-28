@@ -63,18 +63,14 @@ var panels := PanelStack.new()
 var _press_at := Vector2.INF
 ## Pixels a press may travel and still count as a click rather than a drag.
 const CLICK_SLACK := 4.0
-## The view's bodies are hit-tested for the hover every this many frames (the overlay's moons and
-## beacons every frame), and the builds only while there are at most this many.
-const HOVER_EVERY := 4
-const HOVER_BUILD_LIMIT := 600
+## The highlighted body's facts are read again every this many frames.
 const FACTS_EVERY := 30
 ## Frames between two resolutions of the fleet's dispatchers against the workers (names arrive late).
 const PARENTS_EVERY := 30
-var _hover := {}
-var _hover_tick := 0
+var _highlight_tick := 0
 var _highlight_key := ""
-## Whether the highlight is a picked body (under the pointer, the list's row, followed) rather than
-## the server the camera rests on when nothing is picked: only a picked body wears the marker.
+## Whether the highlight is a picked body (the list's row, the followed one) rather than the server
+## the camera rests on when nothing is picked: only a picked body wears the marker.
 var _highlight_picked := false
 var hide_private_names := false
 
@@ -580,26 +576,19 @@ func _control_news() -> void:
 		world.note(line["text"], line["tone"])
 
 
-## What the controls follow: the body under the pointer (a moon or beacon from the overlay every
-## frame, a body of the view every few), else the body the camera follows, else the server the
-## camera rests on. Its facts are looked up when it changes and refreshed now and then.
+## What the controls follow: the list's row, else the body the camera follows, else the server the
+## camera rests on; never the body under the pointer, since a hover must not move what an armed
+## key acts on. Its facts are looked up when it changes and again every FACTS_EVERY frames.
 func _update_highlight() -> void:
-	_hover_tick += 1
-	var hover: Dictionary = moon_overlay.hover if moon_overlay.visible else {}
-	if hover.is_empty():
-		if _hover_tick % HOVER_EVERY == 0:
-			var mouse := get_viewport().get_mouse_position()
-			var spot := {} if moon_overlay.shielded(mouse) else Focus.nearest(_spots(world.build_count() <= HOVER_BUILD_LIMIT), mouse)
-			_hover = {"kind": spot["kind"], "id": spot["id"]} if not spot.is_empty() else {}
-		hover = _hover
+	_highlight_tick += 1
 	var row := celestial_list.current() if celestial_list.visible else null
 	var list_row := {"kind": row.kind, "id": row.id} if row else {}
-	var highlighted := ControlDesk.highlighted(hover, list_row, focus.kind, focus.id, focus.active())
-	_highlight_picked = not hover.is_empty() or not list_row.is_empty() or focus.active()
+	var highlighted := ControlDesk.highlighted(list_row, focus.kind, focus.id, focus.active())
+	_highlight_picked = not list_row.is_empty() or focus.active()
 	var kind: String = highlighted["kind"]
 	var id: String = highlighted["id"]
 	var key := "%s:%s" % [kind, id]
-	if key == _highlight_key and _hover_tick % FACTS_EVERY != 0:
+	if key == _highlight_key and _highlight_tick % FACTS_EVERY != 0:
 		return
 	var moved := key != _highlight_key
 	_highlight_key = key

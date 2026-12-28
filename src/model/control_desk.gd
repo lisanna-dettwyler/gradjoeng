@@ -27,7 +27,7 @@ const NO_ACTIONS := "no actions yet"
 ## What a control may need that the server takes as a selection of the highlighted body itself.
 const BODY_NEEDS := ["evaluation", "build", "worker", "exec", "queue"]
 const NO_SERVER := "controls: no server answer yet"
-const NOTHING_HIGHLIGHTED := "nothing highlighted: hover or select a server, worker, exec job, slurm node, evaluation, merge queue, cache, substituter or build (l lists them)"
+const NOTHING_HIGHLIGHTED := "nothing highlighted: click a server, worker, exec job, slurm node, evaluation, merge queue, cache, substituter or build to follow it, or pick it in the list (l); hovering picks nothing"
 
 var controls := Controls.new()
 var pending: Controls.Pending = null
@@ -39,7 +39,7 @@ var notice_at := -INF
 var notice_error := false
 ## The path of the request still unanswered, so a button cannot be pressed twice.
 var awaiting := ""
-## What the console highlights now (the body under the pointer, else the followed one): its kind,
+## What the console highlights now (the list's row, else the followed body): its kind,
 ## id, name, read-only facts and, for a worker, its role in the fleet (`dispatcher`, `exec_host`,
 ## ""). The panel shows that kind's (and role's) controls.
 var highlight := {"kind": "", "id": "", "name": "", "lines": PackedStringArray(), "role": ""}
@@ -80,12 +80,12 @@ func set_highlight(kind: String, id: String, name: String = "", lines: PackedStr
 	highlight = {"kind": kind, "id": id, "name": name if name else id, "lines": lines, "role": role, "label": label if label else Celestials.label_of(kind)}
 
 
-## What the console highlights: the body under the pointer, else the list's cursor row while the
-## list shows, else the body the camera follows, else the server (the camera rests on it). The
-## server's own selection never stands in.
-static func highlighted(hover: Dictionary, list_row: Dictionary, focus_kind: String, focus_id: String, focus_active: bool) -> Dictionary:
-	if not hover.is_empty():
-		return {"kind": str(hover.get("kind", "")), "id": str(hover.get("id", ""))}
+## What the console highlights: the list's cursor row while the list shows, else the body the
+## camera follows (a click on it, Enter on its row), else the server (the camera rests on it).
+## Never the body under the pointer: a hover changes nothing an action key acts on, so a stray
+## pointer cannot put the wrong body under an armed key. The server's own selection never stands
+## in either.
+static func highlighted(list_row: Dictionary, focus_kind: String, focus_id: String, focus_active: bool) -> Dictionary:
 	if not list_row.is_empty():
 		return {"kind": str(list_row.get("kind", "")), "id": str(list_row.get("id", ""))}
 	if focus_active:
@@ -290,8 +290,8 @@ func usable_hint(action: Controls.Action) -> String:
 	return "runs on the second press" if action.two_press else ""
 
 
-## The select the server needs before the action can target the highlighted body: a fleet host
-## under the pointer that is not the server's node yet, a dispatching worker or exec host it does
+## The select the server needs before the action can target the highlighted body: a highlighted
+## fleet host that is not the server's node yet, a dispatching worker or exec host it does
 ## not hold selected yet, an evaluation, a build or a plain worker it does not hold yet ({} when
 ## none is needed).
 func _selection_for(action: Controls.Action) -> Dictionary:
