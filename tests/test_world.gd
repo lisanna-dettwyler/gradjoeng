@@ -1013,7 +1013,7 @@ func test_worker_messages_are_logged_newest_first_and_capped() -> void:
 	for i in 40:
 		world.apply(Effects.WorkerMessage.new("w1", false, "log_chunk", 1))
 	world.update(40 * World.MESSAGE_GAP)
-	equal(world.messages.size(), World.MAX_MESSAGES)
+	check(world.messages.size() > World.MAX_MESSAGES and world.messages.size() <= 42, "every line is kept for the log: %d" % world.messages.size())
 
 
 func test_log_lines_resolve_names_when_they_become_known() -> void:
@@ -1200,7 +1200,7 @@ func test_message_backlog_lag_is_bounded() -> void:
 	for i in 1000:
 		world.apply(Effects.WorkerMessage.new("w1", false, "job_update", 10))
 	world.update(World.MESSAGE_LAG)
-	equal(world.messages.size(), World.MAX_MESSAGES)
+	equal(world.messages.size(), World.LOG_KEPT)
 	check(world.backlog.is_empty(), "backlog drained")
 
 
@@ -1248,7 +1248,7 @@ func test_operator_lines_join_the_headlines_newest_first_in_their_class_tone() -
 	equal(Palette.tone("fail"), BodyEffects.TABLE["fail"]["color"], "an event class has the effect table's colour")
 	equal(Palette.tone("good"), Palette.TONES["good"])
 	equal(Palette.tone("nonsense"), Palette.TONES["info"])
-	for index in World.MAX_HEADLINES + 2:
+	for index in World.LOG_KEPT + 2:
 		world.note("line %d" % index, "info")
-	equal(world.headlines.size(), World.MAX_HEADLINES, "the feed keeps its cap")
-	equal(world.headlines[0].text, "line %d" % (World.MAX_HEADLINES + 1))
+	equal(world.headlines.size(), World.LOG_KEPT, "the log keeps its cap")
+	equal(world.headlines[0].text, "line %d" % (World.LOG_KEPT + 1))

@@ -37,6 +37,8 @@ const PUSH_DROUGHT := 600.0
 const MAX_FX := 2500
 const MAX_HEADLINES := 14
 const MAX_MESSAGES := 14
+## Lines of each feed kept for the log over the tree (the solar system shows the newest MAX_* of them).
+const LOG_KEPT := 500
 const MESSAGE_GAP := 0.005
 const PUSH_GAPS := [0.0, 0.001]
 const MESSAGE_LAG := 2.0
@@ -201,7 +203,7 @@ func note(text: String, tone: String, indent: int = 0, refs: Array[Dictionary] =
 
 func _headline(line: Bodies.Headline) -> void:
 	headlines.push_front(line)
-	headlines.resize(mini(headlines.size(), MAX_HEADLINES))
+	headlines.resize(mini(headlines.size(), LOG_KEPT))
 
 
 func describe(line: Bodies.Headline) -> String:
@@ -296,7 +298,7 @@ func _message(message: Effects.WorkerMessage) -> void:
 	if message.size > 0:
 		line += "  " + byte_size(message.size)
 	messages.push_front(Bodies.Headline.new(line, message.kind, time, worker.id, "worker %s" % worker.id.substr(0, 8)))
-	messages.resize(mini(messages.size(), MAX_MESSAGES))
+	messages.resize(mini(messages.size(), LOG_KEPT))
 	if message.kind in ACTIVITY:
 		calm = 0.0
 	if message.kind in OFFER_MESSAGE_KINDS:

@@ -159,3 +159,63 @@ func test_the_log_over_the_tree_reads_plain_and_the_tree_stops_above_it() -> voi
 	check(Hud.text_rect(box).position.y > box.position.y, "the empty rows above take no box")
 	box.free()
 	hud.free()
+
+
+func test_the_log_scrolls_stays_put_as_lines_come_and_peeks_a_lines_time_at_its_left_edge() -> void:
+	var hud := Hud.new(false, "")
+	(Engine.get_main_loop() as SceneTree).root.add_child(hud)
+	if hud._feed_back == null:
+		hud._ready()  # the runner's root is not in the tree yet: the boxes are built by hand
+	hud.set_feeds(false, true)
+	var lines: Array[Bodies.Headline] = []
+	for i in 100:
+		lines.push_front(Bodies.Headline.new("line %d" % i, "info", float(i)))
+	var text := func(line: Bodies.Headline) -> String: return line.text
+	var labels: Array[Label] = hud._headlines
+	equal(labels.size(), Hud.LOG_ROWS, "rows enough for a log")
+	equal(hud.log_offset("feed", lines, 10), 0, "following the end")
+	hud._fill(labels, lines, 100.0, Hud.HEADLINE_FADE, Palette.tone, text, 0.0, false, true, 0, -1.0, false, 10)
+	equal([labels[0].text, labels[9].text, labels[10].text], ["line 99", "line 90", ""], "the newest at the bottom, ten rows")
+	hud.scroll_log_by("feed", 5)
+	hud._fill(labels, lines, 100.0, Hud.HEADLINE_FADE, Palette.tone, text, 0.0, false, true, hud.log_offset("feed", lines, 10), -1.0, false, 10)
+	equal([labels[0].text, labels[9].text], ["line 94", "line 85"], "scrolled back five")
+	lines.push_front(Bodies.Headline.new("line 100", "info", 100.0))
+	equal(hud.log_offset("feed", lines, 10), 6, "a line came: the box stays put")
+	hud.scroll_log_by("feed", 1000)
+	equal(hud.log_offset("feed", lines, 10), 91, "clamped to the oldest")
+	hud.log_scroll["feed"] = 0
+	lines.push_front(Bodies.Headline.new("line 101", "info", 101.0))
+	equal(hud.log_offset("feed", lines, 10), 0, "following the end, the newest shows")
+	hud._feed_back.visible = true
+	hud._feed_back.position = Vector2(10.0, 300.0)
+	hud._feed_back.size = Vector2(300.0, 200.0)
+	var on_box := Vector2(100.0, 400.0)
+	equal([hud.scroll_log(Vector2(500.0, 100.0), 3), hud.scroll_log(on_box, 3), hud.log_scroll["feed"]], [false, true, 3], "the wheel over the box")
+	equal([hud.log_key(KEY_PAGEUP, on_box), hud.log_scroll["feed"], hud.log_key(KEY_HOME, on_box), hud.log_offset("feed", lines, 10), hud.log_key(KEY_END, on_box), hud.log_scroll["feed"], hud.log_key(KEY_A, on_box), hud.log_key(KEY_END, Vector2(500.0, 100.0))], [true, 12, true, 92, true, 0, false, false], "the keys page, jump and follow again; only on the box")
+	hud.set_feeds(true, true)
+	equal([hud.log_scroll["feed"], hud.log_box_at(on_box)], [0, ""], "folded away: the scroll resets and no box takes the wheel")
+	hud.set_feeds(false, true)
+	check(Hud.stamp(0.0).match("??:??:??") and Hud.stamp(61.0) != Hud.stamp(0.0), "a time of day with seconds: %s" % Hud.stamp(0.0))
+	hud._fill(labels, lines, 100.0, Hud.HEADLINE_FADE, Palette.tone, text, 0.0, true, true, 0, -1.0, false, 10)
+	Hud._show_rows(labels, 10)
+	labels[0].size = Vector2(300.0, 14.0)
+	var rect := labels[0].get_global_rect()
+	hud.pointer_override = rect.position + Vector2(5.0, 5.0)
+	hud._fill(labels, lines, 100.0, Hud.HEADLINE_FADE, Palette.tone, text, 0.0, true, true, 0, 1000.0, false, 10)
+	equal(labels[0].text, Hud.stamp(1000.0 + 101.0) + " " + Palette.marker("info") + " line 101", "at the left edge the line's time of day shows before it")
+	hud.pointer_override = rect.position + Vector2(150.0, 5.0)
+	hud._fill(labels, lines, 100.0, Hud.HEADLINE_FADE, Palette.tone, text, 0.0, true, true, 0, 1000.0, false, 10)
+	equal(labels[0].text, Palette.marker("info") + " line 101", "further right it does not")
+	var traffic: Array[Label] = hud._messages
+	hud._fill(traffic, lines, 100.0, Hud.MESSAGE_FADE, Palette.message, text, 0.0, false, true, 0, -1.0, true, 10)
+	Hud._show_rows(traffic, 10)
+	traffic[0].size = Vector2(300.0, 14.0)
+	var right := traffic[0].get_global_rect()
+	var width: float = traffic[0].get_theme_font("font").get_string_size("line 101", HORIZONTAL_ALIGNMENT_LEFT, -1, traffic[0].get_theme_font_size("font_size")).x
+	hud.pointer_override = Vector2(right.end.x - width + 5.0, right.position.y + 5.0)
+	hud._fill(traffic, lines, 100.0, Hud.MESSAGE_FADE, Palette.message, text, 0.0, false, true, 0, 1000.0, true, 10)
+	equal(traffic[0].text, Hud.stamp(1101.0) + " line 101", "a right-aligned line peeks at the start of its text")
+	hud.pointer_override = Vector2(right.position.x + 5.0, right.position.y + 5.0)
+	hud._fill(traffic, lines, 100.0, Hud.MESSAGE_FADE, Palette.message, text, 0.0, false, true, 0, 1000.0, true, 10)
+	equal(traffic[0].text, "line 101", "not at the label's far left")
+	hud.free()

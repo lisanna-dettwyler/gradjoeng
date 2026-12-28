@@ -173,6 +173,10 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		if hud.scroll_log(event.position, Hud.WHEEL_LINES if event.button_index == MOUSE_BUTTON_WHEEL_UP else -Hud.WHEEL_LINES):
+			get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			_press_at = event.position
@@ -185,7 +189,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_escape()
 		get_viewport().set_input_as_handled()
 		return
-	if _list_key(event.keycode) or _control_key(event.keycode):
+	if hud.log_key(event.keycode, get_viewport().get_mouse_position()) or _list_key(event.keycode) or _control_key(event.keycode):
 		get_viewport().set_input_as_handled()
 		return
 	match event.keycode:

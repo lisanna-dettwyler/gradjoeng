@@ -79,6 +79,19 @@ var _feeds_tab: Button
 const LOG_PAD := 6.0
 var _feed_back: Panel
 var _traffic_back: Panel
+## The log scrolls: a box keeps `log_scroll` lines above the newest out of sight below it (0 follows
+## the end), by the wheel over the box, PageUp/PageDown, Home (the oldest) and End (the newest
+## again), and a scrolled box stays put as lines come; LOG_ROWS rows at most show in a box, the
+## world keeps World.LOG_KEPT lines. Hovering the left edge of a line (PEEK_WIDTH from where its
+## text starts) peeks its time of day before it.
+const LOG_ROWS := 60
+const WHEEL_LINES := 3
+const PEEK_WIDTH := 24.0
+var log_scroll := {"feed": 0, "traffic": 0}
+var _log_first := {"feed": null, "traffic": null}
+var _log_rows := {"feed": World.MAX_HEADLINES, "traffic": World.MAX_MESSAGES}
+## A pointer the tests set in place of the viewport's (x < 0: the viewport's).
+var pointer_override := Vector2(-1.0, -1.0)
 ## While the fleet band is hidden a tab at the bottom centre says `b` brings it back (a click does the
 ## same); the feeds and the panels sit above it as they do above the band.
 signal fleet_requested
@@ -99,6 +112,33 @@ func _init(banner: bool, dect: String) -> void:
 	_feeds_tab = _tab("FeedsTab", FEEDS_TAB_SIZE, func() -> void: feeds_requested.emit())
 	_fleet_tab = _tab("FleetTab", FLEET_TAB_SIZE, func() -> void: fleet_requested.emit())
 	_fleet_tab.text = FLEET_TAB_TEXT
+	_build_feeds()
+
+
+## The feeds' rows: LOG_ROWS labels each, newest at the bottom (the solar system fills the newest
+## World.MAX_HEADLINES / MAX_MESSAGES of them, the log over the tree as many as fit).
+func _build_feeds() -> void:
+	var feed := _feed
+	feed.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	feed.add_theme_constant_override("separation", 0)
+	for i in LOG_ROWS:
+		var line := _label("", HEADLINE_SIZE, Color.WHITE)
+		line.add_theme_constant_override("line_spacing", LINE_SPACING)
+		feed.add_child(line)
+		_headlines.push_front(line)
+	var traffic := _traffic
+	traffic.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	traffic.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	traffic.add_theme_constant_override("separation", 0)
+	for i in LOG_ROWS:
+		var line := _label("", MESSAGE_SIZE, Color.WHITE)
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		line.add_theme_color_override("font_shadow_color", LOG_GLOW)
+		line.add_theme_constant_override("shadow_outline_size", 7)
+		line.add_theme_constant_override("shadow_offset_x", 0)
+		line.add_theme_constant_override("shadow_offset_y", 0)
+		traffic.add_child(line)
+		_messages.push_front(line)
 
 
 static func contact_line(dect: String) -> String:
@@ -148,32 +188,10 @@ func _ready() -> void:
 	_flash.visible = false
 	add_child(_flash)
 
-	var feed := _feed
-	feed.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	feed.add_theme_constant_override("separation", 0)
-	for i in World.MAX_HEADLINES:
-		var line := _label("", HEADLINE_SIZE, Color.WHITE)
-		line.add_theme_constant_override("line_spacing", LINE_SPACING)
-		feed.add_child(line)
-		_headlines.push_front(line)
-	sensor.add_child(feed)
-
-	var traffic := _traffic
-	traffic.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	traffic.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	traffic.add_theme_constant_override("separation", 0)
-	for i in World.MAX_MESSAGES:
-		var line := _label("", MESSAGE_SIZE, Color.WHITE)
-		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		line.add_theme_color_override("font_shadow_color", LOG_GLOW)
-		line.add_theme_constant_override("shadow_outline_size", 7)
-		line.add_theme_constant_override("shadow_offset_x", 0)
-		line.add_theme_constant_override("shadow_offset_y", 0)
-		traffic.add_child(line)
-		_messages.push_front(line)
-	sensor.add_child(traffic)
-	_feed_back = _log_box(feed)
-	_traffic_back = _log_box(traffic)
+	sensor.add_child(_feed)
+	sensor.add_child(_traffic)
+	_feed_back = _log_box(_feed)
+	_traffic_back = _log_box(_traffic)
 
 	place_feeds()
 
@@ -328,8 +346,8 @@ func attach_list(panel: CelestialList) -> void:
 ## once they unwrap, so the lines stay on the bottom edge however the panels came and went.
 func place_feeds() -> void:
 	var bottom := -FEED_MARGIN - _inset
-	_show_rows(_headlines, fit_rows(_heights(_headlines), feed_room()))
-	_show_rows(_messages, fit_rows(_heights(_messages), traffic_room()))
+	_show_rows(_headlines, mini(fit_rows(_heights(_headlines), feed_room()), _said(_headlines)))
+	_show_rows(_messages, mini(fit_rows(_heights(_messages), traffic_room()), _said(_messages)))
 	_fit(_feed, Control.PRESET_BOTTOM_LEFT, bottom_offsets(_feed.get_combined_minimum_size(), bottom, FEED_MARGIN + _left_inset, false))
 	_fit(_traffic, Control.PRESET_BOTTOM_RIGHT, bottom_offsets(_traffic.get_combined_minimum_size(), bottom, -FEED_MARGIN - _right_inset, true))
 
@@ -344,6 +362,7 @@ static func bottom_offsets(minimum: Vector2, bottom: float, side: float, from_ri
 func set_feeds(folded: bool, tab: bool) -> void:
 	feeds_folded = folded
 	feeds_tab = tab
+	log_scroll = {"feed": 0, "traffic": 0}
 	for line in _messages:
 		line.add_theme_constant_override("shadow_outline_size", 0 if log_over_tree() else 7)
 
@@ -416,6 +435,16 @@ static func _heights(labels: Array[Label]) -> PackedFloat32Array:
 	return heights
 
 
+## How many rows, newest first, say something (the ones past the lines are empty).
+static func _said(labels: Array[Label]) -> int:
+	var count := 0
+	for label in labels:
+		if label.text.is_empty():
+			break
+		count += 1
+	return count
+
+
 static func _show_rows(labels: Array[Label], count: int) -> void:
 	for index in labels.size():
 		var shown := index < count
@@ -477,9 +506,13 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 		var left := _flash_until - Time.get_unix_time_from_system()
 		_flash.modulate.a = clampf(left / FLASH_SECONDS * 2.0, 0.0, 1.0)
 		_flash.visible = left > 0.0
-	_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe, feed_width(), true, log_over_tree())
+	var log := log_over_tree()
+	var clock := Time.get_unix_time_from_system() - world.time if log else -1.0
+	var feed_rows := mini(fit_rows(_heights(_headlines), feed_room()), LOG_ROWS if log else World.MAX_HEADLINES)
+	var traffic_rows := mini(fit_rows(_heights(_messages), traffic_room()), LOG_ROWS if log else World.MAX_MESSAGES)
+	_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe, feed_width(), true, log, log_offset("feed", world.headlines, feed_rows) if log else 0, clock, false, feed_rows)
 	_show_quiet(world)
-	_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe, 0.0, false, log_over_tree())
+	_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe, 0.0, false, log, log_offset("traffic", world.messages, traffic_rows) if log else 0, clock, true, traffic_rows)
 	place_feeds()
 	_fold_feeds(get_process_delta_time())
 	if _banner:
@@ -548,24 +581,34 @@ func feed_width() -> float:
 ## The feed's labels, one per line, newest first. With a width each line is cut to one line of
 ## it with an ellipsis, except the line under the pointer, which shows its whole text wrapped under
 ## its text column. With `markers` each line is led by its tone's glyph (Palette.marker).
-func _fill(labels: Array[Label], lines: Array[Bodies.Headline], now: float, fade_time: float, color_of: Callable, describe: Callable, width: float = 0.0, markers: bool = false, plain: bool = false) -> void:
+## `offset` lines above the newest are skipped (the log scrolled back), `limit` rows at most are
+## filled (-1: every label), with a `clock` (unix time less the world's) the row under the pointer
+## shows its time of day when the pointer is at its left edge (`right`: the text is right-aligned,
+## its left edge is where the text starts).
+func _fill(labels: Array[Label], lines: Array[Bodies.Headline], now: float, fade_time: float, color_of: Callable, describe: Callable, width: float = 0.0, markers: bool = false, plain: bool = false, offset: int = 0, clock: float = -1.0, right: bool = false, limit: int = -1) -> void:
 	var measure := Callable()
-	if width > 0.0 and not labels.is_empty():
+	if (width > 0.0 or clock >= 0.0) and not labels.is_empty():
 		var font := labels[0].get_theme_font("font")
 		var size := labels[0].get_theme_font_size("font_size")
 		measure = func(text: String) -> float: return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	var hovered := _hovered_row(labels) if width > 0.0 else -1
+	var hovered := _hovered_row(labels) if width > 0.0 or clock >= 0.0 else -1
+	var shown := labels.size() if limit < 0 else mini(limit, labels.size())
 	for row in labels.size():
 		var label := labels[row]
-		if row >= lines.size():
+		var at := row + offset
+		if row >= shown or at >= lines.size():
 			label.text = ""
 			continue
-		var line := lines[row]
+		var line := lines[at]
 		var text: String = describe.call(line)
 		var indent := line.indent
 		if markers:
 			text = Palette.marker(line.tone) + " " + text
 			indent += MARKER_WIDTH
+		if clock >= 0.0 and row == hovered and _peeking(label, text, measure, right):
+			var when := stamp(clock + line.born) + " "
+			text = when + text
+			indent += when.length()
 		if width > 0.0:
 			text = TextWrap.join(TextWrap.wrap(text, width, indent, measure)) if row == hovered else fit_line(text, width, measure)
 		label.text = text
@@ -573,12 +616,93 @@ func _fill(labels: Array[Label], lines: Array[Bodies.Headline], now: float, fade
 		label.modulate = Color(color_of.call(line.tone), fade)
 
 
+## The pointer: the viewport's, or the one a test set.
+func _pointer() -> Vector2:
+	if pointer_override.x >= 0.0:
+		return pointer_override
+	var viewport := get_viewport()
+	return viewport.get_mouse_position() if viewport else Vector2(-1.0, -1.0)
+
+
+## Whether the pointer is at a line's left edge: within PEEK_WIDTH of where its text starts (the
+## label's left, or the text's own start when it is right-aligned).
+func _peeking(label: Label, text: String, measure: Callable, right: bool) -> bool:
+	var rect := label.get_global_rect()
+	var start := rect.end.x - minf(measure.call(text), rect.size.x) if right else rect.position.x
+	var x := _pointer().x
+	return x >= start - PEEK_WIDTH * 0.5 and x <= start + PEEK_WIDTH
+
+
+## A time of day with seconds, local: `19:21:05`.
+static func stamp(unix: float) -> String:
+	var local := int(unix) + int(Time.get_time_zone_from_system().get("bias", 0)) * 60
+	var parts := Time.get_time_dict_from_unix_time(local)
+	return "%02d:%02d:%02d" % [int(parts["hour"]), int(parts["minute"]), int(parts["second"])]
+
+
+## The log box under a point: "feed", "traffic" or "" (none there, or no log over the tree).
+func log_box_at(point: Vector2) -> String:
+	if not log_over_tree():
+		return ""
+	for pair in [["feed", _feed_back], ["traffic", _traffic_back]]:
+		var back: Panel = pair[1]
+		if back and back.visible and back.get_global_rect().has_point(point):
+			return pair[0]
+	return ""
+
+
+## The wheel over a log box: `lines` up (older) when positive; true when a box took it.
+func scroll_log(point: Vector2, lines: int) -> bool:
+	var which := log_box_at(point)
+	if which.is_empty():
+		return false
+	scroll_log_by(which, lines)
+	return true
+
+
+func scroll_log_by(which: String, lines: int) -> void:
+	log_scroll[which] = maxi(int(log_scroll[which]) + lines, 0)
+
+
+## PageUp/PageDown page the log box under the pointer, Home shows its oldest lines, End follows
+## the newest again; true when a box took the key.
+func log_key(keycode: int, point: Vector2) -> bool:
+	var which := log_box_at(point)
+	if which.is_empty():
+		return false
+	match keycode:
+		KEY_PAGEUP:
+			scroll_log_by(which, maxi(int(_log_rows[which]) - 1, 1))
+		KEY_PAGEDOWN:
+			scroll_log_by(which, -maxi(int(_log_rows[which]) - 1, 1))
+		KEY_HOME:
+			log_scroll[which] = World.LOG_KEPT
+		KEY_END:
+			log_scroll[which] = 0
+		_:
+			return false
+	return true
+
+
+## A box's offset this frame: clamped to its lines less the rows shown and, scrolled back, moved
+## along by the lines that came since the last frame, so the box stays put while it is read.
+func log_offset(which: String, lines: Array, rows: int) -> int:
+	var first: Variant = _log_first.get(which)
+	if int(log_scroll[which]) > 0 and first != null:
+		var came := lines.find(first)
+		if came > 0:
+			log_scroll[which] = int(log_scroll[which]) + came
+	_log_first[which] = lines[0] if not lines.is_empty() else null
+	log_scroll[which] = clampi(int(log_scroll[which]), 0, maxi(lines.size() - rows, 0))
+	_log_rows[which] = rows
+	return log_scroll[which]
+
+
 ## The feed row under the pointer, -1 when none.
 func _hovered_row(labels: Array[Label]) -> int:
-	var viewport := get_viewport()
-	if viewport == null:
+	var mouse := _pointer()
+	if mouse.x < 0.0:
 		return -1
-	var mouse := viewport.get_mouse_position()
 	for row in labels.size():
 		var label := labels[row]
 		if label.visible and not label.text.is_empty() and label.get_global_rect().has_point(mouse):
@@ -604,7 +728,7 @@ static func fit_line(text: String, width: float, measure: Callable = TextWrap.le
 ## The bottom line of the feed says so when no headline has come yet or every one has long faded,
 ## so a quiet stream never looks like a missing feed.
 func _show_quiet(world: World) -> void:
-	if _headlines.is_empty():
+	if _headlines.is_empty() or int(log_scroll["feed"]) > 0:
 		return
 	var label := _headlines[0]
 	if world.headlines.is_empty():
