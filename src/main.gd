@@ -9,37 +9,89 @@ const MAX_STEP := 0.1
 ## Seconds of failing polls after which the event stream is dropped and reconnected.
 const STREAM_RESET_AFTER := 30.0
 
-var world := World.new()
-var transmission := Transmission.new()
+## The star systems, one per connection (StarSystem), in the galaxy node; the current one is at
+## the origin (the galaxy slides on a switch: SystemFlight), and the per-system fields below read
+## from it, so the console's keys, panels and hit tests work on the current system.
+var galaxy := Node3D.new()
+var systems: Array[StarSystem] = []
+var current := 0
+var flight := SystemFlight.new()
+var system: StarSystem:
+	get:
+		if systems.is_empty():
+			_add_system(StarSystem.new())
+		return systems[current]
+var world: World:
+	get:
+		return system.world
+var transmission: Transmission:
+	get:
+		return system.transmission
 var paused := false
-var file_source: FileSource
+var file_source: FileSource:
+	get:
+		return system.file_source
 var rig: CameraRig
-var view: WorldView
+var view: WorldView:
+	get:
+		return system.view
+	set(value):
+		system.view = value
 ## The merge queues as bodies in the band (QueueBodies): placed from every fleet feed.
-var queue_bodies := QueueBodies.new()
+var queue_bodies: QueueBodies:
+	get:
+		return system.queue_bodies
 var hud: Hud
-var metrics: MetricsPoll
-var directory: NameDirectory
-var fleet_poll: FleetPoll
-var stream: WebSource
-var _stream_reset := false
+var metrics: MetricsPoll:
+	get:
+		return system.metrics
+var directory: NameDirectory:
+	get:
+		return system.directory
+var fleet_poll: FleetPoll:
+	get:
+		return system.fleet_poll
+var stream: WebSource:
+	get:
+		return system.stream
 var fleet_panel: FleetPanel
-var fleet_moons: FleetMoons
+var fleet_moons: FleetMoons:
+	get:
+		return system.fleet_moons
 var moon_overlay: MoonOverlay
-var fleet := Fleet.new()
-var fleet_health := FleetHealth.new()
-var _parents_tick := 0
+var fleet: Fleet:
+	get:
+		return system.fleet
+var fleet_health: FleetHealth:
+	get:
+		return system.fleet_health
 var selected_host := ""
-var control_poll: ControlPoll
+var control_poll: ControlPoll:
+	get:
+		return system.control_poll
 ## The log the controls panel's output pane follows (a highlighted build's).
-var log_tail := LogTail.new()
-var controls := Controls.new()
-var control_state := {}
+var log_tail: LogTail:
+	get:
+		return system.log_tail
+var controls: Controls:
+	get:
+		return system.controls
+var control_state: Dictionary:
+	get:
+		return system.control_state
+	set(value):
+		system.control_state = value
 var controls_panel: ControlsPanel
 var celestial_list: CelestialList
-var events_poll: EventsPoll
-var operator_events := OperatorEvents.new()
-var effects := BodyEffects.new()
+var events_poll: EventsPoll:
+	get:
+		return system.events_poll
+var operator_events: OperatorEvents:
+	get:
+		return system.operator_events
+var effects: BodyEffects:
+	get:
+		return system.effects
 var effects_overlay: EffectsOverlay
 ## The tree view: on by `--flat` (or `--tree`) or as remembered in the settings, toggled with
 ## `f`; the bodies glide into their rows over TREE_EASE seconds (TreeLayout.blend), the rows are
@@ -55,7 +107,6 @@ const TREE_EVERY := 2
 const TREE_EASE := 0.9
 ## The first answer of the event stream (the backlog) only seeds the headlines with its newest
 ## PRIME_LINES; the lines after it play their effects.
-var _events_primed := false
 const PRIME_LINES := 3
 var focus := Focus.new()
 ## The open panels in the order they opened: Esc closes the last.
@@ -79,7 +130,9 @@ var _ship_hover_tick := 0
 ## Whether the highlight is a picked body (the list's row, the followed one) rather than the server
 ## the camera rests on when nothing is picked: only a picked body wears the marker.
 var _highlight_picked := false
-var hide_private_names := false
+var hide_private_names: bool:
+	get:
+		return system.hide_private_names
 
 
 func _ready() -> void:
@@ -94,12 +147,14 @@ func _ready() -> void:
 	if options.fullscreen:
 		get_window().mode = Window.MODE_FULLSCREEN
 	rig = CameraRig.new()
-	view = WorldView.new()
 	hud = Hud.new(options.banner, options.dect)
 	hud.feeds_requested.connect(_toggle_feeds)
 	hud.fleet_requested.connect(_on_fleet_requested)
-	for child in [rig, view, hud]:
+	hud.system_requested.connect(_switch_system)
+	for child in [rig, galaxy, hud]:
 		add_child(child)
+	for index in options.pairs.size():
+		_add_system(StarSystem.new(index, options.pairs[index]))
 	moon_overlay = MoonOverlay.new()
 	moon_overlay.host_selected.connect(_on_host_selected)
 	hud.attach_overlay(moon_overlay)
@@ -114,9 +169,6 @@ func _ready() -> void:
 	hud.attach_controls(controls_panel)
 	controls_panel.set_width(Settings.load_panel_width(ControlsPanel.WIDTH, settings_path))
 	controls_panel.width_changed.connect(func(new_width: float) -> void: Settings.save_panel_width(new_width, settings_path))
-	log_tail.token = options.token
-	log_tail.updated.connect(_on_log)
-	add_child(log_tail)
 	moon_overlay.shields.append(controls_panel)
 	moon_overlay.shields.append(controls_panel.tab)
 	moon_overlay.shields.append(controls_panel.handle)
@@ -133,41 +185,129 @@ func _ready() -> void:
 	tree_overlay.visible = false
 	hud.attach_overlay(tree_overlay)
 	_set_flat(options.flat or Settings.load_flat(false, settings_path), false)
-	if options.events_url:
-		_open_events(options)
-	if options.fleet_url:
-		_open_fleet(options)
-	if options.control_url:
-		_open_control(options)
-	if options.file:
-		_open_file(options)
-	else:
-		_open_url(options)
+	for index in systems.size():
+		var pair: Cli.Connection = options.pairs[index]
+		var star := systems[index]
+		star.log_tail.token = pair.token
+		star.log_tail.updated.connect(_on_log.bind(star))
+		if pair.events_url:
+			_open_events(pair, star)
+		if pair.fleet_url:
+			_open_fleet(pair, star)
+		if pair.control_url:
+			_open_control(pair, star)
+		if pair.url:
+			_open_url(pair, star)
+		elif options.file:
+			_open_file(options, star)
+	_apply_system_ui()
+	_apply_visibility()
+
+
+## A star system joins the galaxy (the first at the origin).
+func _add_system(star: StarSystem) -> void:
+	systems.append(star)
+	galaxy.add_child(star)
+	star.view.set_lens(systems.size() == 1)
+
+
+## The systems' titles and link tones for the title card.
+func _system_titles() -> PackedStringArray:
+	var titles := PackedStringArray()
+	for star in systems:
+		titles.append(star.world.title)
+	return titles
+
+
+func _system_tones() -> PackedStringArray:
+	var tones := PackedStringArray()
+	for star in systems:
+		tones.append(star.tone())
+	return tones
+
+
+## `,` and `.`, or the title card's arrows: the previous or next star system (around the ends).
+func _switch_system(direction: int) -> void:
+	if systems.size() < 2:
+		return
+	_go_to_system(posmod(current + direction, systems.size()), direction)
+
+
+## The console goes to system `index`: the one that was lets go of its log and its pick, the
+## galaxy flies the new one to the origin (snaps in the tree view), the panels, the list, the
+## band and the title card show it (the card sliding the arrow's way), the camera rests on its sun.
+func _go_to_system(index: int, direction: int) -> void:
+	if index == current or index < 0 or index >= systems.size():
+		return
+	var was := system
+	was.log_tail.stop()
+	if controls_panel.desk.pending:
+		controls_panel.desk.cancel(ApiSource.now())
+	if was.fleet_moons:
+		was.fleet_moons.select("")
+	selected_host = ""
+	focus.release()
+	was.view.set_lens(false)
+	current = index
+	system.view.set_lens(true)
+	flight.start(galaxy.position, -system.offset_of(current), 0.0 if flat else SystemFlight.SECONDS)
+	galaxy.position = flight.at()
+	_apply_visibility()
+	_apply_system_ui()
+	hud.card_slide(direction)
+	hud.flash("system: %s" % world.title)
+
+
+## The shared panels show the current system: the controls panel its desk and jobs, the list its
+## queues, the band its fleet, the output pane starts over, the highlight is looked up again
+## and the tree lays its rows again.
+func _apply_system_ui() -> void:
+	controls_panel.configured = control_poll != null
+	controls_panel.desk.update(controls)
+	controls_panel.set_fleet_jobs(fleet.jobs)
+	controls_panel.clear_output()
+	celestial_list.queues = fleet.queues
+	if fleet_panel:
+		fleet_panel.show_fleet(fleet)
+	moon_overlay.band = fleet_panel
+	_highlight_key = ""
+	TreeLayout.clear()
+	_tree_placed = {}
+	hud.set_systems(_system_titles(), current, _system_tones())
+
+
+## In the tree view only the current system shows (the tree is its rows); the solar view shows
+## every system in the galaxy.
+func _apply_visibility() -> void:
+	for index in systems.size():
+		systems[index].visible = not flat or index == current
+
+
+## Where the current system's bodies are against the origin: nothing at rest, the galaxy's
+## remaining slide while a flight runs (the overlays and hit tests add it).
+func _shift() -> Vector3:
+	return galaxy.position + StarSystem.offset_of(current)
 
 
 func _process(delta: float) -> void:
-	if not paused:
-		world.update(minf(delta, MAX_STEP))
-		queue_bodies.tick(minf(delta, MAX_STEP))
-	transmission.update(delta)
+	for star in systems:
+		star.tick(delta, minf(delta, MAX_STEP), paused, PARENTS_EVERY)
 	focus.update(delta, Vector3.ZERO if flat else _focused_position())
 	rig.anchor = focus.centre
+	rig.lift = flight.lift()
 	rig.follow(world.shake, delta)
+	galaxy.position = flight.step(delta)
 	_tree_step(delta)
-	if fleet_moons:
-		_parents_tick += 1
-		if _parents_tick % PARENTS_EVERY == 0:
-			fleet_moons.set_parents(fleet.topology.parents(world))
-		fleet_moons.update(minf(delta, MAX_STEP), _worker_anchors())
-	view.draw(world, rig.global_position, fleet_moons if moon_overlay.visible else null)
+	for star in systems:
+		star.draw(rig.global_position, moon_overlay.visible)
+	moon_overlay.shift = _shift()
+	hud.set_shift(_shift())
 	moon_overlay.track(fleet_moons, fleet, rig, world.substituters)
-	view.transmit(transmission)
 	_watch_link()
 	if control_poll:
 		control_state = controls.header(ApiSource.now())
 	_update_highlight()
 	_track_ship_hover()
-	effects.tick(ApiSource.now())
 	effects_overlay.show_effects(effects, _locate, ApiSource.now())
 	effects_overlay.show_selection(_selection_spot(), ApiSource.now())
 	if control_poll and controls_panel.desk.wants_poll(ApiSource.now()):
@@ -211,6 +351,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				file_source.clock.shift_speed(-1)
 		KEY_F:
 			_set_flat(not flat)
+		KEY_COMMA:
+			_switch_system(-1)
+		KEY_PERIOD:
+			_switch_system(1)
 		KEY_G:
 			if flat:
 				_toggle_feeds()
@@ -253,36 +397,39 @@ func _panel_showing(name: String) -> bool:
 	return false
 
 
-func _open_events(options: Cli) -> void:
-	events_poll = EventsPoll.new(options.events_url, 1.0)
-	events_poll.events_ready.connect(_on_events)
-	add_child(events_poll)
+func _open_events(pair: Cli.Connection, star: StarSystem) -> void:
+	star.events_poll = EventsPoll.new(pair.events_url, 1.0)
+	star.events_poll.events_ready.connect(_on_events.bind(star))
+	star.add_child(star.events_poll)
 
 
 ## An answer of the event stream: the new lines join the headline feed (the first answer, the
 ## backlog, only its newest few) and, after the first answer, each plays its class's effect on
 ## every body it names that the view has.
-func _on_events(answer: Dictionary) -> void:
-	var fresh := operator_events.ingest(answer)
-	if not _events_primed:
-		_events_primed = true
+func _on_events(answer: Dictionary, star: StarSystem) -> void:
+	var fresh := star.operator_events.ingest(answer)
+	if not star.events_primed:
+		star.events_primed = true
 		for event in fresh.slice(maxi(fresh.size() - PRIME_LINES, 0)):
-			world.note(event.row(), event.cls, event.indent(), event.refs)
+			star.world.note(event.row(), event.cls, event.indent(), event.refs)
 		return
 	var now := ApiSource.now()
 	for event in fresh:
-		world.note(event.row(), event.cls, event.indent(), event.refs)
+		star.world.note(event.row(), event.cls, event.indent(), event.refs)
 		for ref in event.refs:
-			var body := OperatorEvents.resolve(ref, world, fleet_moons)
+			var body := OperatorEvents.resolve(ref, star.world, star.fleet_moons)
 			if not body.is_empty():
-				effects.play(event.cls, body["kind"], body["id"], now, event.seq)
+				star.effects.play(event.cls, body["kind"], body["id"], now, event.seq)
 
 
 ## Where a body is on screen for the effects: its centre and projected radius, {} when it is gone
 ## or behind the camera.
 func _locate(kind: String, id: String) -> Dictionary:
-	var at: Variant = _position_of(kind, id)
-	if at == null or rig.is_position_behind(at) or TreeLayout.alpha(kind, id) <= 0.0:
+	var found: Variant = _position_of(kind, id)
+	if found == null or TreeLayout.alpha(kind, id) <= 0.0:
+		return {}
+	var at: Vector3 = found + _shift()
+	if rig.is_position_behind(at):
 		return {}
 	var center := rig.unproject_position(at)
 	var edge := rig.unproject_position(at + rig.global_basis.x * _radius_of(kind, id))
@@ -323,8 +470,10 @@ func _radius_of(kind: String, id: String) -> float:
 func _set_flat(on: bool, remember: bool = true) -> void:
 	flat = on
 	_feeds_open = false
-	if view:
-		view.set_flat(on)
+	for star in systems:
+		star.view.set_flat(on)
+	if is_inside_tree():
+		_apply_visibility()
 	if hud:
 		hud.flat = on
 		hud.set_feeds(on, on)
@@ -411,104 +560,114 @@ func _on_list_closed() -> void:
 
 func _set_paused(value: bool) -> void:
 	paused = value
-	if file_source:
-		file_source.set_process(not paused)
-	elif not paused:
-		_reload_worker_and_evaluation_state()
+	for star in systems:
+		if star.file_source:
+			star.file_source.set_process(not paused)
+		elif not paused and star.metrics:
+			_reload_worker_and_evaluation_state(star)
 
 
-func _open_file(options: Cli) -> void:
+func _open_file(options: Cli, star: StarSystem) -> void:
 	var path := Cli.resolve_file_path(options.file)
 	if not FileAccess.file_exists(path):
 		_fail("cannot read %s" % path)
 		return
-	file_source = FileSource.new(path, options.speed)
-	file_source.event_received.connect(_on_event)
-	add_child(file_source)
+	star.file_source = FileSource.new(path, options.speed)
+	star.file_source.event_received.connect(_on_event.bind(star))
+	star.add_child(star.file_source)
 
 
-func _open_url(options: Cli) -> void:
-	if options.is_token_sent_unencrypted():
+func _open_url(pair: Cli.Connection, star: StarSystem) -> void:
+	if pair.is_token_sent_unencrypted():
 		push_warning("Don't send the API token unencrypted over http://. Use https:// for this host.")
-	var permission_check := GradientTokenPermissionCheck.new(options.url, options.token)
-	permission_check.gradient_token_refused.connect(_fail)
-	add_child(permission_check)
-	hide_private_names = options.hide_private_names
-	metrics = MetricsPoll.new(options.url, options.token, options.poll)
-	directory = NameDirectory.new(options.url, options.token, hide_private_names, world)
-	for source: ApiSource in [metrics, directory]:
-		_listen_effect_source(source)
-	transmission.connected = false
-	stream = WebSource.new(options.url, options.token)
-	stream.connection_changed.connect(_on_connection_changed)
-	stream.event_received.connect(_on_event)
-	add_child(stream)
+	var permission_check := GradientTokenPermissionCheck.new(pair.url, pair.token)
+	permission_check.gradient_token_refused.connect(_token_refused.bind(star))
+	star.add_child(permission_check)
+	star.hide_private_names = pair.hide_private_names
+	star.metrics = MetricsPoll.new(pair.url, pair.token, pair.poll)
+	star.directory = NameDirectory.new(pair.url, pair.token, pair.hide_private_names, star.world)
+	for source: ApiSource in [star.metrics, star.directory]:
+		_listen_effect_source(source, star)
+	star.transmission.connected = false
+	star.stream = WebSource.new(pair.url, pair.token)
+	star.stream.connection_changed.connect(_on_connection_changed.bind(star))
+	star.stream.event_received.connect(_on_event.bind(star))
+	star.add_child(star.stream)
 
 
-func _open_fleet(options: Cli) -> void:
-	fleet_panel = FleetPanel.new(options.fleet_poll)
-	hud.attach_fleet(fleet_panel)
-	fleet_panel.host_selected.connect(_on_host_selected)
-	fleet_panel.cycle_requested.connect(_cycle_fleet_panel)
-	moon_overlay.band = fleet_panel
-	fleet_moons = FleetMoons.new()
-	log_tail.base = LogTail.bridge_base(options.fleet_url)
-	fleet_poll = FleetPoll.new(options.fleet_url, options.fleet_poll)
-	fleet_poll.fleet_ready.connect(fleet_panel.show_fleet)
-	fleet_poll.fleet_ready.connect(_on_fleet)
-	fleet_poll.rows_ready.connect(_on_fleet_rows)
-	add_child(fleet_poll)
+## The fleet feed of a system; the band at the bottom is one for all, showing the current
+## system's fleet.
+func _open_fleet(pair: Cli.Connection, star: StarSystem) -> void:
+	if fleet_panel == null:
+		fleet_panel = FleetPanel.new(pair.fleet_poll)
+		hud.attach_fleet(fleet_panel)
+		fleet_panel.host_selected.connect(_on_host_selected)
+		fleet_panel.cycle_requested.connect(_cycle_fleet_panel)
+		moon_overlay.band = fleet_panel
+	star.fleet_moons = FleetMoons.new()
+	star.log_tail.base = LogTail.bridge_base(pair.fleet_url)
+	star.fleet_poll = FleetPoll.new(pair.fleet_url, pair.fleet_poll)
+	star.fleet_poll.fleet_ready.connect(_on_fleet.bind(star))
+	star.fleet_poll.rows_ready.connect(_on_fleet_rows.bind(star))
+	star.add_child(star.fleet_poll)
 
 
-func _on_fleet(snapshot: Fleet) -> void:
-	fleet = snapshot
-	for line in fleet_health.observe(snapshot, Time.get_unix_time_from_system()):
-		world.note(line["text"], line["tone"])
-	fleet_moons.dim = fleet_health.dim()
-	fleet_moons.set_parents(fleet.topology.parents(world))
-	fleet_moons.observe(snapshot, Time.get_unix_time_from_system())
-	world.observe_substitutions(snapshot.substitutions, snapshot.substitution_sources)
-	world.observe_cached(snapshot.cached)
-	world.observe_evaluations(snapshot.evaluations)
-	controls_panel.set_fleet_jobs(fleet.jobs)
-	celestial_list.queues = fleet.queues
-	queue_bodies.place(fleet.queues, world.time)
-	view.queues = fleet.queues
-	view.queue_bodies = queue_bodies
+func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:
+	star.fleet = snapshot
+	if snapshot.project != star.project:
+		star.set_project(snapshot.project)
+		hud.set_systems(_system_titles(), current, _system_tones())
+	for line in star.fleet_health.observe(snapshot, Time.get_unix_time_from_system()):
+		star.world.note(line["text"], line["tone"])
+	star.fleet_moons.dim = star.fleet_health.dim()
+	star.fleet_moons.set_parents(snapshot.topology.parents(star.world))
+	star.fleet_moons.observe(snapshot, Time.get_unix_time_from_system())
+	star.world.observe_substitutions(snapshot.substitutions, snapshot.substitution_sources)
+	star.world.observe_cached(snapshot.cached)
+	star.world.observe_evaluations(snapshot.evaluations)
+	star.queue_bodies.place(snapshot.queues, star.world.time)
+	star.view.queues = snapshot.queues
+	star.view.queue_bodies = star.queue_bodies
+	if star == system:
+		controls_panel.set_fleet_jobs(snapshot.jobs)
+		celestial_list.queues = snapshot.queues
+		fleet_panel.show_fleet(snapshot)
 
 
 ## The rows a lean feed serves beside its document: the substitutions and the cached builds.
-func _on_fleet_rows(kind: String, rows: Array) -> void:
+func _on_fleet_rows(kind: String, rows: Array, star: StarSystem) -> void:
 	if kind == "substitutions":
-		world.observe_substitutions(rows)
+		star.world.observe_substitutions(rows)
 	elif kind == "cached":
-		world.observe_cached(rows)
+		star.world.observe_cached(rows)
 
 
 ## The control server: its state feeds the header's ops row and the controls panel (which exists
 ## without it, and says so), a selected moon becomes its node.
-func _open_control(options: Cli) -> void:
-	control_poll = ControlPoll.new(options.control_url, options.control_poll)
-	control_poll.state_ready.connect(_on_controls)
-	control_poll.answered.connect(_on_control_answer)
-	control_poll.fetched.connect(_on_control_result)
-	add_child(control_poll)
+func _open_control(pair: Cli.Connection, star: StarSystem) -> void:
+	star.control_poll = ControlPoll.new(pair.control_url, pair.control_poll)
+	star.control_poll.state_ready.connect(_on_controls.bind(star))
+	star.control_poll.answered.connect(_on_control_answer.bind(star))
+	star.control_poll.fetched.connect(_on_control_result.bind(star))
+	star.add_child(star.control_poll)
 
 
-func _on_controls(snapshot: Controls) -> void:
-	controls = snapshot
+func _on_controls(snapshot: Controls, star: StarSystem) -> void:
+	star.controls = snapshot
+	_queue_modes(star)
+	if star != system:
+		return
 	controls_panel.desk.update(snapshot)
 	_control_news()
-	_queue_modes()
 
 
 ## Each gate's mode from the console (QueueFacts.mode_of), read once per snapshot, never a frame.
-func _queue_modes() -> void:
-	view.queue_modes.clear()
-	for body in queue_bodies.ordered():
-		var mode := QueueFacts.mode_of(controls.autovon, controls.armed, body.id)
+func _queue_modes(star: StarSystem) -> void:
+	star.view.queue_modes.clear()
+	for body in star.queue_bodies.ordered():
+		var mode := QueueFacts.mode_of(star.controls.autovon, star.controls.armed, body.id)
 		if mode:
-			view.queue_modes[body.id] = mode
+			star.view.queue_modes[body.id] = mode
 
 
 func _on_control_request(path: String, body: Dictionary) -> void:
@@ -520,7 +679,9 @@ func _on_control_request(path: String, body: Dictionary) -> void:
 
 ## An answer lands on the desk (which may hand back the arm that waited for a select: it goes
 ## out at once) and the panel redraws at once (the ARMED toggle must not wait for the next poll).
-func _on_control_answer(path: String, ok: bool, answer: Dictionary) -> void:
+func _on_control_answer(path: String, ok: bool, answer: Dictionary, star: StarSystem) -> void:
+	if star != system:
+		return
 	controls_panel.send(controls_panel.desk.answer(path, ok, answer, ApiSource.now()))
 	_control_news()
 	if controls_panel.visible:
@@ -538,8 +699,8 @@ func _fetch_result() -> void:
 
 ## The whole answer lands in the output pane (a followed log gives way to it until the highlight
 ## moves); a read that failed changes nothing.
-func _on_control_result(_path: String, ok: bool, answer: Dictionary) -> void:
-	if not ok:
+func _on_control_result(_path: String, ok: bool, answer: Dictionary, star: StarSystem) -> void:
+	if not ok or star != system:
 		return
 	log_tail.stop()
 	var what := ("%s %s" % [str(answer.get("control", "")), str(answer.get("target", ""))]).strip_edges()
@@ -587,7 +748,9 @@ func _job_build_of(job: Dictionary) -> String:
 	return JobFacts.build_of(world, job)
 
 
-func _on_log(state: Dictionary) -> void:
+func _on_log(state: Dictionary, star: StarSystem) -> void:
+	if star != system:
+		return
 	var error: String = LogTail.error_text(state["error"])
 	var done: bool = state["done"]
 	var note := error if error else ("oldest cut" if state["truncated"] else "")
@@ -667,14 +830,6 @@ func _selection_spot() -> Dictionary:
 ## view, where a click's pick is always marked.
 static func marker_shown(controls_open: bool, list_open: bool, tree: bool) -> bool:
 	return controls_open or list_open or tree
-
-
-## Where every worker is now, for the moons that orbit one.
-func _worker_anchors() -> Dictionary:
-	var anchors := {}
-	for worker in world.workers.values():
-		anchors[worker.id] = worker.position
-	return anchors
 
 
 ## The list's keys: `l` opens or closes it; while it shows, its navigation keys (and Esc)
@@ -846,7 +1001,8 @@ func _spots(with_builds: bool = true) -> Array[Dictionary]:
 
 ## A body the tree has no row for (faded out with the tree) is not on screen: no hover, no click.
 ## The tree knows a body by its own row (an exec job by its guest's) when given.
-func _spot(spots: Array[Dictionary], kind: String, id: String, at: Vector3, radius: float, tree_kind: String = "", tree_id: String = "") -> void:
+func _spot(spots: Array[Dictionary], kind: String, id: String, p_at: Vector3, radius: float, tree_kind: String = "", tree_id: String = "") -> void:
+	var at := p_at + _shift()
 	if rig.is_position_behind(at) or TreeLayout.alpha(tree_kind if tree_kind else kind, tree_id if tree_kind else id) <= 0.0:
 		return
 	var center := rig.unproject_position(at)
@@ -918,15 +1074,16 @@ func _fall_back() -> void:
 ## The telemetry readout shows how long the API polls have failed; a long outage drops the event
 ## stream so it reconnects as soon as the link is back, and the fleet band shows its own outage.
 func _watch_link() -> void:
-	if metrics:
-		transmission.reconnecting = metrics.failing_for()
-		if transmission.reconnecting >= STREAM_RESET_AFTER and not _stream_reset:
-			_stream_reset = true
-			stream.reset()
-		elif transmission.reconnecting == 0.0:
-			_stream_reset = false
-	if fleet_panel and fleet_poll:
-		fleet_panel.show_outage(fleet_poll.failing_for())
+	for star in systems:
+		if star.metrics:
+			star.transmission.reconnecting = star.metrics.failing_for()
+			if star.transmission.reconnecting >= STREAM_RESET_AFTER and not star.stream_reset:
+				star.stream_reset = true
+				star.stream.reset()
+			elif star.transmission.reconnecting == 0.0:
+				star.stream_reset = false
+	if fleet_panel:
+		fleet_panel.show_outage(fleet_poll.failing_for() if fleet_poll else 0.0)
 
 
 func _fail(message: String) -> void:
@@ -935,38 +1092,50 @@ func _fail(message: String) -> void:
 	get_tree().quit(2)
 
 
-func _listen_effect_source(source: ApiSource) -> void:
-	source.effects_ready.connect(_on_effects)
-	add_child(source)
+## A server refused a token: the sole system quits the console (as it always did); one of
+## several goes dark with the refusal under its sun, the others go on.
+func _token_refused(message: String, star: StarSystem) -> void:
+	if systems.size() == 1:
+		_fail(message)
+		return
+	printerr(message)
+	star.refused = message
+	hud.set_systems(_system_titles(), current, _system_tones())
 
 
-func _on_connection_changed(connected: bool) -> void:
-	transmission.connected = connected
+func _listen_effect_source(source: ApiSource, star: StarSystem) -> void:
+	source.effects_ready.connect(_on_effects.bind(star))
+	star.add_child(source)
+
+
+func _on_connection_changed(connected: bool, star: StarSystem) -> void:
+	star.transmission.connected = connected
+	hud.set_systems(_system_titles(), current, _system_tones())
 	if connected:
-		_reload_worker_and_evaluation_state()
+		_reload_worker_and_evaluation_state(star)
 
 
-func _reload_worker_and_evaluation_state() -> void:
-	metrics.poll()
-	directory.request_active_evaluations()
+func _reload_worker_and_evaluation_state(star: StarSystem) -> void:
+	star.metrics.poll()
+	star.directory.request_active_evaluations()
 
 
-func _on_event(event: Dictionary) -> void:
+func _on_event(event: Dictionary, star: StarSystem) -> void:
 	if paused:
 		return
-	if hide_private_names:
+	if star.hide_private_names:
 		event = EventParser.copy_without_name_fields(event)
-	_on_effects(EventParser.parse(event))
-	if directory:
-		directory.observe(event)
+	_on_effects(EventParser.parse(event), star)
+	if star.directory:
+		star.directory.observe(event)
 		if event.get("event") == "stream.lagged":
-			_reload_worker_and_evaluation_state()
+			_reload_worker_and_evaluation_state(star)
 
 
-func _on_effects(effects: Array) -> void:
+func _on_effects(effects_: Array, star: StarSystem) -> void:
 	if paused:
 		return
-	for effect in effects:
-		world.apply(effect)
+	for effect in effects_:
+		star.world.apply(effect)
 		if effect is Effects.WorkerMessage:
-			transmission.receive(effect.size)
+			star.transmission.receive(effect.size)

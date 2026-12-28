@@ -107,7 +107,15 @@ var eye := Vector3.ZERO
 ## TreeOverlay carries them); the bodies' positions, radii and the dressing (orbit rings, links,
 ## shards) follow TreeLayout.blend, so they glide between the two views.
 var flat := false
+## How dark the system is drawn (0 bright, 1 dark: its link is down), set by the owner.
+var dim := 0.0
+## Whether the lens (the link's glitch over the screen) shows: only the current system's.
+var lens_on := true
+## Whether this view brings the scene's environment (the sky, the ambient light, the glow): one
+## per scene, the first system's.
+var with_environment := true
 var _built := false
+var _light: OmniLight3D
 var _environment_node: WorldEnvironment
 var _show_environment: Environment
 var _flat_environment: Environment
@@ -118,9 +126,38 @@ var _flat_sun_material: StandardMaterial3D
 func _ready() -> void:
 	prominences.material_override.set_shader_parameter("radius", World.SUN_RADIUS)
 	links.material_override.set_shader_parameter("spacing", LINK_DOT_SPACING)
-	for child in [_environment(), _lens(), _sun(), _sunlight(), _chromosphere(), prominences, orbits, links, ribbons, comets, comet_heads, glows, bodies, planets, fleet_moons, labels]:
+	var children := [_lens(), _sun(), _sunlight(), _chromosphere(), prominences, orbits, links, ribbons, comets, comet_heads, glows, bodies, planets, fleet_moons, labels]
+	if with_environment:
+		children.push_front(_environment())
+	for child in children:
 		add_child(child)
 	_built = true
+	_apply_flat()
+	_apply_dim()
+
+
+## Dims the whole system (its link is down): the batches' and labels' colours, the sun's
+## material and its light, by `level` (0 bright, 1 dark).
+func set_dim(level: float) -> void:
+	if is_equal_approx(dim, level):
+		return
+	dim = clampf(level, 0.0, 1.0)
+	_apply_dim()
+
+
+func _apply_dim() -> void:
+	if not _built:
+		return
+	for batch in [glows, bodies, planets, fleet_moons, ribbons, links, comets, comet_heads, orbits, prominences]:
+		batch.dim = 1.0 - dim
+	labels.dim = 1.0 - dim
+	_light.light_energy = LIGHT_ENERGY * (1.0 - 0.85 * dim)
+	_sun_material.set_shader_parameter("intensity", 1.0 - 0.8 * dim)
+
+
+## Shows or hides the lens (only the current system's shows).
+func set_lens(on: bool) -> void:
+	lens_on = on
 	_apply_flat()
 
 
@@ -133,10 +170,11 @@ func set_flat(on: bool) -> void:
 func _apply_flat() -> void:
 	if not _built:
 		return
-	_environment_node.environment = _flat_environment if flat else _show_environment
+	if _environment_node:
+		_environment_node.environment = _flat_environment if flat else _show_environment
 	sun.material_override = _flat_sun_material if flat else _sun_material
 	chromosphere.visible = not flat
-	lens.visible = not flat
+	lens.visible = not flat and lens_on
 	for batch in [glows, planets, fleet_moons, ribbons, comets, comet_heads, prominences, labels]:
 		batch.visible = not flat
 	bodies.material_override.set_shader_parameter("flatness", 1.0 if flat else 0.0)
@@ -271,10 +309,14 @@ func _sun() -> MeshInstance3D:
 	return sun
 
 
+const LIGHT_ENERGY := 6.0
+
+
 func _sunlight() -> OmniLight3D:
 	var light := OmniLight3D.new()
+	_light = light
 	light.light_color = SUNLIGHT
-	light.light_energy = 6.0
+	light.light_energy = LIGHT_ENERGY
 	light.omni_range = 400.0
 	light.omni_attenuation = 0.4
 	return light
@@ -417,7 +459,7 @@ func _server(world: World) -> void:
 	sun.position = centre
 	sun.scale = Vector3.ONE * (TreeLayout.radius("sun", World.SUN_RADIUS) / World.SUN_RADIUS)
 	chromosphere.position = centre
-	chromosphere.material_override.set_shader_parameter("energy", 1.0 + world.core_flash * 0.3)
+	chromosphere.material_override.set_shader_parameter("energy", (1.0 + world.core_flash * 0.3) * (1.0 - 0.8 * dim))
 	for flare in world.fx:
 		if flare is Flare:
 			var frame: Basis = flare.frame()

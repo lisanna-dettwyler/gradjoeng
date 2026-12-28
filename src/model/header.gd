@@ -26,9 +26,9 @@ static func row(label: String, segments: Array[Dictionary]) -> Dictionary:
 	return {"label": label, "segments": segments}
 
 
-## The title row: the title alone.
-static func title_line() -> Array[Dictionary]:
-	return [segment(TITLE, "title")]
+## The title row: the system's title alone (the console's own, or the project its feed names).
+static func title_line(title: String = TITLE) -> Array[Dictionary]:
+	return [segment(title, "title")]
 
 
 ## The ops row's segments: what the control server reports (ARMED Ns, HOLD, ALERT ×N); empty
@@ -191,7 +191,7 @@ static func rows(clock: String, fleet: Fleet, world: World, transmission: Transm
 
 
 ## The keys the legend names.
-const KEYS_HINT := "keys: c controls · l list · f tree · g log (tree) · b fleet · m moons · space pause · esc closes · q quit"
+const KEYS_HINT := "keys: c controls · l list · f tree · g log (tree) · b fleet · m moons · , . systems · space pause · esc closes · q quit"
 ## What the legend says first while the tree view is on.
 const FLAT_LEGEND := "tree view: every body in its row, f returns"
 

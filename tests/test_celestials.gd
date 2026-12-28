@@ -71,6 +71,9 @@ func test_describe_finds_one_body_of_every_kind_and_facts_read_it() -> void:
 	equal(Celestials.label_of("odd"), "odd")
 	var sun := Celestials.describe(world, moons, "sun", "")
 	equal([sun.kind, sun.name], ["sun", Header.TITLE])
+	world.title = "proj-a"
+	equal(Celestials.describe(world, moons, "sun", "").name, "proj-a", "the server row carries the system's title")
+	world.title = Header.TITLE
 	equal(Celestials.facts(world, sun), PackedStringArray(["server", "state: server", "1 workers · 1 evaluations · 1 caches"]))
 	var worker := Celestials.describe(world, moons, "worker", "w1")
 	equal(Celestials.facts(world, worker), PackedStringArray(["worker one", "state: connected", "id: w1"]))

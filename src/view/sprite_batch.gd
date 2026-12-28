@@ -48,6 +48,10 @@ static func strip(segments: int) -> ArrayMesh:
 	return mesh
 
 
+## The batch's brightness (1 as drawn, less while the system is dimmed).
+var dim := 1.0
+
+
 func begin() -> void:
 	_count = 0
 
@@ -88,9 +92,9 @@ func _reserve() -> int:
 
 
 func _tint(i: int, color: Color, custom: Color) -> void:
-	_buffer[i + 12] = color.r
-	_buffer[i + 13] = color.g
-	_buffer[i + 14] = color.b
+	_buffer[i + 12] = color.r * dim
+	_buffer[i + 13] = color.g * dim
+	_buffer[i + 14] = color.b * dim
 	_buffer[i + 15] = color.a
 	_buffer[i + 16] = custom.r
 	_buffer[i + 17] = custom.g

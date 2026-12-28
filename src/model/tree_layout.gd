@@ -132,7 +132,7 @@ static func rows(world: World, fleet: Fleet, moons: FleetMoons, limit: int) -> A
 	var facts := "%d evaluations · %d workers" % [world.evaluations.size(), world.workers.size()]
 	if hosts:
 		facts += " · %d hosts" % hosts
-	_row(result, "sun", "", 0, "", Header.TITLE, Palette.kind("sun"), facts)
+	_row(result, "sun", "", 0, "", world.title, Palette.kind("sun"), facts)
 	var jobs := _jobs(world)
 	var guests := {}
 	for vm in world.vms.values():

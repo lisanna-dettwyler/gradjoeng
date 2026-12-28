@@ -28,6 +28,8 @@ var distance := DISTANCE
 var goal_distance := DISTANCE
 ## What the camera looks at: the focus's centre, eased by the focus toward the locked body.
 var anchor := Vector3.ZERO
+## Extra distance while a flight between star systems runs (the camera pulls away and settles).
+var lift := 0.0
 var _time := 0.0
 
 
@@ -54,7 +56,7 @@ func follow(shake: float, delta: float) -> void:
 	distance = lerpf(distance, goal_distance, 1.0 - exp(-delta / ZOOM_SETTLE))
 	var jitter := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * shake * SHAKE
 	var look := look_point()
-	position = look + offset(_time) * distance * fit() + jitter
+	position = look + offset(_time) * (distance + lift) * fit() + jitter
 	look_at(look + jitter, Vector3.UP)
 
 

@@ -42,6 +42,13 @@ var _messages: Array[Label] = []
 var _banner: VBoxContainer
 var _header: PanelContainer
 var _title: Label
+var _title_row: HBoxContainer
+var _prev: SystemArrow
+var _next: SystemArrow
+var _pips: SystemPips
+var _slide := CardSlide.new()
+var _ghost: PanelContainer
+var _last_rows: Array[Dictionary] = []
 var _grid: GridContainer
 var _row_labels: Array[Label] = []
 var _row_values: Array[HBoxContainer] = []
@@ -95,6 +102,8 @@ var pointer_override := Vector2(-1.0, -1.0)
 ## While the fleet band is hidden a tab at the bottom centre says `b` brings it back (a click does the
 ## same); the feeds and the panels sit above it as they do above the band.
 signal fleet_requested
+## An arrow on the title card pressed: the console goes to the previous (-1) or next (1) star system.
+signal system_requested(direction: int)
 const FLEET_TAB_SIZE := Vector2(76.0, 20.0)
 const FLEET_TAB_TEXT := "▸ b fleet"
 var _fleet_tab: Button
@@ -168,7 +177,18 @@ func _ready() -> void:
 	column.add_theme_constant_override("separation", 1)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_title = _label(Header.TITLE, HEADER_TITLE_SIZE, TITLE_COLOR, true)
-	column.add_child(_title)
+	_title_row = HBoxContainer.new()
+	_title_row.add_theme_constant_override("separation", 6)
+	_title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_prev = SystemArrow.new(-1)
+	_next = SystemArrow.new(1)
+	_pips = SystemPips.new()
+	for arrow in [_prev, _next]:
+		arrow.pressed.connect(func(direction: int) -> void: system_requested.emit(direction))
+	for part in [_prev, _title, _next, _pips]:
+		_title_row.add_child(part)
+	set_systems(PackedStringArray([Header.TITLE]), 0, PackedStringArray(["good"]))
+	column.add_child(_title_row)
 	_grid = GridContainer.new()
 	_grid.columns = 2
 	_grid.add_theme_constant_override("h_separation", HEADER_COLUMN_GAP)
@@ -197,6 +217,73 @@ func _ready() -> void:
 
 	if _banner:
 		_build_banner()
+
+
+## The title card's title: the system's (the console's own, or the project its feed names).
+func set_title(text: String) -> void:
+	if _title and _title.text != text:
+		_title.text = text
+
+
+## The star systems on the title card: the arrows and the pips show only with more than one.
+func set_systems(titles: PackedStringArray, current: int, tones: PackedStringArray) -> void:
+	if not _title_row:
+		return
+	var several := titles.size() > 1
+	for part in [_prev, _next, _pips]:
+		part.visible = several
+	_pips.set_pips(titles.size(), current, tones)
+
+
+## The console switched systems: the card that was slides out the way the arrow points away
+## from (a text copy of it) and the card itself comes in from the arrow's side (CardSlide).
+func card_slide(direction: int) -> void:
+	if not _header:
+		return
+	if _ghost:
+		_ghost.queue_free()
+	_ghost = _ghost_card()
+	add_child(_ghost)
+	_ghost.position = _header.position
+	_slide.start(direction)
+
+
+## A text copy of the card as it is: the title and each row's label and text.
+func _ghost_card() -> PanelContainer:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", _header_box())
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 1)
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(_label(_title.text if _title else Header.TITLE, HEADER_TITLE_SIZE, TITLE_COLOR, true))
+	for row in _last_rows:
+		column.add_child(_label("%s  %s" % [row["label"], Header.join(row["segments"])], HEADER_ROW_SIZE, SUBTITLE_COLOR))
+	card.add_child(column)
+	return card
+
+
+func _step_slide(delta: float) -> void:
+	if not _slide.running:
+		if _ghost:
+			_ghost.queue_free()
+			_ghost = null
+			_header.position.x = HEADER_AT.x
+			_header.modulate.a = 1.0
+		return
+	_slide.step(delta)
+	var width := _header.size.x + HEADER_AT.x
+	_header.position.x = HEADER_AT.x + _slide.new_offset(width)
+	_header.modulate.a = _slide.new_alpha()
+	if _ghost:
+		_ghost.position.x = HEADER_AT.x + _slide.old_offset(width)
+		_ghost.modulate.a = _slide.old_alpha()
+
+
+## Where the current system's bodies are against their own origin (the galaxy's shift while a
+## flight runs), for the overlays that project bodies.
+func set_shift(shift: Vector3) -> void:
+	_detections.set_shift(shift)
 
 
 ## The screen rectangles the HUD's boxes cover (the header, the feeds, the fleet band, the
@@ -490,7 +577,10 @@ func _build_banner() -> void:
 
 func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fleet = null, control: Dictionary = {}) -> void:
 	_detections.track(world, camera)
-	_fill_rows(Header.rows(Time.get_time_string_from_system(), fleet, world, transmission, control))
+	set_title(world.title)
+	_last_rows = Header.rows(Time.get_time_string_from_system(), fleet, world, transmission, control)
+	_fill_rows(_last_rows)
+	_step_slide(get_process_delta_time())
 	var legend := Header.legend(world, flat)
 	if _legend.text != legend:
 		_legend.text = legend

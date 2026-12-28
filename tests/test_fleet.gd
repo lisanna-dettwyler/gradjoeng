@@ -41,6 +41,8 @@ func test_parse_keeps_named_hosts_in_natural_order() -> void:
 	var fleet := Fleet.parse(snapshot())
 	equal(fleet.hosts.map(func(host: Fleet.Host) -> String: return host.name), ["arm-2", "arm-10", "x86-1"])
 	equal([fleet.polled_at, fleet.label, fleet.jobs.size()], ["2026-01-01T00:00:00Z", "lab", 3])
+	equal(fleet.project, "lab", "without a project the feed's label names the system")
+	equal(Fleet.parse({"project": "proj-a", "label": "lab"}).project, "proj-a", "the feed's project when it names one")
 	equal([fleet.hosts[1].cpus_alloc, fleet.hosts[1].cpus_total, fleet.hosts[1].job_ids], [4, 4, ["7"]])
 
 

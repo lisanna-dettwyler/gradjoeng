@@ -327,7 +327,7 @@ static func evaluation_detail(evaluation: Bodies.Evaluation) -> String:
 
 
 static func _sun(world: World) -> Entry:
-	return _entry("sun", "", Header.TITLE, "server", "%d workers · %d evaluations · %d caches" % [world.workers.size(), world.evaluations.size(), world.caches.size()], Palette.kind("sun"))
+	return _entry("sun", "", world.title, "server", "%d workers · %d evaluations · %d caches" % [world.workers.size(), world.evaluations.size(), world.caches.size()], Palette.kind("sun"))
 
 
 ## The exec jobs the world knows: the ones in the feed and the lit guests' (a guest lit before its

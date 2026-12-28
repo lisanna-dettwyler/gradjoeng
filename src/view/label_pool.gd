@@ -14,6 +14,8 @@ const SCALE_RANGE := Vector2(0.12, 8.0)
 
 var eye := Vector3.ZERO
 var reference := CameraRig.DISTANCE
+## The labels' brightness (1 as drawn, less while the system is dimmed).
+var dim := 1.0
 var _labels: Array[Label3D] = []
 var _used := 0
 
@@ -33,7 +35,7 @@ func show_text(text: String, at: Vector3, color: Color, scale_factor: float = 1.
 	var label := _labels[_used]
 	label.text = text
 	label.position = at
-	label.modulate = color
+	label.modulate = Color(color.r * dim, color.g * dim, color.b * dim, color.a)
 	label.outline_modulate = Color(0, 0, 0, color.a)
 	label.pixel_size = PIXEL_SIZE * scale_factor * scale_for(at.distance_to(eye), reference)
 	label.visible = true

@@ -40,7 +40,7 @@ static func of(world: World, transmission: Transmission = null) -> Dictionary:
 			link = "reconnecting"
 		elif transmission.link_degraded:
 			link = "busy"
-	return {"id": "", "name": Header.TITLE, "link": link, "workers": workers, "evaluations": evaluations, "builds": builds,
+	return {"id": "", "name": world.title, "link": link, "workers": workers, "evaluations": evaluations, "builds": builds,
 		"caches": world.caches.size(), "sources": world.substituters.order.size(),
 		"worker_tips": worker_tips["connected"] + worker_tips["unstable"] + worker_tips["offline"], "eval_tips": eval_tips, "cache_tips": cache_tips}
 

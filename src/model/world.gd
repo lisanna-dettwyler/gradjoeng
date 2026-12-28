@@ -67,6 +67,9 @@ const DEAD_FADE := 60.0
 const ABORTED_REMEMBERED := 1000
 
 var time := 0.0
+## The system's name: the console's title, or the project its fleet feed names (the header, the
+## sun's label, the tree's root and the list say it).
+var title := Header.TITLE
 ## The derivation builds (or build ids) the fleet feed reported as stored in a cache, oldest first,
 ## each with the name of the cache that holds it ("" when the feed did not say).
 var cached_ids := {}

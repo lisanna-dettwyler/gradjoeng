@@ -127,6 +127,9 @@ var lean := false
 var topology := Topology.new()
 var polled_at := ""
 var label := ""
+## The project this instance builds, as the feed names it (`project`, else its `label`): the
+## system's title in the console.
+var project := ""
 var error := ""
 ## The feed's own word that its snapshot is old (the bridge keeps its last good poll in service while the
 ## controller is slow to answer): the snapshot's age, its time, and the last poll's failure.
@@ -143,6 +146,7 @@ static func parse(snapshot: Variant) -> Fleet:
 		return fleet
 	fleet.polled_at = str(snapshot.get("polled_at", ""))
 	fleet.label = str(snapshot.get("label", ""))
+	fleet.project = str(snapshot.get("project", fleet.label))
 	fleet.error = str(snapshot.get("error", ""))
 	var stale: Variant = snapshot.get("stale", false)
 	fleet.stale = stale is bool and stale

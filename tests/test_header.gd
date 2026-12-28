@@ -29,6 +29,8 @@ func value(rows: Array[Dictionary], label: String) -> String:
 func test_title_is_the_instance_name_alone() -> void:
 	equal(Header.TITLE, "Greydient")
 	equal(Header.title_line(), [{"text": "Greydient", "tone": "title"}])
+	equal(Header.title_line("proj-a"), [{"text": "proj-a", "tone": "title"}], "a system's title is the project its feed names")
+	check(Header.KEYS_HINT.contains(", . systems"), "the keys name the systems' pair")
 
 
 func test_ops_row_carries_the_control_badges() -> void:

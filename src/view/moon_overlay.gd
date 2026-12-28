@@ -34,6 +34,10 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
+## Where the system's bodies are against their own origin (the galaxy's shift while a flight runs).
+var shift := Vector3.ZERO
+
+
 ## Projects every moon, mote and beacon into the viewport; called once per frame after the view drew them.
 func track(moons: FleetMoons, fleet: Fleet, camera: Camera3D, substituters: Substituters = null) -> void:
 	_fleet = fleet
@@ -42,21 +46,21 @@ func track(moons: FleetMoons, fleet: Fleet, camera: Camera3D, substituters: Subs
 		return
 	if substituters:
 		for entry in substituters.ordered():
-			if not camera.is_position_behind(entry.position):
-				_spots.append({"center": camera.unproject_position(entry.position), "radius": HIT * 1.5, "moon": null, "job": null, "source": entry})
+			if not camera.is_position_behind(entry.position + shift):
+				_spots.append({"center": camera.unproject_position(entry.position + shift), "radius": HIT * 1.5, "moon": null, "job": null, "source": entry})
 	if moons == null:
 		return
 	for moon in moons.moons.values():
-		if moon.alpha <= 0.0 or moon.host == null or camera.is_position_behind(moon.position):
+		if moon.alpha <= 0.0 or moon.host == null or camera.is_position_behind(moon.position + shift):
 			continue
-		var center := camera.unproject_position(moon.position)
-		var edge := camera.unproject_position(moon.position + camera.global_basis.x * moon.size)
+		var center := camera.unproject_position(moon.position + shift)
+		var edge := camera.unproject_position(moon.position + shift + camera.global_basis.x * moon.size)
 		_spots.append({"center": center, "radius": maxf(center.distance_to(edge), HIT), "moon": moon, "job": null})
 		var jobs := fleet.jobs_on(moon.host)
 		var motes := FleetMoons.motes(moon, moons.time)
 		for index in mini(motes.size(), jobs.size()):
-			if not camera.is_position_behind(motes[index]):
-				_spots.append({"center": camera.unproject_position(motes[index]), "radius": HIT, "moon": moon, "job": jobs[index]})
+			if not camera.is_position_behind(motes[index] + shift):
+				_spots.append({"center": camera.unproject_position(motes[index] + shift), "radius": HIT, "moon": moon, "job": jobs[index]})
 	var mouse := get_viewport().get_mouse_position()
 	var tooltip := tooltip_under(mouse)
 	if tooltip != _tooltip:
