@@ -48,7 +48,7 @@ const CONFIRM_FILL := Color(0.16, 0.05, 0.05, 0.9)
 const TONES := {"armed": Color("ff5d5d"), "dim": Color(1, 1, 1, 0.45), "warn": Color("ffd27f"), "error": Color("ff5d5d")}
 ## The reason line's own prompt, when the control names none.
 const REASON_PLACEHOLDER := "reason (optional, goes in the drain)"
-const FOOTER := "c closes · a ARMED · key arms, again fires · esc · pgup/pgdn · [ ] output · a click or ↑↓⏎ picks a job"
+const FOOTER := "c closes · a ARMED · key arms, again fires · esc · pgup/pgdn · [ ] output · a click or ↑↓⏎ picks a job · y copies the id"
 
 var desk := ControlDesk.new()
 ## Whether a control server was named on the command line; the panel opens either way and says so.
@@ -100,6 +100,8 @@ var _hover_key := ""
 var _hover_since := 0.0
 ## Where the pointer was last seen (the motion events, as the GUI's own hit-testing sees them).
 var _pointer := Vector2(-1.0, -1.0)
+## The hover target shown last, kept while the pointer is on the box itself (so it can be clicked).
+var _hover_last := {}
 ## The server's selected job, when it is on the highlighted node.
 var job_card := FactCard.new()
 ## The fleet feed's jobs by id (what each builds now, its activity, its log size).
@@ -109,6 +111,9 @@ var output := OutputPane.new()
 var confirm_box := PanelContainer.new()
 var confirm_label := Label.new()
 var runs_label := Label.new()
+## The confirm box's copy button for the command the control runs.
+var runs_copy := CopyButton.new()
+var _runs := ""
 var countdown_label := Label.new()
 var reason_edit := LineEdit.new()
 var fire_button: Button
@@ -365,7 +370,10 @@ func refresh(now: float, failing_for: float = 0.0) -> void:
 	facts_label.visible = not facts.is_empty() and not card_
 	card.visible = card_
 	if card_:
-		card.show_card(_card_of(controls))
+		var shown_card := _card_of(controls)
+		if not shown_card.is_empty():
+			shown_card["copy"] = copy_of(card_kind, card_data)
+		card.show_card(shown_card)
 	_show_groups(desk.groups(), now)
 	_show_jobs(controls, desk.shows_node_jobs())
 	_show_confirm(now)
@@ -393,6 +401,11 @@ func _input(event: InputEvent) -> void:
 func hover_target(mouse: Vector2) -> Dictionary:
 	if not visible:
 		return {}
+	if hover_box.visible and hover_box.get_global_rect().has_point(mouse):
+		return _hover_last
+	for button in copy_buttons():
+		if _shown(button) and button.get_global_rect().has_point(mouse):
+			return {"key": "copy:%d" % button.get_instance_id(), "lines": button.tip(), "rect": button.get_global_rect()}
 	for tile in job_tiles:
 		if tile.visible and tile.get_global_rect().has_point(mouse):
 			return {"key": "tile:%s" % tile.facts.get("id", ""), "lines": tile.tip, "rect": tile.get_global_rect()}
@@ -422,6 +435,7 @@ func _track_hover(now: float, mouse: Vector2) -> void:
 		hover_box.hide_box()
 		return
 	if now - _hover_since >= HoverBox.DWELL:
+		_hover_last = target
 		hover_box.show_lines(target["lines"], target["rect"], get_global_rect(), get_viewport_rect() if is_inside_tree() else Rect2(Vector2.ZERO, Vector2(1152.0, 648.0)))
 
 
@@ -436,6 +450,59 @@ func card_shown() -> bool:
 	if card_kind == "" or card_data.is_empty() or desk.highlight["kind"] != card_kind:
 		return false
 	return str(card_data.get("id", card_data.get("name", ""))) == str(desk.highlight["id"])
+
+
+## The panel's copy buttons: the cards', the output pane's, the confirm box's.
+func copy_buttons() -> Array:
+	var buttons := [card.copy_button, job_card.copy_button, output.copy_all, output.copy_page, runs_copy]
+	for group_card in group_cards.values():
+		buttons.append(group_card.copy_button)
+	return buttons
+
+
+## Whether `control` and its parents up to the panel are visible (the tree may not be built).
+func _shown(control: Control) -> bool:
+	var node: Node = control
+	while node != null and node != self:
+		if node is CanvasItem and not node.visible:
+			return false
+		node = node.get_parent()
+	return visible
+
+
+## What a card's copy button takes for a body of `kind` ({} for a body with nothing to copy):
+## the build's id, the evaluation's, the exec job's, the worker's, the host's name, the cache's,
+## the source's, the server's link, the slurm job's id with its whole name.
+static func copy_of(kind: String, data: Dictionary) -> Dictionary:
+	match kind:
+		"build":
+			return {"what": "the build's id", "text": str(data.get("build_id", ""))}
+		"evaluation":
+			return {"what": "the evaluation's id", "text": str(data.get("id", ""))}
+		"exec":
+			return {"what": "the exec job's id", "text": str(data.get("id", "")).trim_prefix("exec:")}
+		"worker":
+			return {"what": "the worker's id", "text": str(data.get("id", data.get("name", "")))}
+		"moon":
+			return {"what": "the host's name", "text": str(data.get("name", ""))}
+		"cache":
+			return {"what": "the cache's name", "text": str(data.get("name", ""))}
+		"beacon":
+			return {"what": "the source's name", "text": str(data.get("name", ""))}
+		"sun":
+			return {"what": "the server's link", "text": str(data.get("link", ""))}
+		"job":
+			return {"what": "the job's id and name", "text": ("%s %s" % [data.get("id", ""), data.get("name", "")]).strip_edges()}
+	return {}
+
+
+## `y`: copies the shown card's id (the highlighted body's, else the selected job's); what it
+## copied, "" for nothing.
+func copy_shown() -> String:
+	for card_ in [card, job_card]:
+		if card_.visible and card_.copy_button.visible and card_.copy_button.copy():
+			return card_.copy_button.what
+	return ""
 
 
 ## The card for the highlighted body, SELECTED when the server holds that body.
@@ -633,7 +700,9 @@ func _show_jobs(controls: Controls, shown_kind: bool) -> void:
 				picked = facts
 	job_card.visible = not picked.is_empty() and controls.known() and shown_kind
 	if job_card.visible:
-		job_card.show_card(JobFacts.card(picked, true))
+		var picked_card := JobFacts.card(picked, true)
+		picked_card["copy"] = copy_of("job", picked)
+		job_card.show_card(picked_card)
 
 
 ## A tile clicked (or entered from the keyboard): the server is asked to select the job and the
@@ -686,7 +755,15 @@ func _build_confirm_box() -> void:
 	column.add_child(confirm_label)
 	_style(runs_label, 9, TONES["warn"])
 	runs_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(runs_label)
+	runs_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var runs_row := HBoxContainer.new()
+	runs_row.add_theme_constant_override("separation", 4)
+	runs_row.add_child(runs_label)
+	runs_copy.what = "the command"
+	runs_copy.text_of = func() -> String: return _runs
+	runs_copy.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	runs_row.add_child(runs_copy)
+	column.add_child(runs_row)
 	_style(countdown_label, 10, TEXT, true)
 	countdown_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(countdown_label)
@@ -718,6 +795,8 @@ func _show_confirm(now: float) -> void:
 		return
 	confirm_label.text = open.confirm
 	runs_label.text = "runs: %s" % open.runs if open.runs else "runs: (the server named no command)"
+	_runs = open.runs
+	runs_copy.visible = open.runs != ""
 	countdown_label.text = ControlDesk.countdown_text(open, now)
 	reason_edit.visible = open.reason
 	reason_edit.placeholder_text = open.prompt if open.prompt else REASON_PLACEHOLDER

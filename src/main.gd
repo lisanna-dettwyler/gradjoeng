@@ -663,7 +663,8 @@ func _on_celestial_selected(kind: String, id: String, name: String) -> void:
 
 ## The controls panel's keys: `c` shows or hides it; while it shows, the desk's keys (`a`, the
 ## controls' own), the page keys (PageUp/PageDown, Home/End scroll it), the output pane's
-## (`[` and `]` page it) and the job tiles' (Up/Down, Tab, Enter) go to it. True when the key was taken.
+## (`[` and `]` page it), the job tiles' (Up/Down, Tab, Enter) and `y` (copies the shown card's id)
+## go to it. True when the key was taken.
 func _control_key(keycode: int) -> bool:
 	var key := Controls.key_name(keycode)
 	if key == Controls.KEY_PANEL:
@@ -672,6 +673,10 @@ func _control_key(keycode: int) -> bool:
 	if not controls_panel.visible:
 		return false
 	if controls_panel.scroll_key(keycode) or controls_panel.output_key(keycode) or controls_panel.job_key(keycode):
+		return true
+	if key == "Y":
+		var what := controls_panel.copy_shown()
+		hud.flash("copied %s" % what if what else "nothing to copy")
 		return true
 	return controls_panel.key_press(key, ApiSource.now())
 

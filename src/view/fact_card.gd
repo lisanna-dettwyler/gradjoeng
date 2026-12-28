@@ -24,18 +24,32 @@ const FONT_SIZE := 9
 const BACK := Color(1, 1, 1, 0.1)
 
 var card := {}
+## The caption's copy button: shown when the card names a `copy` ({what, text}).
+var copy_button := CopyButton.new()
 
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	visible = false
+	copy_button.visible = false
+	copy_button.text_of = func() -> String: return str(card.get("copy", {}).get("text", ""))
+	add_child(copy_button)
+	resized.connect(_place_copy)
 
 
 func show_card(p_card: Dictionary) -> void:
 	card = p_card
 	custom_minimum_size = Vector2(0.0, height_of(card))
+	var copy: Dictionary = card.get("copy", {})
+	copy_button.what = str(copy.get("what", ""))
+	copy_button.visible = str(copy.get("text", "")) != ""
+	_place_copy()
 	queue_redraw()
+
+
+func _place_copy() -> void:
+	copy_button.position = Vector2(size.x - CopyButton.SIZE, 0.0)
 
 
 ## The hover cells of a card laid out `width` wide: {key, rect, lines} per caption, bar, pip, tile,
@@ -134,9 +148,10 @@ func _draw() -> void:
 	var after := TILE + 5.0 + bold.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 6.0
 	var badge := str(caption.get("badge", ""))
 	var badge_width := _badge_width(badge) if badge else 0.0
-	draw_string(font, Vector2(after, y + 11.0), str(caption.get("text", "")), HORIZONTAL_ALIGNMENT_LEFT, int(width - after - badge_width - 4.0), FONT_SIZE, ControlsPanel.DIM)
+	var right := width - (CopyButton.SIZE + 3.0 if copy_button.visible else 0.0)
+	draw_string(font, Vector2(after, y + 11.0), str(caption.get("text", "")), HORIZONTAL_ALIGNMENT_LEFT, int(right - after - badge_width - 4.0), FONT_SIZE, ControlsPanel.DIM)
 	if badge:
-		_badge(Vector2(width - badge_width, y + 2.0), badge, caption.get("badge_color", DetectionOverlay.ACCENT))
+		_badge(Vector2(right - badge_width, y + 2.0), badge, caption.get("badge_color", DetectionOverlay.ACCENT))
 	y += ROW
 	for row in card.get("rows", []):
 		_label(y, str(row.get("label", "")))

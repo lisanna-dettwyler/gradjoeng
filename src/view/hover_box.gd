@@ -7,7 +7,8 @@ extends Control
 ## A hover box: a few short lines drawn in a small panel beside the glyph under the pointer (or
 ## the job tile under the keyboard cursor) on the controls panel, after a short dwell. It sits
 ## outside the panel, to its left, level with the glyph, inside the window, so it never covers
-## the controls; it follows the glyph while the pointer stays and goes with it.
+## the controls; it follows the glyph while the pointer stays and goes with it. A click on the
+## box copies its lines (a clipboard glyph in its corner says so).
 
 const DWELL := 0.3
 const FONT_SIZE := 9
@@ -20,11 +21,14 @@ const FILL := Color(0.02, 0.02, 0.06, 0.94)
 const EDGE := Color(0.78, 0.74, 1.0, 0.5)
 
 var lines := PackedStringArray()
+var clipboard := Callable(DisplayServer, "clipboard_set")
+var copied_at := -1.0e9
 
 
 func _init() -> void:
 	name = "HoverBox"
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	visible = false
 
 
@@ -47,6 +51,32 @@ func hide_box() -> void:
 	lines = PackedStringArray()
 
 
+## The box's text, one line each.
+func text() -> String:
+	return "\n".join(lines)
+
+
+## Puts the lines on the clipboard; false when the box is empty.
+func copy() -> bool:
+	if lines.is_empty():
+		return false
+	clipboard.call(text())
+	copied_at = CopyButton.now_()
+	queue_redraw()
+	return true
+
+
+func flashing(now: float = CopyButton.now_()) -> bool:
+	return now - copied_at < CopyButton.FLASH
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		copy()
+		if is_inside_tree():
+			accept_event()
+
+
 ## At most MAX_LINES lines of at most MAX_CHARS characters, the empty ones dropped.
 static func clip(p_lines: PackedStringArray) -> PackedStringArray:
 	var kept := PackedStringArray()
@@ -66,7 +96,7 @@ static func size_of(p_lines: PackedStringArray) -> Vector2:
 	var width := 0.0
 	for index in p_lines.size():
 		width = maxf(width, Hud.monospace(index == 0).get_string_size(p_lines[index], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE).x)
-	return Vector2(width + 2.0 * PAD, p_lines.size() * LINE + 2.0 * PAD - 2.0)
+	return Vector2(width + 2.0 * PAD + CopyButton.SIZE + 2.0, p_lines.size() * LINE + 2.0 * PAD - 2.0)
 
 
 ## Left of `avoid` when the box fits there, else right of it; level with the anchor's middle; kept
@@ -84,7 +114,9 @@ static func position_of(box: Vector2, anchor: Rect2, avoid: Rect2, bounds: Rect2
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), FILL)
 	draw_rect(Rect2(Vector2.ZERO, size), EDGE, false, 1.0)
+	var done := flashing()
+	CopyButton.draw_glyph(self, Vector2(size.x - CopyButton.SIZE - 1.0, 1.0), CopyButton.DONE if done else CopyButton.DIM, done)
 	var y := PAD + 9.0
 	for index in lines.size():
-		draw_string(Hud.monospace(index == 0), Vector2(PAD, y), lines[index], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, ControlsPanel.TEXT if index == 0 else ControlsPanel.DIM)
+		draw_string(Hud.monospace(index == 0), Vector2(PAD, y), lines[index], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, CopyButton.DONE if done and index == 0 else (ControlsPanel.TEXT if index == 0 else ControlsPanel.DIM))
 		y += LINE
