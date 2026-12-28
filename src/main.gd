@@ -785,18 +785,19 @@ func _ship_spots() -> Array[Dictionary]:
 
 ## A ship under the pointer gets a hover box with its entry's facts after HoverBox.DWELL, beside
 ## it (a click on the box copies them); the box alone, never the highlight: a hover changes nothing
-## an action key acts on. The box stays while the pointer is on it, goes when the pointer leaves
-## the ship.
+## an action key acts on. The box stays put once shown, and stays while it keeps for the pointer
+## (on the box, crossing to it, or its grace, HoverBox.keeps); it goes once the pointer has left
+## the ship and the box.
 func _track_ship_hover() -> void:
 	_ship_hover_tick += 1
 	if _ship_hover_tick % SHIP_HOVER_EVERY != 0:
 		return
 	var mouse := get_viewport().get_mouse_position()
-	if ship_box.visible and ship_box.get_global_rect().has_point(mouse):
+	var now := ApiSource.now()
+	if ship_box.keeps(mouse, now):
 		return
 	var spot := {} if moon_overlay.shielded(mouse) else Focus.nearest(_ship_spots(), mouse)
 	var key: String = spot["id"] if not spot.is_empty() else ""
-	var now := ApiSource.now()
 	if key != _ship_hover_key:
 		_ship_hover_key = key
 		_ship_hover_since = now
@@ -808,7 +809,7 @@ func _track_ship_hover() -> void:
 	if found.is_empty():
 		return
 	var around := Rect2(spot["center"] - Vector2.ONE * spot["radius"], Vector2.ONE * spot["radius"] * 2.0)
-	ship_box.show_lines(QueueFacts.tip_of(found["ship"].entry, found["body"].count), around, around, get_viewport().get_visible_rect())
+	ship_box.show_lines(QueueFacts.tip_of(found["ship"].entry, found["body"].count), around, around, get_viewport().get_visible_rect(), now)
 
 
 func _spots(with_builds: bool = true) -> Array[Dictionary]:

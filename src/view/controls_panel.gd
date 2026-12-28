@@ -117,7 +117,8 @@ var _hover_key := ""
 var _hover_since := 0.0
 ## Where the pointer was last seen (the motion events, as the GUI's own hit-testing sees them).
 var _pointer := Vector2(-1.0, -1.0)
-## The hover target shown last, kept while the pointer is on the box itself (so it can be clicked).
+## The hover target shown last, kept while the box keeps for the pointer (on the box, crossing to
+## it, or within its grace), so the box can be reached and clicked.
 var _hover_last := {}
 ## The server's selected job, when it is on the highlighted node.
 var job_card := FactCard.new()
@@ -483,12 +484,14 @@ func _input(event: InputEvent) -> void:
 		_pointer = event.position
 
 
-## What the hover box would show for the pointer at `mouse` (global): {key, lines, rect} for the
-## job tile or the card cell under it, else for the tile under the keyboard cursor; {} for none.
-func hover_target(mouse: Vector2) -> Dictionary:
+## What the hover box would show for the pointer at `mouse` (global; negative = no pointer seen):
+## {key, lines, rect} for the job tile or the card cell under it, else for the tile under the
+## keyboard cursor; the target shown last while the shown box keeps for the pointer
+## (HoverBox.keeps); {} for none.
+func hover_target(mouse: Vector2, now: float = CopyButton.now_()) -> Dictionary:
 	if not visible:
 		return {}
-	if hover_box.visible and hover_box.get_global_rect().has_point(mouse):
+	if mouse.x >= 0.0 and mouse.y >= 0.0 and hover_box.keeps(mouse, now):
 		return _hover_last
 	for button in copy_buttons():
 		if _shown(button) and button.get_global_rect().has_point(mouse):
@@ -508,10 +511,11 @@ func hover_target(mouse: Vector2) -> Dictionary:
 
 
 ## The hover box follows the target: it shows once the pointer has dwelt on one thing for
-## HoverBox.DWELL seconds (the keyboard cursor counts as dwelling), moves with it, and goes when
-## the target changes or is gone.
+## HoverBox.DWELL seconds (the keyboard cursor counts as dwelling), stays put while the glyph does
+## (it moves only with the glyph), and goes once the target changes or is gone and the box no
+## longer keeps for the pointer (HoverBox.keeps: on the box, crossing to it, or its grace).
 func _track_hover(now: float, mouse: Vector2) -> void:
-	var target := hover_target(mouse)
+	var target := hover_target(mouse, now)
 	if target.is_empty():
 		_hover_key = ""
 		hover_box.hide_box()
@@ -522,8 +526,10 @@ func _track_hover(now: float, mouse: Vector2) -> void:
 		hover_box.hide_box()
 		return
 	if now - _hover_since >= HoverBox.DWELL:
+		if hover_box.visible and target["rect"] == _hover_last.get("rect") and target["lines"] == _hover_last.get("lines"):
+			return
 		_hover_last = target
-		hover_box.show_lines(target["lines"], target["rect"], get_global_rect(), get_viewport_rect() if is_inside_tree() else Rect2(Vector2.ZERO, Vector2(1152.0, 648.0)))
+		hover_box.show_lines(target["lines"], target["rect"], get_global_rect(), get_viewport_rect() if is_inside_tree() else Rect2(Vector2.ZERO, Vector2(1152.0, 648.0)), now)
 
 
 ## A body's numbers for its card ("", {} for a body without one): the card shows while the highlighted

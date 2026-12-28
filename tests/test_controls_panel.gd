@@ -344,3 +344,47 @@ func test_a_button_whose_selection_the_console_makes_is_not_greyed() -> void:
 	equal(request.get("path"), ControlDesk.PATH_SELECT, "the press selects the evaluation first")
 	panel_.tab.free()
 	panel_.free()
+
+
+func test_the_hover_box_can_be_reached_and_clicked_after_the_pointer_leaves_the_glyph() -> void:
+	var panel_ := ControlsPanel.new()
+	var script: GDScript = load("res://tests/test_controls.gd")
+	var controls := Controls.parse(script.snapshot())
+	controls.received = 100.0
+	panel_.desk.update(controls)
+	panel_.desk.set_highlight("moon", "n2", "n2")
+	panel_.refresh(100.0)
+	# a box shown for a glyph at `glyph` (the geometry the panel's own layout would give it in a window)
+	var glyph := Rect2(900.0, 120.0, 8.0, 8.0)
+	var bounds := Rect2(0.0, 0.0, 1152.0, 648.0)
+	var target := {"key": "tile:7", "lines": PackedStringArray(["job 7 · running", "job7"]), "rect": glyph}
+	panel_._hover_key = "tile:7"
+	panel_._hover_since = 100.0
+	panel_._hover_last = target
+	panel_.hover_box.show_lines(target["lines"], glyph, Rect2(840.0, 10.0, 296.0, 600.0), bounds, 100.6)
+	check(panel_.hover_box.visible)
+	var shown_at: Vector2 = panel_.hover_box.global_position
+	var box := panel_.hover_box.get_global_rect()
+	check(box.end.x < glyph.position.x, "the box sits left of the glyph")
+	var halfway := Vector2((box.end.x + glyph.position.x) / 2.0, glyph.get_center().y)
+	panel_._track_hover(101.0, halfway)
+	check(panel_.hover_box.visible, "halfway across the corridor toward the box: the box stays")
+	equal(panel_.hover_box.global_position, shown_at, "and stays put")
+	panel_._track_hover(102.0, box.get_center())
+	check(panel_.hover_box.visible, "on the box: it stays as long as the pointer does")
+	panel_._track_hover(105.0, box.get_center())
+	check(panel_.hover_box.visible)
+	var copied := []
+	panel_.hover_box.clipboard = func(text: String) -> void: copied.append(text)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = false
+	panel_.hover_box._gui_input(click)
+	equal(copied, ["job 7 · running\njob7"], "a click on the box copies its lines")
+	panel_._track_hover(105.1, Vector2(700.0, 500.0))
+	check(panel_.hover_box.visible, "gone far from the box and the glyph: it lingers its grace")
+	panel_._track_hover(105.1 + HoverBox.GRACE + 0.1, Vector2(700.0, 500.0))
+	check(not panel_.hover_box.visible, "then goes")
+	panel_.hover_box.free()
+	panel_.tab.free()
+	panel_.free()
