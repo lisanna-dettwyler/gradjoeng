@@ -47,7 +47,7 @@ func test_a_ribbons_two_ends_move_with_the_view_and_its_dash_phase_does_not() ->
 func test_a_view_hands_its_place_to_every_batch_and_a_system_hands_the_view_its_own() -> void:
 	var view := WorldView.new()
 	view.set_origin(Vector3(240, 0, 0))
-	for batch in [view.glows, view.bodies, view.ribbons, view.links, view.comets, view.comet_heads, view.orbits, view.prominences]:
+	for batch in [view.glows, view.activity, view.bodies, view.ribbons, view.links, view.comets, view.comet_heads, view.orbits, view.prominences]:
 		equal(batch.offset, Vector3(240, 0, 0))
 	view.free()
 	var galaxy := Node3D.new()
