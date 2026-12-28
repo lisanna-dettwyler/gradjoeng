@@ -323,6 +323,17 @@ func test_the_gate_is_built_of_pylons_rings_a_portal_emitters_and_lights_that_mo
 	gate.free()
 
 
+
+func test_the_gate_shrinks_to_one_glyph_among_the_rows_in_the_tree() -> void:
+	check(is_equal_approx(WorldView.gate_size(WorldView.QUEUE_RADIUS, 0.0), WarpGate.SIZE), "the solar system: the gate at its full size")
+	var row_radius := 0.5
+	var tree := WorldView.gate_size(row_radius, 1.0)
+	check(is_equal_approx(tree * WarpGate.EXTENT, row_radius), "the tree: the gate's half-width is the row's glyph radius: %s" % tree)
+	check(tree < WarpGate.SIZE * row_radius / WorldView.QUEUE_RADIUS, "smaller than the radius' own blend alone would make it")
+	var half := WorldView.gate_size(row_radius, 0.5)
+	check(half > tree and half < WorldView.gate_size(row_radius, 0.0), "between, it is between")
+
+
 ## The names of the box meshes under `node`, through every child.
 static func _boxes(node: Node) -> Array:
 	var found := []

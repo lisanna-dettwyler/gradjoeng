@@ -62,7 +62,8 @@ const BUILDING_RING := 2.3
 const SUBSTITUTER_RADIUS := 1.1
 const SUBSTITUTER_TEXT := 1.0
 ## The merge queues' gates in the band: their radius for the hit test and their depth's text (the
-## name hangs under the gate at the caches' label size).
+## name hangs under the gate at the caches' label size). In the tree the gate shrinks past its
+## radius' blend to the row's glyph: its half-width (WarpGate.EXTENT) spans the glyph radius.
 const QUEUE_RADIUS := 2.2
 const QUEUE_TEXT := 1.0
 ## The ships in line at a gate: their radius for the hit test (world units), their number's text,
@@ -584,7 +585,7 @@ func _queues(time: float = 0.0) -> void:
 			var mode: String = queue_modes.get(body.id, "")
 			if mode == "":
 				mode = "idle" if colors.is_empty() else ("merging" if str(queue.entries[0].get("state", "")) == "LOCKED" else "queued")
-			gate.place(at, flash, colors, WarpGate.SIZE * TreeLayout.radius("queue", QUEUE_RADIUS) / QUEUE_RADIUS, color, time, 0.0 if flat else body.pulse, 0.0 if flat else body.sputter, mode, INF if flat else eye.distance_to(at))
+			gate.place(at, flash, colors, gate_size(TreeLayout.radius("queue", QUEUE_RADIUS), TreeLayout.blend), color, time, 0.0 if flat else body.pulse, 0.0 if flat else body.sputter, mode, INF if flat else eye.distance_to(at))
 			_ships(body, shown_ships)
 			var depth := "%d queued" % (maxi(queue.total, queue.entries.size()) if queue else 0) if queue and queue.known else "no read"
 			labels.show_text(depth, gate.transform * Vector3(0, WarpGate.TOP, 0) + Vector3.UP * 0.6, Color(color, 0.85 + flash * 0.15), QUEUE_TEXT * 0.85)
@@ -596,6 +597,13 @@ func _queues(time: float = 0.0) -> void:
 		if not shown_ships.has(id):
 			ship_nodes[id].queue_free()
 			ship_nodes.erase(id)
+
+
+## The gate's scale for a queue radius of `radius` (TreeLayout.radius: the body's own in the solar
+## system, the row's glyph in the tree): WarpGate.SIZE times the radius' ratio in the solar system,
+## shrinking with `blend` until the gate's half-width is the row's glyph radius in the tree.
+static func gate_size(radius: float, blend: float) -> float:
+	return radius / QUEUE_RADIUS * lerpf(WarpGate.SIZE, QUEUE_RADIUS / WarpGate.EXTENT, clampf(blend, 0.0, 1.0))
 
 
 func _ships(body: QueueBodies.Body, shown_ships: Dictionary) -> void:

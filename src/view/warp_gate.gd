@@ -39,6 +39,9 @@ const SIZE := 3.0
 ## by DEEP along the axis), the running lights on its rim and the emitters at its diagonals with
 ## their spokes.
 const PYLON_X := 1.42
+## The gate's half-width in its own units (the pylons' reach): the tree scales the gate so this
+## spans the row's glyph radius, one glyph among the others.
+const EXTENT := PYLON_X
 const PYLON_HEIGHT := 2.4
 const PYLON_TOP := 0.06
 const PYLON_BOTTOM := 0.11
