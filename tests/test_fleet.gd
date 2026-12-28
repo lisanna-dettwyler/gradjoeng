@@ -24,7 +24,7 @@ func snapshot() -> Dictionary:
 			{"id": "", "name": "no id"},
 		],
 		"substitutions": [
-			{"build": "d9", "derivation": "x9", "name": "hello-2.12", "at": "2026-01-01T00:00:00Z", "source": "cache.nixos.org", "kind": "UPSTREAM", "via": "our cache", "cache_id": ""},
+			{"build": "d9", "derivation": "x9", "name": "hello-2.12", "at": "2026-01-01T00:00:00Z", "source": "cache.nixos.org", "kind": "UPSTREAM", "via": "our cache", "cache_id": "", "host": "x86-3", "job": "4711", "system": "x86_64-linux"},
 			{"build": "d8", "derivation": "x8", "name": "zlib-1.3", "at": "2026-01-01T00:00:00Z", "source": "our cache", "kind": "cache", "via": "", "cache_id": "c1"},
 			{"build": "", "name": "no build"},
 			"junk",
@@ -49,6 +49,8 @@ func test_parse_keeps_named_hosts_in_natural_order() -> void:
 func test_parse_reads_substitutions_and_their_sources() -> void:
 	var fleet := Fleet.parse(snapshot())
 	equal(fleet.substitutions.map(func(row: Fleet.Substitution) -> String: return row.build), ["d9", "d8"], "rows without a build are dropped")
+	equal([fleet.substitutions[0].host, fleet.substitutions[0].job, fleet.substitutions[0].system], ["x86-3", "4711", "x86_64-linux"], "where the download landed, when the feed says")
+	equal([fleet.substitutions[1].host, fleet.substitutions[1].job, fleet.substitutions[1].system], ["", "", ""], "nothing known on an older row")
 	equal([fleet.substitutions[0].source, fleet.substitutions[0].kind, fleet.substitutions[0].via, fleet.substitutions[0].name], ["cache.nixos.org", "upstream", "our cache", "hello-2.12"])
 	equal(fleet.substitutions[1].cache_id, "c1")
 	equal(fleet.substitution_sources, [{"source": "cache.nixos.org", "kind": "upstream", "count": 3}, {"source": "our cache", "kind": "cache", "count": 1}])

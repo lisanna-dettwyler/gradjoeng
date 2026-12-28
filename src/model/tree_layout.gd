@@ -224,8 +224,9 @@ static func worker_facts(worker: Bodies.Worker, role: Dictionary, jobs: int) -> 
 	return " · ".join(parts)
 
 
-## `idle · 3 jobs · x86 · for 2 evaluations`: the host's state, its running jobs, its pool when it
-## sits under the server rather than under its dispatcher, and the evaluations it builds for.
+## `idle · 3 jobs · x86 · for 2 evaluations · 5 fetched`: the host's state, its running jobs, its
+## pool when it sits under the server rather than under its dispatcher, the evaluations it builds
+## for, and the substituted paths that landed in its store this session.
 static func moon_facts(moon: FleetMoons.Moon, with_pool: bool, evaluations: int = 0) -> String:
 	var parts := PackedStringArray([moon.state])
 	if moon.jobs:
@@ -236,6 +237,8 @@ static func moon_facts(moon: FleetMoons.Moon, with_pool: bool, evaluations: int 
 			parts.append(partition)
 	if evaluations > 0:
 		parts.append("for %d evaluation%s" % [evaluations, "" if evaluations == 1 else "s"])
+	if moon.landed > 0:
+		parts.append("%d fetched" % moon.landed)
 	return " · ".join(parts)
 
 

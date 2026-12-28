@@ -32,7 +32,10 @@ var transmission := Transmission.new()
 var queue_bodies := QueueBodies.new()
 var fleet := Fleet.new()
 var fleet_health := FleetHealth.new()
-var fleet_moons: FleetMoons
+var fleet_moons: FleetMoons:
+	set(value):
+		fleet_moons = value
+		world.moons = value
 ## The activity links from the evaluations to the fleet hosts building for them (from the fleet feed).
 var build_links := BuildLinks.new()
 var controls := Controls.new()
@@ -67,6 +70,7 @@ func _init(p_index: int = 0, p_options: Cli.Connection = null) -> void:
 	position = offset_of(index)
 	view.with_environment = index == 0
 	view.build_links = build_links
+	world.links = build_links
 	world.title = title_of("", index, options.url)
 	add_child(view)
 	add_child(log_tail)

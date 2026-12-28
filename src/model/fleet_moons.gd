@@ -94,6 +94,8 @@ class Moon:
 	var alpha := 0.0
 	var gone := false
 	var jobs := 0
+	## Substituted paths that streaked into the host's store this session.
+	var landed := 0
 	## The host's shares by state (ACTIVITY_ORDER), summing to 1; and the shares packed for the
 	## ring shader as its row of bytes (packed_of; empty means not packed yet).
 	var shares := PackedFloat32Array()

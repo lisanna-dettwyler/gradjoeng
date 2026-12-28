@@ -79,6 +79,11 @@ class Substitution:
 	## How the feed named the source, and, on an `unresolved` row, the feed's identifying label.
 	var method := ""
 	var label := ""
+	## The fleet host (and its job) whose log showed the copy, when one did, and the derivation's
+	## nix system (`x86_64-linux`), when the feed says it: where the download lands.
+	var host := ""
+	var job := ""
+	var system := ""
 
 
 ## The status of a recently updated evaluation as the feed's database has it (the feed's
@@ -276,6 +281,9 @@ static func substitutions_of(list: Variant) -> Array[Substitution]:
 		substitution.cache_id = str(row.get("cache_id", ""))
 		substitution.method = str(row.get("method", "")).to_lower()
 		substitution.label = str(row.get("label", ""))
+		substitution.host = str(row.get("host", ""))
+		substitution.job = str(row.get("job", ""))
+		substitution.system = str(row.get("system", ""))
 		if substitution.build:
 			result.append(substitution)
 	return result

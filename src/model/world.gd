@@ -92,6 +92,10 @@ var shake := 0.0
 ## came per kind, the feed's rows by derivation build, the builds waiting for the feed to name their
 ## source, and whether a feed has ever reported (without one nothing waits).
 var substituters := Substituters.new()
+## The fleet's moons and the activity links (the owner sets them; null without a fleet feed): a
+## substituted build streaks to the host or worker whose store takes it (SubstitutionLanding).
+var moons: FleetMoons = null
+var links: BuildLinks = null
 var substitutions := {}
 var substitution_rows := {}
 var pending_substitutions := {}
@@ -662,7 +666,9 @@ func _reattribute(row: Fleet.Substitution, label: String = "") -> void:
 ## The streak itself: from the cache body when the source is a binary cache the view knows (by the
 ## feed's id or by name; or, unnamed and without a feed, a cache the evaluation uploads to), in
 ## the state's colour, the cache lit and the source's count kept on it; else from the source's
-## stack in the stack's own colour, which pulses and remembers the name.
+## stack in the stack's own colour, which pulses and remembers the name. It lands where the
+## download goes (SubstitutionLanding): on the fleet host whose store takes it (its ring bursts
+## and it counts the landing), on the worker evaluating it (heated), else on the build's dot.
 func _streak(evaluation: Bodies.Evaluation, build: Bodies.Build, color: Color, row: Fleet.Substitution, unnamed: bool = false) -> void:
 	var kind := row.kind if row else Substituters.UNRESOLVED
 	var source := row.source if row else feed_label(build)
@@ -693,11 +699,34 @@ func _streak(evaluation: Bodies.Evaluation, build: Bodies.Build, color: Color, r
 			while unnamed_streaks.size() > UNNAMED_REMEMBERED:
 				unnamed_streaks.erase(unnamed_streaks.keys()[0])
 	substitutions[kind] = int(substitutions.get(kind, 0)) + 1
-	var arrive := func() -> void:
-		build.incoming = false
-		build.flash = 1.0
-		spawn(Spark.burst(build.position, tint, 18, 3.8, 0.9))
-	spawn([Comet.new(from, func() -> Vector3: return build.position, tint, 0.085, randf_range(1.0, 1.4), randf_range(-0.3, 0.3), arrive)])
+	var landing := SubstitutionLanding.resolve(row, evaluation, workers, moons, links)
+	var target: Callable
+	var arrive: Callable
+	match landing["kind"]:
+		"moon":
+			var moon: FleetMoons.Moon = moons.moons[landing["id"]]
+			target = func() -> Vector3: return moon.position
+			arrive = func() -> void:
+				build.incoming = false
+				build.flash = 1.0
+				moon.flash = 1.0
+				moon.landed += 1
+				spawn(Spark.burst(moon.position, tint, 18, 3.8, 0.9))
+		"worker":
+			var worker: Bodies.Worker = workers[landing["id"]]
+			target = func() -> Vector3: return worker.position
+			arrive = func() -> void:
+				build.incoming = false
+				build.flash = 1.0
+				worker.heat = 1.0
+				spawn(Spark.burst(worker.position, tint, 18, 3.8, 0.9))
+		_:
+			target = func() -> Vector3: return build.position
+			arrive = func() -> void:
+				build.incoming = false
+				build.flash = 1.0
+				spawn(Spark.burst(build.position, tint, 18, 3.8, 0.9))
+	spawn([Comet.new(from, target, tint, 0.085, randf_range(1.0, 1.4), randf_range(-0.3, 0.3), arrive)])
 
 
 ## The caches a substitution for the evaluation may come from: the ones it uploads to, else every cache known.
