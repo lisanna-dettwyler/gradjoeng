@@ -170,7 +170,7 @@ With `--events-url` (or `--url` through a bridge that serves it), Gradjöng foll
 | `space` | Pause; afterwards a live view skips to the current state |
 | `+` / `-` | Replay speed |
 | `f` | The tree view on or off, with a glide between the two; see [Tree view](#tree-view) |
-| `g` | In the tree view: show the headline and traffic feeds over the tree, or fold them away again (the `▸ g log` tab at the bottom left does the same) |
+| `g` | Fold the headline and traffic feeds away, or show them again: over the tree, or in their corners of the solar system (the `▸ g log` tab at the bottom left does the same; the tree opens with them folded, the solar system with them shown) |
 | `b` | Cycle the Slurm fleet band (with `--fleet-url`): the one-line strip, the strip with the host tiles (details), hidden; the strip's toggle (`▸ b details`, then `▾ b hide`) names the key and does the same on a click, and while the band is hidden a `▸ b fleet` tab at the bottom centre brings it back; a click on a host tile selects that host like a click on its moon |
 | `m` | Show or hide the fleet moons (with `--fleet-url`) |
 | `c` | Show or hide the controls panel (with `--control-url`) |

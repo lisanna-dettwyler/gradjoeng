@@ -101,8 +101,9 @@ var tree_overlay := TreeOverlay.new()
 var settings_path := Settings.PATH
 var _tree_tick := 0
 var _tree_placed := {}
-## Whether the feeds are shown over the tree (`g`); they fold away as the tree opens.
-var _feeds_open := false
+## Whether the feeds are shown (`g` folds them away or brings them back, in either view); they
+## fold away as the tree opens and return with the solar system.
+var _feeds_open := true
 const TREE_EVERY := 2
 const TREE_EASE := 0.9
 ## The first answer of the event stream (the backlog) only seeds the headlines with its newest
@@ -357,8 +358,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_PERIOD:
 			_switch_system(1)
 		KEY_G:
-			if flat:
-				_toggle_feeds()
+			_toggle_feeds()
 		KEY_B:
 			_on_fleet_requested()
 		KEY_M:
@@ -470,7 +470,7 @@ func _radius_of(kind: String, id: String) -> float:
 ## to (the start-up call).
 func _set_flat(on: bool, remember: bool = true) -> void:
 	flat = on
-	_feeds_open = false
+	_feeds_open = not on
 	for star in systems:
 		star.view.set_flat(on)
 	if is_inside_tree():
@@ -483,12 +483,13 @@ func _set_flat(on: bool, remember: bool = true) -> void:
 		Settings.save_flat(on, settings_path)
 
 
-## `g` (or the tab) in the tree view: the feeds unfold over the tree, or fold away again.
+## `g` (or the tab) in either view: the feeds fold away, or unfold again (over the tree, or back
+## in their corners of the solar system). The tab stands in for folded feeds in both views and
+## stays beside them while the tree shows; the solar system starts with the feeds shown, the tree
+## with them folded.
 func _toggle_feeds() -> void:
-	if not flat:
-		return
 	_feeds_open = not _feeds_open
-	hud.set_feeds(not _feeds_open, true)
+	hud.set_feeds(not _feeds_open, flat or not _feeds_open)
 	hud.flash("g: log %s" % ("shown" if _feeds_open else "folded"))
 
 

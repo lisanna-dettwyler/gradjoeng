@@ -68,10 +68,11 @@ var _right_inset := 0.0
 var _left_inset := 0.0
 ## Whether the tree view is on (the legend says so).
 var flat := false
-## The feeds fold away while the tree view shows: they slide down past the window's edge and fade
-## over FOLD_SECONDS (`fold` runs 0 to 1), a tab at the bottom left stands in their place, and
-## `g` or the tab brings them back over the tree. `feeds_folded` is where they are going,
-## `feeds_tab` whether the tab shows at all (only with the tree).
+## The feeds fold away while the tree view shows, or at `g` in either view: they slide down past
+## the window's edge and fade over FOLD_SECONDS (`fold` runs 0 to 1), a tab at the bottom left
+## stands in their place, and `g` or the tab brings them back (over the tree, or into their
+## corners). `feeds_folded` is where they are going, `feeds_tab` whether the tab shows at all
+## (always with the tree, while folded in the solar system).
 signal feeds_requested
 const FOLD_SECONDS := 0.45
 const FEEDS_TAB_SIZE := Vector2(72.0, 20.0)
