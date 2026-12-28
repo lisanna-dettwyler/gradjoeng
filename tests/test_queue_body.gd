@@ -134,7 +134,8 @@ func test_a_merged_entry_warps_through_the_gate_a_removed_one_drops_out_and_an_u
 	var through := QueueBodies.fate_position(merged_from, gate, outward, "warp", 1.0)
 	var ring := QueueBodies.ring_of(gate)
 	check((through - ring).dot(outward) < 0.0 and is_equal_approx(through.distance_to(ring), QueueBodies.WARP_REACH), "a warp ends past the ring, toward the sun")
-	check(is_equal_approx(QueueBodies.SHIP_LIFT, WarpGate.RING_AT * WarpGate.SIZE), "the line starts at the ring the view draws")
+	equal(WarpGate.RING_AT, 0.0, "the gate's origin is its hub: the body's position is the portal's centre")
+	equal(QueueBodies.ring_of(gate), gate, "the line starts at the ring the view draws, the body's own position")
 	for _i in 60:
 		bodies.tick(0.05)
 	equal(body.ships.keys(), [numbers[1]], "both are gone once their leaving is done")
@@ -255,6 +256,16 @@ func test_an_empty_queue_is_a_lit_gate_with_its_name_on_the_plate_at_the_caches_
 	check(name_label.position.distance_to(under) < 0.5, "under the gate: %s vs %s" % [name_label.position, under])
 	check(depth_label.position.y > lane.position.y, "the depth over the gate")
 	check(depth_label.modulate.a >= 0.85, "the depth at full strength")
+	var hub: Vector3 = lane.transform * Vector3(0, WarpGate.RING_AT, 0)
+	var body_at: Vector3 = bodies.position_of("org-a/repo-a")
+	check(hub.distance_to(body_at) < 1e-4, "the hub hangs on the body's position: %s vs %s" % [hub, body_at])
+	check((lane.transform * Vector3(0, WarpGate.FOOT_AT, 0)).y < body_at.y, "the feet hang under it")
+	var glow_on_hub := false
+	for index in view.glows._count:
+		var i := index * SpriteBatch.STRIDE
+		if Vector3(view.glows._buffer[i + 3], view.glows._buffer[i + 7], view.glows._buffer[i + 11]).distance_to(hub) < 1e-3:
+			glow_on_hub = true
+	check(glow_on_hub, "the gate's glow sits on the hub's centre, the portal's disc")
 	view.free()
 
 

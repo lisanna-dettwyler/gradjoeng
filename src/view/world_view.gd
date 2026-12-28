@@ -708,8 +708,9 @@ func _substituters(world: World) -> void:
 		stacks[id].visible = shown.has(id)
 
 
-## The merge queues as warp gates in the band beyond the caches (WarpGate: the hub lit in the
-## head's state colour, a glow that swells as the queue changes, the gate's moving parts and
+## The merge queues as warp gates in the band beyond the caches (WarpGate: the hub on the body's
+## position, lit in the head's state colour, a glow on the hub's centre that swells as the queue
+## changes, the gate's moving parts and
 ## lights in the queue's mode, a burst on a warp and a sputter on a drop-out), the depth over the
 ## pylons and the project's name under the gate, full strength at the caches' label size whether
 ## or not anything is queued; a gate whose queue left the feed is hidden; a gate far from the eye

@@ -22,12 +22,11 @@ const QUEUE_STEP := 9.0
 ## Seconds a flash takes to fade.
 const FLASH_FADE := 2.5
 ## World units from the gate's ring to the first ship, and between ships, down the line; the line
-## runs from the ring (SHIP_LIFT over the gate's origin, where the view draws it) away from the
-## sun, swung LINE_SWING radians to the side so the ships stagger across the view from the sun's
-## side instead of hiding one behind the next.
+## runs from the ring (the gate's own position: the view hangs the hub on the body's origin) away
+## from the sun, swung LINE_SWING radians to the side so the ships stagger across the view from
+## the sun's side instead of hiding one behind the next.
 const SHIP_FIRST := 4.5
 const SHIP_GAP := 3.0
-const SHIP_LIFT := 2.76
 const LINE_SWING := -0.5
 ## Seconds a ship takes to ease most of the way to its place, to warp, to drop out.
 const SHIP_EASE := 0.5
@@ -134,9 +133,10 @@ static func outward_of(gate: Vector3) -> Vector3:
 	return level.normalized() if level.length() > 0.001 else Vector3.BACK
 
 
-## The gate's ring, where the line starts and a warp passes: SHIP_LIFT over the gate's origin.
+## The gate's ring, where the line starts and a warp passes: the gate's own position (the view
+## hangs the hub, the portal and the glow on the body's origin, WarpGate.RING_AT).
 static func ring_of(gate: Vector3) -> Vector3:
-	return gate + Vector3.UP * SHIP_LIFT
+	return gate
 
 
 ## The way the line of ships runs: outward swung LINE_SWING to the side, level.

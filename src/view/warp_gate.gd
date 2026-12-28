@@ -10,8 +10,10 @@ extends Node3D
 ## side); a ring of arc segments turns one way outside the hub and a smaller one the other way
 ## inside it, RUNNING lights chase around the rim, EMITTERS at the diagonals flicker with spokes
 ## reaching in, and the portal membrane fills the hub (a shader: a swirl, ripples, a rim and a
-## core). The view hangs the queue's depth over the pylons (TOP) and the project's name under the
-## gate (NAME_AT). Nothing on the gate is a box: every part is a cylinder, a sphere, a torus, an
+## core). The gate's origin is the hub's centre (RING_AT, 0): the body's position, so its glow,
+## its pick, the camera's lock and its tree row all meet on the portal's disc; the pylons' feet
+## hang RING_LIFT under it. The view hangs the queue's depth over the pylons (TOP) and the
+## project's name under the gate (NAME_AT). Nothing on the gate is a box: every part is a cylinder, a sphere, a torus, an
 ## arc or the portal's disc, so no part reads as a stray rectangle from any angle. A light at the
 ## portal and a lamp on each pylon cap light the ships waiting behind the gate and the gate itself.
 ##
@@ -74,12 +76,12 @@ const SPOKE_FROM := 0.92
 const SPOKE_TO := 0.3
 const SPOKE_RADIUS := 0.012
 const NAME_DROP := 0.5
-## Where the pylons' feet are, where they end, where the hub hangs and where the name hangs, in
-## the gate's own units from its centre (the view hangs the depth over TOP and the name on
-## NAME_AT; the ships' line starts at RING_AT, see QueueBodies.SHIP_LIFT).
-const FOOT_AT := -0.23
+## Where the hub hangs (the origin), where the pylons' feet are, where they end and where the
+## name hangs, in the gate's own units (the view hangs the depth over TOP and the name on
+## NAME_AT; the ships' line starts at the origin, see QueueBodies.ring_of).
+const RING_AT := 0.0
+const FOOT_AT := RING_AT - RING_LIFT
 const TOP := FOOT_AT + PYLON_HEIGHT
-const RING_AT := FOOT_AT + RING_LIFT
 const NAME_AT := FOOT_AT - NAME_DROP
 ## The lights a gate carries (the portal's and the two lamps) and the eye distance (world units)
 ## beyond which they switch off; the distance beyond which the small moving parts switch off too
