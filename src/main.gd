@@ -899,15 +899,46 @@ func _release_focus() -> void:
 ## A click on the view: the body under the pointer (the server, a worker, a cache, an evaluation or
 ## one of its builds) becomes the focus; the same body again releases it. Moons are the overlay's.
 func _click(point: Vector2) -> void:
+	var row := _row_under(point)
+	if not row.is_empty():
+		_click_body(str(row["kind"]), str(row["id"]))
+		return
 	var spot := Focus.nearest(_spots(), point)
 	if spot.is_empty():
 		return
-	if spot["kind"] == "ship":
-		_pick_ship(spot["id"])
+	_click_body(spot["kind"], spot["id"])
+
+
+## A click on a body (its glyph, or its row's label in the tree): a ship is picked (see
+## _pick_ship); a slurm node is selected as from the band; a lit guest's row stands for its exec
+## job; anything else is followed, or let go when it was followed already.
+func _click_body(kind: String, id: String) -> void:
+	if kind == "vm":
+		var vm = world.vms.get(id)
+		if vm == null or not vm.lit or vm.job_id == "":
+			return
+		kind = "exec"
+		id = vm.job_id
+	if kind == "ship":
+		_pick_ship(id)
+		return
+	if kind == "moon":
+		if focus.is_on("moon", id):
+			focus.toggle("moon", id)
+		else:
+			_on_host_selected(id)
 		return
 	if focus.kind == "moon" and fleet_moons:
 		selected_host = fleet_moons.select("")
-	focus.toggle(spot["kind"], spot["id"])
+	focus.toggle(kind, id)
+
+
+## The tree row under a point while the tree shows (its glyph or its label), {} otherwise: the
+## label counts as the body in the tree, for a click as for a hover.
+func _row_under(point: Vector2) -> Dictionary:
+	if TreeLayout.blend < 0.5 or not tree_overlay.visible or moon_overlay.shielded(point):
+		return {}
+	return tree_overlay.row_at(point)
 
 
 ## A click on a ship (or Enter on its row): the entry is picked on the server with its queue, as a
@@ -952,6 +983,11 @@ func _track_ship_hover() -> void:
 	if ship_box.keeps(mouse, now):
 		return
 	var spot := {} if moon_overlay.shielded(mouse) else Focus.nearest(_ship_spots(), mouse)
+	var row := _row_under(mouse)
+	if not row.is_empty() and str(row["kind"]) == "ship":
+		var slot: Vector2 = row["slot"]
+		var left: float = slot.x - float(row["radius"])
+		spot = {"kind": "ship", "id": str(row["id"]), "center": slot, "radius": float(row["radius"]), "avoid": Rect2(left, slot.y - tree_overlay.pitch / 2.0, float(row["right"]) - left, tree_overlay.pitch)}
 	var key: String = spot["id"] if not spot.is_empty() else ""
 	if key != _ship_hover_key:
 		_ship_hover_key = key
@@ -964,7 +1000,7 @@ func _track_ship_hover() -> void:
 	if found.is_empty():
 		return
 	var around := Rect2(spot["center"] - Vector2.ONE * spot["radius"], Vector2.ONE * spot["radius"] * 2.0)
-	ship_box.show_lines(QueueFacts.tip_of(found["ship"].entry, found["body"].count), around, around, get_viewport().get_visible_rect(), now)
+	ship_box.show_lines(QueueFacts.tip_of(found["ship"].entry, found["body"].count), around, spot.get("avoid", around), get_viewport().get_visible_rect(), now)
 
 
 func _spots(with_builds: bool = true) -> Array[Dictionary]:

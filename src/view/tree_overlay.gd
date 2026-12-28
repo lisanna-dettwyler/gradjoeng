@@ -10,7 +10,8 @@ extends Control
 ## so the nesting of every row shows), and beside each body one line in
 ## the plain monospace face, the name in the body's colour and the facts after it in grey, cut
 ## with an ellipsis at the column's edge. Everything fades with the tree's blend. It takes no
-## mouse: the bodies keep their hover and click.
+## mouse of its own, but it knows which row's glyph or label is under a point (row_at), so the
+## owner can treat a click or a hover on a label as one on the body.
 
 const FONT_PX := 10
 const TEXT := Color("d2d6e0")
@@ -24,6 +25,7 @@ var edges: Array[Dictionary] = []
 var dropped := 0
 var top := 0.0
 var alpha := 0.0
+var pitch := TreeLayout.PITCH_MAX
 var _by_key := {}
 
 
@@ -38,6 +40,7 @@ func show_tree(placed: Dictionary, p_alpha: float) -> void:
 	rows = placed.get("rows", [] as Array[Dictionary])
 	edges = placed.get("edges", [] as Array[Dictionary])
 	dropped = int(placed.get("dropped", 0))
+	pitch = float(placed.get("pitch", TreeLayout.PITCH_MAX))
 	top = float(placed.get("top", 0.0))
 	alpha = p_alpha
 	_by_key.clear()
@@ -107,6 +110,33 @@ func _draw() -> void:
 			draw_string(font, at + Vector2(glyph * (text["name"].length() + 2), 0.0), text["facts"], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX, Color(TEXT, alpha * 0.85))
 	if dropped > 0 and not rows.is_empty():
 		draw_string(font, last + Vector2(0.0, FONT_PX + 4.0), "+%d more" % dropped, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX, Color(DIM, alpha))
+
+
+## The row whose glyph or label (the name and the facts as drawn) is under `point` while the
+## overlay shows: {key, kind, id, name, ...} as TreeLayout.rows made it, with its `slot` (the
+## glyph's place) and its `right` (where its text ends) so a box shown for it can keep off its
+## label; {} for none. A point on the row's line past the end of its text is on nothing.
+func row_at(point: Vector2) -> Dictionary:
+	if alpha <= 0.0:
+		return {}
+	var slots := TreeLayout.slots
+	var glyph := maxf(Fonts.regular().get_string_size("M", HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX).x, 1.0)
+	for row in rows:
+		if not slots.has(row["key"]):
+			continue
+		var slot: Vector2 = slots[row["key"]]
+		if absf(point.y - slot.y) > pitch / 2.0:
+			continue
+		var radius := float(row["radius"])
+		var text := fit(str(row["name"]), str(row["facts"]), floori(float(row["room"]) / glyph))
+		var length: int = text["name"].length() + (2 + text["facts"].length() if text["facts"] else 0)
+		var right := slot.x + radius + TreeLayout.LABEL_GAP + glyph * length
+		if point.x >= slot.x - radius - 2.0 and point.x <= right:
+			var found := row.duplicate()
+			found["slot"] = slot
+			found["right"] = right
+			return found
+	return {}
 
 
 ## The name and the facts cut to `room` glyphs: the facts give way first (cut with an ellipsis,

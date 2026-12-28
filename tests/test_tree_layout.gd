@@ -143,3 +143,33 @@ func test_a_label_cuts_its_facts_first_then_its_name() -> void:
 	equal(TreeOverlay.fit("name", "facts", 8), {"name": "name", "facts": ""}, "fewer than four glyphs left: no facts")
 	equal(TreeOverlay.fit("longername", "facts", 6), {"name": "longe…", "facts": ""})
 	equal(TreeOverlay.fit("name", "facts", 0), {"name": "", "facts": ""})
+
+
+func test_a_rows_label_is_the_body_under_the_pointer_in_the_tree() -> void:
+	_reset()
+	var rows: Array[Dictionary] = [
+		{"key": "sun:", "kind": "sun", "id": "", "depth": 0, "parent": "", "name": "Server", "color": Color.WHITE, "facts": "2 evaluations", "size": 0.0},
+		{"key": "ship:org-a/repo-a#7", "kind": "ship", "id": "org-a/repo-a#7", "depth": 2, "parent": "sun:", "name": "#7 a title", "color": Color.WHITE, "facts": "merging · someone", "size": 0.0},
+	]
+	var placed := TreeLayout.place(rows, Rect2(0.0, 40.0, 600.0, 300.0))
+	TreeLayout.aim(placed["slots"])
+	var overlay := TreeOverlay.new()
+	overlay.show_tree(placed, 0.0)
+	var slot: Vector2 = placed["slots"]["ship:org-a/repo-a#7"]
+	equal(overlay.row_at(slot), {}, "the tree not showing: nothing under the pointer")
+	overlay.show_tree(placed, 1.0)
+	equal(overlay.row_at(slot).get("id"), "org-a/repo-a#7", "the glyph")
+	var on_label := slot + Vector2(float(TreeLayout.PIXELS["ship"]) + TreeLayout.LABEL_GAP + 30.0, 3.0)
+	equal(overlay.row_at(on_label).get("id"), "org-a/repo-a#7", "the label, a little below the line")
+	equal(overlay.row_at(on_label)["slot"], slot, "with the glyph's place")
+	var right: float = overlay.row_at(on_label)["right"]
+	check(right > on_label.x and right < slot.x + 400.0, "and where its text ends: %s" % right)
+	var row_rect := Rect2(slot.x - 6.0, slot.y - 7.0, right - slot.x + 6.0, 14.0)
+	var box := HoverBox.position_of(Vector2(120.0, 60.0), Rect2(slot - Vector2(6.0, 6.0), Vector2(12.0, 12.0)), row_rect, Rect2(0.0, 0.0, 1280.0, 800.0))
+	check(box.x >= right + HoverBox.GAP, "a box kept off the row lands past its text, so a click on the label still reaches it: %s" % box)
+	equal(overlay.row_at(slot + Vector2(500.0, 0.0)), {}, "past the text: nothing")
+	equal(overlay.row_at(Vector2(on_label.x, slot.y - float(placed["pitch"]))).get("id"), "", "the empty line above: nothing (the server's row is short)")
+	var sun: Vector2 = placed["slots"]["sun:"]
+	equal(overlay.row_at(sun + Vector2(20.0, 0.0)).get("kind"), "sun", "the server's label")
+	overlay.free()
+	_reset()
