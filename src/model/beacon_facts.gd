@@ -40,13 +40,19 @@ static func card(data: Dictionary) -> Dictionary:
 	var rows: Array[Dictionary] = []
 	var known := maxi(total, count)
 	rows.append(CardRows.bar("session", float(count) / float(maxi(known, 1)), color, "%d/%d" % [count, total] if total > 0 else str(count)))
-	rows.append(CardRows.pips("streaks", count, color, str(count)))
 	var recent: Array = data.get("recent", [])
+	var source := str(data.get("name", ""))
+	var streak_tips := []
+	for name in recent:
+		streak_tips.append(PackedStringArray([str(name), "fetched from %s" % source]))
+	rows.append(CardRows.pips("streaks", count, color, str(count), "dot", streak_tips))
 	if not recent.is_empty():
 		var names: Array[String] = []
+		var badge_tips := []
 		for name in recent.slice(0, RECENT):
 			names.append(clip(str(name)))
-		rows.append(CardRows.badges("recent", names, color))
+			badge_tips.append(PackedStringArray([str(name), "fetched from %s" % source]))
+		rows.append(CardRows.badges("recent", names, color, badge_tips))
 	var since := float(data.get("since_last", -1.0))
 	rows.append(CardRows.dot("last", color if since >= 0.0 else ControlsPanel.DIM, "%s ago" % CardRows.age(since) if since >= 0.0 else "none yet"))
 	var entry := Substituters.Entry.new()

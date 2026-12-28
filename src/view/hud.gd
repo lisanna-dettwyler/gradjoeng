@@ -294,6 +294,7 @@ func attach_controls(panel: ControlsPanel) -> void:
 	_controls = panel
 	add_child(panel)
 	add_child(panel.tab)
+	add_child(panel.hover_box)
 
 
 ## A short line under the header box, fading over FLASH_SECONDS: a key that was heard says so.

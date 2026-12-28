@@ -93,6 +93,13 @@ var job_cursor := -1
 var _jobs_node := ""
 ## The owner's lookup of the build a job builds: its facts -> the view's "<evaluation>/<build>", "" for none.
 var build_of := Callable()
+## The hover box beside the glyph under the pointer (or the tile under the keyboard cursor); the
+## owner mounts it beside the panel. What it is on and since when.
+var hover_box := HoverBox.new()
+var _hover_key := ""
+var _hover_since := 0.0
+## Where the pointer was last seen (the motion events, as the GUI's own hit-testing sees them).
+var _pointer := Vector2(-1.0, -1.0)
 ## The server's selected job, when it is on the highlighted node.
 var job_card := FactCard.new()
 ## The fleet feed's jobs by id (what each builds now, its activity, its log size).
@@ -279,6 +286,8 @@ func toggle() -> void:
 ## Hidden, the panel lets go of the keyboard focus (the reason line), so the keys reach the view
 ## again; the tab moves to the edge the panel now has.
 func _on_visibility_changed() -> void:
+	hover_box.hide_box()
+	_hover_key = ""
 	if not visible and is_inside_tree():
 		get_viewport().gui_release_focus()
 	_layout_tab()
@@ -370,6 +379,50 @@ func refresh(now: float, failing_for: float = 0.0) -> void:
 	status_label.visible = status != ""
 	_fit()
 	_reveal_new(now)
+	_track_hover(now, _pointer)
+
+
+## The pointer's place, from its motion events.
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		_pointer = event.position
+
+
+## What the hover box would show for the pointer at `mouse` (global): {key, lines, rect} for the
+## job tile or the card cell under it, else for the tile under the keyboard cursor; {} for none.
+func hover_target(mouse: Vector2) -> Dictionary:
+	if not visible:
+		return {}
+	for tile in job_tiles:
+		if tile.visible and tile.get_global_rect().has_point(mouse):
+			return {"key": "tile:%s" % tile.facts.get("id", ""), "lines": tile.tip, "rect": tile.get_global_rect()}
+	for card_ in [card, job_card] + group_cards.values():
+		if card_.visible and card_.get_global_rect().has_point(mouse):
+			var cell: Dictionary = card_.cell_at(mouse - card_.global_position)
+			if not cell.is_empty():
+				return {"key": "%s:%s" % [card_.get_instance_id(), cell["key"]], "lines": cell["lines"], "rect": Rect2(card_.global_position + cell["rect"].position, cell["rect"].size)}
+	if job_cursor >= 0 and job_cursor < job_tiles.size() and job_tiles[job_cursor].visible:
+		var tile := job_tiles[job_cursor]
+		return {"key": "cursor:%s" % tile.facts.get("id", ""), "lines": tile.tip, "rect": tile.get_global_rect()}
+	return {}
+
+
+## The hover box follows the target: it shows once the pointer has dwelt on one thing for
+## HoverBox.DWELL seconds (the keyboard cursor counts as dwelling), moves with it, and goes when
+## the target changes or is gone.
+func _track_hover(now: float, mouse: Vector2) -> void:
+	var target := hover_target(mouse)
+	if target.is_empty():
+		_hover_key = ""
+		hover_box.hide_box()
+		return
+	if target["key"] != _hover_key:
+		_hover_key = target["key"]
+		_hover_since = now
+		hover_box.hide_box()
+		return
+	if now - _hover_since >= HoverBox.DWELL:
+		hover_box.show_lines(target["lines"], target["rect"], get_global_rect(), get_viewport_rect() if is_inside_tree() else Rect2(Vector2.ZERO, Vector2(1152.0, 648.0)))
 
 
 ## A body's numbers for its card ("", {} for a body without one): the card shows while the highlighted

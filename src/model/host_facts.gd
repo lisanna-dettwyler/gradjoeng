@@ -24,6 +24,9 @@ static func of(world: World, fleet: Fleet, moons: FleetMoons, name: String) -> D
 	var moon: FleetMoons.Moon = moons.moons.get(name) if moons else null
 	var partition: String = host.partition if host.partition else (moon.pool if moon else FleetMoons.pool_label(host.arch))
 	var pool: Array[String] = []
+	var pool_tips: Array = []
+	var busy_names := PackedStringArray()
+	var idle_names := PackedStringArray()
 	var own := -1
 	for candidate in fleet.hosts:
 		var its: String = candidate.partition if candidate.partition else (FleetMoons.pool_label(candidate.arch))
@@ -32,6 +35,11 @@ static func of(world: World, fleet: Fleet, moons: FleetMoons, name: String) -> D
 		if candidate.name == name:
 			own = pool.size()
 		pool.append(candidate.state)
+		pool_tips.append(host_tip(candidate))
+		if candidate.state in ["allocated", "mixed"]:
+			busy_names.append(candidate.name)
+		else:
+			idle_names.append(candidate.name)
 	var dispatcher := ""
 	if world and fleet.topology.known():
 		var parent: String = fleet.topology.parents(world).get(partition, "")
@@ -42,7 +50,51 @@ static func of(world: World, fleet: Fleet, moons: FleetMoons, name: String) -> D
 	return {"id": name, "name": name, "state": host.state, "partition": partition, "dispatcher": dispatcher,
 		"cpus_alloc": host.cpus_alloc, "cpus_total": host.cpus_total, "jobs": host.job_ids.size(),
 		"disk_pct": host.disk_pct, "pool": pool, "own": own, "gate": gate.duplicate(), "gate_status": gate_status,
-		"activity": host.activity, "building": Array(host.building)}
+		"activity": host.activity, "building": Array(host.building), "pool_tips": pool_tips, "slot_names": busy_names + idle_names,
+		"job_tips": job_tips(fleet, host.job_ids), "queue_tips": queue_tips(fleet, partition)}
+
+
+## A host's hover lines: its name; its state, cpus and jobs; what it does.
+static func host_tip(host: Fleet.Host) -> PackedStringArray:
+	var tip := PackedStringArray([host.name, "%s · %d/%d cpus · %s" % [host.state, host.cpus_alloc, host.cpus_total, ServerFacts.plural(host.job_ids.size(), "job")]])
+	if host.activity:
+		tip.append(host.activity)
+	return tip
+
+
+static func job_of(fleet: Fleet, id: String) -> Fleet.Job:
+	for job in fleet.jobs:
+		if job.id == id:
+			return job
+	return null
+
+
+## A job's hover lines: its id, state and elapsed time; its short name; what it builds or does.
+static func job_tip(job: Fleet.Job) -> PackedStringArray:
+	var facts := JobFacts.of({"id": job.id, "name": job.name, "state": job.state, "elapsed": Fleet.elapsed_text(job.elapsed_s), "node": job.node, "partition": job.partition, "user": job.user}, job)
+	var tip := PackedStringArray(["job %s · %s · %s" % [job.id, job.state, Fleet.elapsed_text(job.elapsed_s)], str(facts["short"])])
+	var doing := JobFacts.doing_text(facts)
+	if doing:
+		tip.append(doing)
+	return tip
+
+
+## The hover lines of the jobs with these ids (the feed's facts when it has the job).
+static func job_tips(fleet: Fleet, ids: Array) -> Array:
+	var tips := []
+	for id in ids:
+		var job := job_of(fleet, str(id))
+		tips.append(job_tip(job) if job else PackedStringArray(["job %s" % id]))
+	return tips
+
+
+## The hover lines of a partition's pending jobs, in the feed's order.
+static func queue_tips(fleet: Fleet, partition: String) -> Array:
+	var tips := []
+	for job in fleet.jobs:
+		if job.state == "pending" and (partition == "" or job.partition == partition):
+			tips.append(PackedStringArray(["job %s · pending%s" % [job.id, " · %s" % job.user if job.user else ""], Fleet.short_name(job.name)]))
+	return tips
 
 
 ## The card: a caption (the name in the state's colour, the state, the partition, the dispatcher,
@@ -60,14 +112,17 @@ static func card(data: Dictionary, inspection: Dictionary = {}, selected: bool =
 	var rows: Array[Dictionary] = []
 	var total := int(data.get("cpus_total", 0))
 	var used := int(data.get("cpus_alloc", 0))
-	rows.append(CardRows.bar("cpu", float(used) / maxi(total, 1), Palette.cpu(100.0 * used / maxi(total, 1)), "%d/%d" % [used, total]))
+	var cpu_tip := PackedStringArray(["cpu %d of %d allocated" % [used, total]])
+	if data.get("activity", ""):
+		cpu_tip.append(str(data["activity"]))
+	rows.append(CardRows.bar("cpu", float(used) / maxi(total, 1), Palette.cpu(100.0 * used / maxi(total, 1)), "%d/%d" % [used, total], cpu_tip))
 	var jobs := int(data.get("jobs", 0))
-	rows.append(CardRows.pips("jobs", jobs, Palette.fleet("allocated"), str(jobs)))
+	rows.append(CardRows.pips("jobs", jobs, Palette.fleet("allocated"), str(jobs), "dot", data.get("job_tips", [])))
 	var disk := int(data.get("disk_pct", -1))
 	if disk >= 0:
-		rows.append(CardRows.bar("disk", disk / 100.0, Header.TONES["warn"] if disk >= 75 else Palette.fleet("idle"), "%d%%" % disk))
-	rows.append(pool_row(data.get("pool", []), int(data.get("own", -1))))
-	rows.append_array(CardRows.slurm_gate(data.get("gate", {})))
+		rows.append(CardRows.bar("disk", disk / 100.0, Header.TONES["warn"] if disk >= 75 else Palette.fleet("idle"), "%d%%" % disk, PackedStringArray(["disk %d%% used" % disk])))
+	rows.append(pool_row(data.get("pool", []), int(data.get("own", -1)), data.get("pool_tips", [])))
+	rows.append_array(CardRows.slurm_gate(data.get("gate", {}), PackedStringArray(data.get("slot_names", [])), data.get("queue_tips", [])))
 	var trouble := str(data.get("gate_status", ""))
 	if trouble:
 		rows.append(CardRows.dot("gate", Header.TONES["warn"], trouble))
@@ -82,9 +137,10 @@ static func card(data: Dictionary, inspection: Dictionary = {}, selected: bool =
 	return {"caption": caption, "rows": rows, "tooltip": tooltip}
 
 
-## A partition's hosts as tiles in their states' colours, the `own`-th outlined.
-static func pool_row(pool: Array, own: int) -> Dictionary:
+## A partition's hosts as tiles in their states' colours, the `own`-th outlined; `tips` holds the
+## hover lines of the first hosts.
+static func pool_row(pool: Array, own: int, tips: Array = []) -> Dictionary:
 	var cells: Array[Dictionary] = []
 	for index in pool.size():
-		cells.append(CardRows.tile(Palette.fleet(str(pool[index])), true, index == own))
+		cells.append(CardRows.tile(Palette.fleet(str(pool[index])), true, index == own, false, PackedStringArray(tips[index]) if index < tips.size() else PackedStringArray()))
 	return CardRows.tiles("pool", cells, "%d hosts" % pool.size())

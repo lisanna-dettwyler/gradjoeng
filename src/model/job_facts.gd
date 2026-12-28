@@ -96,7 +96,14 @@ static func row_text(data: Dictionary) -> String:
 	return str(data.get("name", "")) + ("\n" + doing if doing else "")
 
 
-## The tile's tooltip: the job's line, its whole name, where it runs, what it does, what a click does.
+## The tile's hover lines: the job's line, its whole name, where it runs, what it does, what a
+## click does.
+static func tip_lines(data: Dictionary, build: String = "") -> PackedStringArray:
+	return PackedStringArray(tile_tip(data, build).split("\n", false))
+
+
+## The tile's hover text: the job's line, its whole name, where it runs, what it does, what a
+## click does.
 static func tile_tip(data: Dictionary, build: String = "") -> String:
 	var lines := PackedStringArray(["job %s · %s · %s" % [data.get("id", ""), data.get("state", ""), data.get("elapsed", "")], str(data.get("name", ""))])
 	var where := PackedStringArray()
@@ -161,11 +168,14 @@ static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 	var named := _named(data)
 	if not named[0].is_empty():
 		var names: Array[String] = []
+		var tips := []
 		for name in named[0]:
 			names.append(BeaconFacts.clip(str(name)))
+			tips.append(PackedStringArray([str(name)]))
 		if named[1] > 0:
 			names.append("+%d" % named[1])
-		rows.append(CardRows.badges("built" if data.get("building_kind", "") == "recent" else "builds", names, Palette.state("building")))
+			tips.append(PackedStringArray(["%d more" % named[1]]))
+		rows.append(CardRows.badges("built" if data.get("building_kind", "") == "recent" else "builds", names, Palette.state("building"), tips))
 	if data.get("activity", ""):
 		rows.append(CardRows.dot("doing", Palette.state("fetching"), str(data["activity"])))
 	var log_bytes := int(data.get("log_bytes", 0))

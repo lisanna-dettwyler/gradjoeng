@@ -63,10 +63,10 @@ static func card(data: Dictionary, selected: bool = false, verdict: Dictionary =
 	rows.append(CardRows.dot("worker", worker_color, str(data.get("worker", "")) if data.get("worker", "") else "no guest yet"))
 	var evaluation := str(data.get("evaluation", ""))
 	if evaluation:
-		rows.append(CardRows.pips("eval", 1, Palette.state(str(data.get("evaluation_phase", ""))), evaluation))
+		rows.append(CardRows.pips("eval", 1, Palette.state(str(data.get("evaluation_phase", ""))), evaluation, "dot", [PackedStringArray([evaluation, str(data.get("evaluation_phase", ""))])]))
 	var lit := bool(data.get("lit", false))
 	var guest_text := "lit" if lit else ("fading" if data.get("fading", false) else "warm")
-	rows.append(CardRows.tiles("guest", [CardRows.tile(DetectionOverlay.ACCENT if lit else Palette.VM_DARK, lit, true, false)], guest_text))
+	rows.append(CardRows.tiles("guest", [CardRows.tile(DetectionOverlay.ACCENT if lit else Palette.VM_DARK, lit, true, false, PackedStringArray(["guest %s" % str(data.get("guest", "")).left(12), "live" if lit else "warm", str(data.get("worker", ""))]))], guest_text))
 	if not verdict.is_empty():
 		rows.append(HealFacts.verdict_row(verdict))
 	return {"caption": caption, "rows": rows, "tooltip": str(verdict.get("sig", ""))}

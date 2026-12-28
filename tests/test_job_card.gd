@@ -90,7 +90,7 @@ func test_the_panel_draws_job_tiles_and_a_click_or_enter_picks_one() -> void:
 	var tile := panel_.job_tiles[0]
 	equal([tile.facts["id"], tile.selected, tile.build], ["7", true, "e1/b1"], "the server holds job 7; the feed names a build the view knows")
 	check(tile.custom_minimum_size.y > JobTile.ROW * 3, "the tile is tall enough for its wrapped name and its doing line")
-	check(tile.tooltip_text.contains("job7") and tile.tooltip_text.contains("zlib-1.3"), "the whole name and what it builds in the tooltip")
+	check("job7" in Array(tile.tip) and "building zlib-1.3 · onnxruntime-1.24.4 +2" in Array(tile.tip), "the whole name and what it builds in the hover lines")
 	near(tile.share, 60.0 / JobFacts.HOUR, 0.001, "a minute against the hour horizon")
 	equal(tile.mouse_default_cursor_shape, Control.CURSOR_POINTING_HAND)
 	check(panel_.job_card.visible, "the server holds job 7: its card shows under the tiles")

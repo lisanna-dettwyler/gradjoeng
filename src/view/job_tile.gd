@@ -9,8 +9,8 @@ extends Control
 ## job, a thin inner frame under the keyboard cursor) with the state's glyph in its colour, the
 ## job's id, state and elapsed time, an elapsed bar against the panel's horizon, a build pip when
 ## the view knows the build the job builds (a click follows it), and the whole name wrapped with
-## what the job builds or does under it. `pressed` fires on a click (the keyboard's enter calls
-## press()).
+## what the job builds or does under it; `tip` holds the lines its hover box shows. `pressed`
+## fires on a click (the keyboard's enter calls press()).
 
 signal pressed
 
@@ -31,6 +31,7 @@ var selected := false
 var cursor := false
 var share := 0.0
 var build := ""
+var tip := PackedStringArray()
 var hover := false
 var down := false
 var _name := TextParagraph.new()
@@ -72,7 +73,7 @@ func show_job(p_facts: Dictionary, p_selected: bool, p_cursor: bool, p_share: fl
 		_lay(_doing, doing)
 		_laid = PackedStringArray([name, doing])
 	custom_minimum_size = Vector2(0.0, height())
-	tooltip_text = JobFacts.tile_tip(facts, build)
+	tip = JobFacts.tip_lines(facts, build)
 	queue_redraw()
 
 

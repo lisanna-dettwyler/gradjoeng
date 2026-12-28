@@ -105,8 +105,9 @@ static func verdict_row(verdict: Dictionary) -> Dictionary:
 	if verdict.is_empty():
 		return {}
 	var action := str(verdict.get("action", ""))
-	var pip := {"shape": "dot", "color": tone(action)}
-	return CardRows.pips_of("heal", [pip], ACTION_TEXTS.get(action, action if action else "no verdict"))
+	var text: String = ACTION_TEXTS.get(action, action if action else "no verdict")
+	var pip := {"shape": "dot", "color": tone(action), "tip": PackedStringArray([text, str(verdict.get("sig", "")), str(verdict.get("at", "")).substr(11, 5)])}
+	return CardRows.pips_of("heal", [pip], text)
 
 
 static func badge_of(data: Dictionary) -> String:
@@ -154,7 +155,9 @@ static func card(data: Dictionary) -> Dictionary:
 	var words := PackedStringArray()
 	for decision in decisions:
 		var action := str(decision.get("action", ""))
-		pips.append({"shape": "square" if str(decision.get("by", "daemon")) not in ["", "daemon"] else "dot", "color": tone(action)})
+		var by := str(decision.get("by", "daemon"))
+		pips.append({"shape": "square" if by not in ["", "daemon"] else "dot", "color": tone(action),
+			"tip": PackedStringArray([str(decision.get("name", "")), "%s · %s" % [ACTION_TEXTS.get(action, action if action else "no verdict"), str(decision.get("sig", ""))], "%s by %s" % [str(decision.get("at", "")).substr(11, 5), by if by else "daemon"]])})
 		words.append("%s %s %s: %s (%s)" % [str(decision.get("at", "")).substr(11, 5), Palette.MARKERS.get("retry" if action == "retried" else ("bad" if action == "retry-failed" else "info")), str(decision.get("name", "")), action, str(decision.get("sig", ""))])
 	var counts: Dictionary = data.get("counts", {})
 	var value := "none yet" if pips.is_empty() else "%d retried · %d skipped" % [int(counts.get("retried", 0)), int(counts.get("skipped", 0))]

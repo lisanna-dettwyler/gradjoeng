@@ -6,20 +6,25 @@ class_name CardRows
 extends RefCounted
 ## The rows a fact card draws (FactCard), built here from numbers so the models (HostFacts,
 ## WorkerFacts) describe a body without drawing it: a bar, pips, tiles, badges, or a dot with a
-## word; and the rows every slurm gate earns (slots, queue, flags).
+## word; and the rows every slurm gate earns (slots, queue, flags). A row or an item may carry
+## `tip`, the short lines its hover box shows (the card finds its own words otherwise).
 
 const COLOR_COMING := Color(1, 1, 1, 0.22)
 
 
-static func bar(label: String, share: float, color: Color, value: String) -> Dictionary:
-	return {"label": label, "kind": "bar", "share": clampf(share, 0.0, 1.0), "color": color, "value": value}
+static func bar(label: String, share: float, color: Color, value: String, tip: PackedStringArray = PackedStringArray()) -> Dictionary:
+	return {"label": label, "kind": "bar", "share": clampf(share, 0.0, 1.0), "color": color, "value": value, "tip": tip}
 
 
-## `count` pips of one colour; a dot each, or a square (shape "square").
-static func pips(label: String, count: int, color: Color, value: String, shape: String = "dot") -> Dictionary:
+## `count` pips of one colour; a dot each, or a square (shape "square"); `tips` holds the hover
+## lines of the first pips, one PackedStringArray each.
+static func pips(label: String, count: int, color: Color, value: String, shape: String = "dot", tips: Array = []) -> Dictionary:
 	var items: Array[Dictionary] = []
-	for _index in maxi(count, 0):
-		items.append({"shape": shape, "color": color})
+	for index in maxi(count, 0):
+		var item := {"shape": shape, "color": color}
+		if index < tips.size():
+			item["tip"] = PackedStringArray(tips[index])
+		items.append(item)
 	return pips_of(label, items, value)
 
 
@@ -27,8 +32,11 @@ static func pips_of(label: String, items: Array[Dictionary], value: String) -> D
 	return {"label": label, "kind": "pips", "items": items, "value": value}
 
 
-static func tile(color: Color, fill: bool = true, outline: bool = false, mark: bool = false) -> Dictionary:
-	return {"color": color, "fill": fill, "outline": outline, "mark": mark}
+static func tile(color: Color, fill: bool = true, outline: bool = false, mark: bool = false, tip: PackedStringArray = PackedStringArray()) -> Dictionary:
+	var item := {"color": color, "fill": fill, "outline": outline, "mark": mark}
+	if not tip.is_empty():
+		item["tip"] = tip
+	return item
 
 
 ## Tiles in a row; `tick` draws the accent tick after that many tiles (-1 for none).
@@ -36,12 +44,13 @@ static func tiles(label: String, items: Array[Dictionary], value: String, tick: 
 	return {"label": label, "kind": "tiles", "items": items, "value": value, "tick": tick}
 
 
-static func badges(label: String, items: Array[String], tone: Color) -> Dictionary:
-	return {"label": label, "kind": "badges", "items": items, "tone": tone}
+## `tips` holds the hover lines of the first badges, one PackedStringArray each.
+static func badges(label: String, items: Array[String], tone: Color, tips: Array = []) -> Dictionary:
+	return {"label": label, "kind": "badges", "items": items, "tone": tone, "tips": tips}
 
 
-static func dot(label: String, color: Color, text: String) -> Dictionary:
-	return {"label": label, "kind": "dot", "color": color, "text": text}
+static func dot(label: String, color: Color, text: String, tip: PackedStringArray = PackedStringArray()) -> Dictionary:
+	return {"label": label, "kind": "dot", "color": color, "text": text, "tip": tip}
 
 
 ## A span of seconds as a short word: 42s, 10m, 1h02.
@@ -71,8 +80,10 @@ static func flags_of(gate: Dictionary) -> Array[String]:
 
 
 ## A slurm partition gate's rows: the slots (busy, idle, coming up to the target tick, the min
-## mark), the pending queue, and the flags when a hold or a pause is on; nothing without numbers.
-static func slurm_gate(gate: Dictionary) -> Array[Dictionary]:
+## mark; `slot_names` names the hosts holding the first slots), the pending queue (`queue` holds
+## the hover lines of the first pending jobs), and the flags when a hold or a pause is on;
+## nothing without numbers.
+static func slurm_gate(gate: Dictionary, slot_names: PackedStringArray = PackedStringArray(), queue: Array = []) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
 	if gate.is_empty():
 		return rows
@@ -81,22 +92,41 @@ static func slurm_gate(gate: Dictionary) -> Array[Dictionary]:
 	var busy := number(gate, "busy")
 	var floor_ := number(gate, "min")
 	var cap := maxi(number(gate, "max"), maxi(replicas, target))
+	var numbers := "target %d · min %d · max %d" % [target, floor_, number(gate, "max")]
 	var cells: Array[Dictionary] = []
 	for index in cap:
 		var cell: Dictionary
+		var word: String
 		if index < busy:
 			cell = tile(Palette.fleet("allocated"))
+			word = "busy"
 		elif index < replicas:
 			cell = tile(Palette.fleet("idle"))
+			word = "idle"
 		elif index < target:
 			cell = tile(COLOR_COMING, false)
+			word = "coming up"
 		else:
 			cell = tile(Color(1, 1, 1, 0.1))
+			word = "free"
 		cell["mark"] = floor_ > 0 and index == floor_ - 1
+		var tip := PackedStringArray(["slot %d of %d · %s" % [index + 1, cap, word]])
+		if index < slot_names.size():
+			tip.append(slot_names[index])
+		tip.append(numbers)
+		if cell["mark"]:
+			tip.append("the floor's mark")
+		cell["tip"] = tip
 		cells.append(cell)
 	rows.append(tiles("slots", cells, "%d/%d → %d" % [replicas, cap, target], target))
 	var pending := number(gate, "pending_jobs")
-	rows.append(pips("queue", pending, Palette.state("queued"), "%d · %d cpus" % [pending, number(gate, "pending_cpus")]))
+	var queue_tips := []
+	for index in pending:
+		var tip := PackedStringArray(["queue %d of %d" % [index + 1, pending]])
+		if index < queue.size():
+			tip.append_array(PackedStringArray(queue[index]))
+		queue_tips.append(tip)
+	rows.append(pips("queue", pending, Palette.state("queued"), "%d · %d cpus" % [pending, number(gate, "pending_cpus")], "dot", queue_tips))
 	var flags := flags_of(gate)
 	if flags.size() > 0:
 		rows.append(badges("", flags, Header.TONES["warn"]))

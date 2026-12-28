@@ -213,7 +213,7 @@ func test_every_line_wraps_and_every_button_clips_so_nothing_runs_past_the_panel
 	for button in panel_.find_children("*", "Button", true, false):
 		if button != panel_.tab:
 			check(button.clip_text, "a button clips its caption: %s" % button.text)
-	check(panel_.job_tiles[0].tooltip_text.contains("a-job-whose-name-runs-on"), "the whole job name is in the tile's tooltip")
+	check("a-job-whose-name-runs-on" in "\n".join(panel_.job_tiles[0].tip), "the whole job name is in the tile's hover lines")
 	var outcome: Label = panel_.outcome_labels["inspect"]
 	equal([outcome.max_lines_visible, outcome.text_overrun_behavior, outcome.autowrap_mode], [ControlsPanel.OUTCOME_LINES, TextServer.OVERRUN_TRIM_ELLIPSIS, TextServer.AUTOWRAP_WORD_SMART], "an outcome wraps and stops at a few lines")
 	check(outcome.text.begins_with("↳ ✓ n1: Running"))

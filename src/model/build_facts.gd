@@ -45,7 +45,7 @@ static func card(data: Dictionary, selected: bool = false, verdict: Dictionary =
 	var caption := {"name": str(data.get("name", "")), "color": color, "text": state, "badge": "SELECTED" if selected else ""}
 	var rows: Array[Dictionary] = []
 	rows.append(CardRows.dot("state", color, state))
-	rows.append(CardRows.pips("eval", 1, Palette.state(str(data.get("evaluation_phase", ""))), str(data.get("evaluation", ""))))
+	rows.append(CardRows.pips("eval", 1, Palette.state(str(data.get("evaluation_phase", ""))), str(data.get("evaluation", "")), "dot", [PackedStringArray([str(data.get("evaluation", "")), str(data.get("evaluation_phase", ""))])]))
 	var worker := str(data.get("worker", ""))
 	if worker:
 		var on_worker := float(data.get("on_worker", -1.0))

@@ -27,7 +27,34 @@ static func of(world: World, id: String) -> Dictionary:
 		"finished": evaluation.finished, "busy": evaluation.busy, "counts": counts, "total": total, "dots": evaluation.builds.size(),
 		"shards": evaluation.shards.size(), "ended_shards": evaluation.ended_shards.size(), "uploads": evaluation.uploads.size(),
 		"worker": world.worker_label(worker) if worker else "", "idle": evaluation.idle,
-		"fade": world._get_evaluation_fade_delay(evaluation), "age": world.time - evaluation.born}
+		"fade": world._get_evaluation_fade_delay(evaluation), "age": world.time - evaluation.born, "tips": tips_of(world, evaluation)}
+
+
+## The hover lines behind the pips: the builds by their rows (active, queued, good, bad: the
+## build's name and state), the shards (the worker each runs on, whether it ended), the uploads
+## (the cache each goes to).
+static func tips_of(world: World, evaluation: Bodies.Evaluation) -> Dictionary:
+	var tips := {"active": [], "queued": [], "good": [], "bad": [], "shards": [], "uploads": []}
+	for build in evaluation.builds.values():
+		var row := ""
+		if build.state in ACTIVE:
+			row = "active"
+		elif build.state in QUEUED:
+			row = "queued"
+		elif build.state in EventParser.GOOD:
+			row = "good"
+		elif build.state in EventParser.BAD:
+			row = "bad"
+		if row:
+			tips[row].append(PackedStringArray([str(world.names.get(build.id, "build %s" % build.id.left(8))), build.state]))
+	for shard_id in evaluation.shards:
+		var shard: Bodies.Shard = evaluation.shards[shard_id]
+		var worker: Bodies.Worker = world.workers.get(shard.worker_id)
+		tips["shards"].append(PackedStringArray(["shard on %s" % (world.worker_label(worker) if worker else shard.worker_id.left(8)), "ended" if evaluation.ended_shards.has(shard_id) else ("merging" if shard.merging else "running")]))
+	for cache_id in evaluation.uploads:
+		var cache: Bodies.Cache = world.caches.get(cache_id)
+		tips["uploads"].append(PackedStringArray([world.cache_label(cache) if cache else str(cache_id), "uploading here"]))
+	return tips
 
 
 static func sum(counts: Dictionary, states: Array) -> int:
@@ -57,19 +84,20 @@ static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 	var done := good + bad + int(counts.get("skipped", 0))
 	var rows: Array[Dictionary] = []
 	rows.append(CardRows.bar("done", float(done) / float(maxi(total, 1)), Palette.state("failed") if bad > 0 else Palette.state("completed"), "%d/%d" % [done, total]))
-	rows.append(CardRows.pips("active", active, Palette.state("building"), str(active)))
-	rows.append(CardRows.pips("queued", queued, Palette.state("queued"), str(queued)))
-	rows.append(CardRows.pips("good", good, Palette.state("completed"), str(good)))
-	rows.append(CardRows.pips("bad", bad, Palette.state("failed"), str(bad)))
+	var tips: Dictionary = data.get("tips", {})
+	rows.append(CardRows.pips("active", active, Palette.state("building"), str(active), "dot", tips.get("active", [])))
+	rows.append(CardRows.pips("queued", queued, Palette.state("queued"), str(queued), "dot", tips.get("queued", [])))
+	rows.append(CardRows.pips("good", good, Palette.state("completed"), str(good), "dot", tips.get("good", [])))
+	rows.append(CardRows.pips("bad", bad, Palette.state("failed"), str(bad), "dot", tips.get("bad", [])))
 	var shards := int(data.get("shards", 0))
 	if shards > 0:
-		rows.append(CardRows.pips("shards", shards, Palette.SHARD, "%d · %d done" % [shards, int(data.get("ended_shards", 0))], "square"))
+		rows.append(CardRows.pips("shards", shards, Palette.SHARD, "%d · %d done" % [shards, int(data.get("ended_shards", 0))], "square", data.get("tips", {}).get("shards", [])))
 	var worker := str(data.get("worker", ""))
 	if worker:
 		rows.append(CardRows.dot("worker", Palette.kind("worker"), worker))
 	var uploads := int(data.get("uploads", 0))
 	if uploads > 0:
-		rows.append(CardRows.pips("uploads", uploads, Palette.kind("cache"), str(uploads)))
+		rows.append(CardRows.pips("uploads", uploads, Palette.kind("cache"), str(uploads), "dot", data.get("tips", {}).get("uploads", [])))
 	var idle := float(data.get("idle", 0.0))
-	rows.append(CardRows.bar("quiet", idle / maxf(float(data.get("fade", 1.0)), 1.0), ControlsPanel.DIM, CardRows.age(idle)))
+	rows.append(CardRows.bar("quiet", idle / maxf(float(data.get("fade", 1.0)), 1.0), ControlsPanel.DIM, CardRows.age(idle), PackedStringArray(["quiet for %s" % CardRows.age(idle), "fades after %s" % CardRows.age(float(data.get("fade", 0.0)))])))
 	return {"caption": caption, "rows": rows, "tooltip": ""}
