@@ -327,8 +327,13 @@ func _process(delta: float) -> void:
 	moon_overlay.links = build_links
 	moon_overlay.world = world
 	moon_overlay.track(fleet_moons, fleet, rig, world.substituters)
+	if fleet_panel:
+		fleet_panel.moons = fleet_moons
+		fleet_panel.links = build_links
+		fleet_panel.world = world
+		fleet_panel.flat = flat
 	if fleet_moons:
-		fleet_moons.hovered = str(moon_overlay.hover.get("id", "")) if moon_overlay.hover.get("kind", "") == "moon" else ""
+		fleet_moons.hovered = _hovered_moon()
 	_track_link_hover()
 	ring_labels.shift = _shift()
 	ring_labels.track(fleet_moons, rig, _focused_moons() if moon_overlay.visible else [], delta)
@@ -399,6 +404,14 @@ func _update_highlight_key_for_test() -> void:
 ## it is a moon (Focus.lit); their activity rings carry labels (RingLabelOverlay).
 func _focused_moons() -> Array:
 	return _focus_lit()["nodes"]
+
+
+## The moon under the pointer: its disc or a mote in the view, else its tile in the band ("" when
+## none): hovering a tile is hovering the moon (its links light, its ring carries its labels).
+func _hovered_moon() -> String:
+	if moon_overlay != null and moon_overlay.hover.get("kind", "") == "moon":
+		return str(moon_overlay.hover.get("id", ""))
+	return fleet_panel.hovered_host() if fleet_panel else ""
 
 
 ## The current system's bodies on screen as one box (an empty rect while the tree is up or
@@ -762,18 +775,28 @@ func _open_url(pair: Cli.Connection, star: StarSystem) -> void:
 ## system's fleet.
 func _open_fleet(pair: Cli.Connection, star: StarSystem) -> void:
 	if fleet_panel == null:
-		fleet_panel = FleetPanel.new(pair.fleet_poll)
-		hud.attach_fleet(fleet_panel)
-		fleet_panel.host_selected.connect(_on_host_selected)
-		fleet_panel.cycle_requested.connect(_cycle_fleet_panel)
-		moon_overlay.band = fleet_panel
-		ring_labels.band = fleet_panel
+		_wire_fleet_panel(FleetPanel.new(pair.fleet_poll))
 	star.fleet_moons = FleetMoons.new()
 	star.log_tail.base = LogTail.bridge_base(pair.fleet_url)
 	star.fleet_poll = FleetPoll.new(pair.fleet_url, pair.fleet_poll)
 	star.fleet_poll.fleet_ready.connect(_on_fleet.bind(star))
 	star.fleet_poll.rows_ready.connect(_on_fleet_rows.bind(star))
 	star.add_child(star.fleet_poll)
+
+
+## The band is wired as the moons are: a tile's click goes to the moons' handler (the host is
+## selected and followed), its toggle cycles the band, and the overlays keep their clicks and
+## labels off it.
+func _wire_fleet_panel(panel: FleetPanel) -> void:
+	fleet_panel = panel
+	if hud:
+		hud.attach_fleet(panel)
+	panel.host_selected.connect(_on_host_selected)
+	panel.cycle_requested.connect(_cycle_fleet_panel)
+	if moon_overlay:
+		moon_overlay.band = panel
+	if ring_labels:
+		ring_labels.band = panel
 
 
 func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:

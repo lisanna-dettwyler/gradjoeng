@@ -4,12 +4,21 @@
 
 class_name FleetPanel
 extends Control
-## Band along the bottom: one tile per fleet host, a row per architecture (wrapping onto more
-## rows once the tiles would get narrower than TILE_MIN_WIDTH, so every host keeps a readable
-## name), colored by state, a pulsing puck per running job on its host, a glow on tiles whose
-## load just changed, and a header with the counts, a start/finish meter with a sparkline, the
-## activity ring's legend when the window has room, and a heartbeat dot for the feed.
-## Hovering a puck or a tile names it; a click on a tile selects its host.
+## Band along the bottom: a strip, and under it (the details) one tile per fleet host, a row per
+## architecture (wrapping onto more rows once the tiles would get narrower than TILE_MIN_WIDTH,
+## so every host keeps a readable name). A tile is the flat twin of the host's moon in the view:
+## the same activity ring (the moon's own shares, arcs clockwise from the top in the ring's order
+## and colours, two-pixel seams, drawn at the palette's strength on the 2D canvas, which no
+## tonemapper touches), inside it the thin ring in the pool's colour and the moon itself as a
+## disc in the pool's colour, lit as the moon is lit, its terminator at the moon's phase, dark
+## when drained and cracked when down, the burst of a state change or a landed substitution
+## washing over the ring, a mote per running job, the name beneath and the landed count at the
+## corner. Hovering a tile is hovering the moon (its links light, its ring carries its labels, the
+## tooltip lists its arcs), a click selects the host as a click on its moon does, the selected
+## tile wears the moons' selection marker and a tile at the far end of a lit link its mark. The
+## strip carries a badge per pool, the fleet's ring unrolled into a bar (the hosts' shares summed
+## over their CPUs), the running and pending jobs, the start/finish meter with a sparkline, the
+## ring's legend when the window has room, and a heartbeat dot for the feed.
 
 signal host_selected(name: String)
 ## The strip's toggle was clicked: the band moves on as `b` would (details, then hidden).
@@ -18,7 +27,8 @@ signal cycle_requested
 const MARGIN := Vector2(14, 8)
 const HEADER := 20.0
 const ROW_LABEL := 52.0
-const TILE := Vector2(64, 36)
+## A tile: the moon's sprite fills its height, the ring's outer edge a pixel inside.
+const TILE := Vector2(44, 38)
 ## The narrowest tile that still carries its host's name; below it (down to TILE_FLOOR, when the
 ## rows would pass MAX_ROWS otherwise) the name is read by hovering.
 const TILE_MIN_WIDTH := 40.0
@@ -28,14 +38,12 @@ const GAP := 5.0
 const NAME_SIZE := 9
 const ROW_HEIGHT := TILE.y + NAME_SIZE + 8.0
 const PUCK := 3.5
-const PUCK_GAP := 9.0
-const PUCK_PULSE := 0.9
-const PUCK_RATE := 3.0
-const BAR := 3.0
 const BADGE := 8.0
 const STALE_AFTER := 3.0
 const BLINK := 0.6
 const SPARK := Vector2(60, 10)
+## The strip's bar: the fleet's ring unrolled, left to right as the ring runs clockwise.
+const BAR_SIZE := Vector2(96, 7)
 const TITLE := "SLURM FLEET"
 const BACKDROP := Color(0, 0, 0, 0.55)
 const TEXT := Color("e6e6f5")
@@ -45,8 +53,22 @@ const STALE := Color("ff5d5d")
 const CALM := Color(0.95, 0.85, 0.6, 0.85)
 const TOOLTIP := Color(0.05, 0.05, 0.1, 0.92)
 const TOOLTIP_SIZE := 10
-const QUIET_STATES := ["drain", "down", "other"]
-const QUIET := 0.45
+## The ring as the ring shader draws it, in shares of the sprite's radius: the moon's disc, the
+## thin pool ring, the activity band, the motes' orbit and the mark of a lit link (the view's
+## 1.15 of the ring); the seam between two arcs in screen pixels (the shader's SEAM_PIXELS) and
+## the share of the arc's colour the seam keeps (the shader's floor).
+const DISC := 0.5
+const POOL_RING := Vector2(0.56, 0.605)
+const BAND := Vector2(0.70, 0.95)
+const MOTES_AT := 0.85
+const MARK_AT := 1.15
+const SEAM_PIXELS := 2.0
+const SEAM_FLOOR := 0.35
+## The moon shader's dark soil (a drained host) and the crack's red (a down host).
+const DARK_SOIL := Color(0.05, 0.05, 0.07)
+const CRACK := Color(0.9, 0.18, 0.22)
+## A ring label's pill (RingLabelOverlay's) and its padding.
+const PILL_PAD := Vector2(5.0, 2.0)
 ## Rows a list in a tooltip shows before its "+N more" tail, the rows a whole tooltip may have, and
 ## the columns a single row may run before it wraps: a hover is a bounded panel, never one long line.
 const LIST_ROWS := 12
@@ -68,6 +90,21 @@ var _tooltip_at := Vector2.ZERO
 var details := false
 var _toggle_rect := Rect2()
 var _strip_rect := Rect2()
+## The moons the tiles twin (the owner sets them each frame): a tile reads its host's moon for the
+## ring's shares, its light, its burst, its phase and its landed count, and the moons' selection;
+## without them a tile derives what it can from the host alone.
+var moons: FleetMoons = null
+## The activity links and the world (the owner sets them): the tiles at the far end of a lit link
+## wear its mark, and a hovered tile's tooltip lists the evaluations the host builds for.
+var links: BuildLinks = null
+var world: World = null
+## Whether the view is flat (the tree): the tiles mute their colours as the bodies do.
+var flat := false
+## The host whose tile is under the pointer ("" when none): the moon's hover, for the owner.
+var _hover := ""
+## The ring labels of the hovered tile (RingLabels: the same arcs, texts and placing as the
+## moons' labels), fading with the hover.
+var _labels := RingLabels.new()
 
 
 func _init(interval: float) -> void:
@@ -109,14 +146,22 @@ func _width() -> float:
 	return get_viewport_rect().size.x if is_inside_tree() else 1152.0
 
 
-## The strip's badges: one per host state present, in the fleet's state order, {state, count, color}.
-static func badges(fleet: Fleet) -> Array[Dictionary]:
+## The strip's badges: one per pool present, in the band's row order, {pool, count, color}, the
+## colour the pool's ring colour (the moons' when they are known).
+static func pool_badges(fleet: Fleet, moons: FleetMoons = null) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	var by_state := fleet.counts()
-	for state in Fleet.STATES:
-		if by_state.has(state):
-			result.append({"state": state, "count": int(by_state[state]), "color": Palette.fleet(state)})
+	var groups := fleet.groups()
+	for index in groups.size():
+		var pool := FleetMoons.pool_label(groups[index]["arch"])
+		result.append({"pool": pool, "count": groups[index]["hosts"].size(), "color": pool_color_of(pool, index, moons)})
 	return result
+
+
+## A pool's colour: the moons' for the pool when they know it, else by its place among the rows.
+static func pool_color_of(pool: String, index: int, moons: FleetMoons = null) -> Color:
+	if moons != null and moons.pools.has(pool):
+		return FleetMoons.pool_color(pool, moons.pools.find(pool))
+	return FleetMoons.pool_color(pool, index)
 
 
 static func meter_short(started: int, finished: int) -> String:
@@ -133,11 +178,15 @@ func healthy(now: float) -> bool:
 	return _outage <= 0.0 and _fleet.error.is_empty() and not _fleet.stale and not stale() and now - _fleet.received >= 0.0
 
 
-## The strip's hover: the counts in words, the meter, the feed's age.
+## The strip's hover: the counts in words, the fleet's ring as its arcs with their shares (a
+## swatch each), the meter, the feed's age.
 func strip_tooltip(now: float) -> Array[Dictionary]:
-	return [{"text": _fleet.summary(), "dim": false},
-		{"text": meter_text(_activity.started_per_minute(now), _activity.finished_per_minute(now), _fleet.running_jobs().size()), "dim": true},
-		{"text": age_text(), "dim": true}]
+	var lines: Array[Dictionary] = [{"text": _fleet.summary(), "dim": false}]
+	for arc in FleetMoons.activity_legend(fleet_shares(_fleet, moons)):
+		lines.append({"text": "%s %d%%" % [arc["word"], roundi(arc["share"] * 100.0)], "dim": false, "color": arc["color"]})
+	lines.append({"text": meter_text(_activity.started_per_minute(now), _activity.finished_per_minute(now), _fleet.running_jobs().size()), "dim": true})
+	lines.append({"text": age_text(), "dim": true})
+	return lines
 
 
 static func height_for(rows: int) -> float:
@@ -180,7 +229,8 @@ static func rows_of(fleet: Fleet, width: float) -> int:
 	return rows
 
 
-## The legend of the moons' activity rings: a swatch and a word per state (down and failed share a colour).
+## The legend of the activity rings: a swatch and a word per state in the ring's order (down and
+## failed share a colour, so one swatch).
 static func legend() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for state in FleetMoons.ACTIVITY_ORDER:
@@ -188,6 +238,97 @@ static func legend() -> Array[Dictionary]:
 			continue
 		result.append({"state": state, "word": state, "color": FleetMoons.ACTIVITY_COLORS[state]})
 	return result
+
+
+## The ring's arcs for a host's shares, as the ring shader draws them from their bytes
+## (FleetMoons.pack_activity): [{state, from, to, color}] in the ring's order, `from` and `to`
+## as turns clockwise from the top (0..1), the colours the ring's; shares that quantise to
+## nothing give one idle arc, as the shader draws one.
+static func ring_arcs(shares: PackedFloat32Array) -> Array[Dictionary]:
+	var states := FleetMoons.ACTIVITY_ORDER
+	var bytes := FleetMoons.pack_activity(shares, 0.0)
+	var total := 0
+	for index in states.size():
+		total += bytes[index]
+	var result: Array[Dictionary] = []
+	if total <= 0:
+		result.append({"state": "idle", "from": 0.0, "to": 1.0, "color": FleetMoons.ACTIVITY_COLORS["idle"]})
+		return result
+	var cumulative := 0
+	for index in states.size():
+		if bytes[index] <= 0:
+			continue
+		var state: String = states[index]
+		result.append({"state": state, "from": float(cumulative) / total, "to": float(cumulative + bytes[index]) / total, "color": FleetMoons.ACTIVITY_COLORS[state]})
+		cumulative += bytes[index]
+	return result
+
+
+## What a tile shows of its host: read from the host's moon when the view has one (the object the
+## ring shader's row is packed from, so the tile's arcs are the moon's), and derived from the
+## host as the moon would derive them otherwise: {shares, lit, flash, landed, phase, dark, cracked}.
+static func tile_facts(host: Fleet.Host, jobs: Array, moon: FleetMoons.Moon = null) -> Dictionary:
+	if moon != null:
+		return {"shares": moon.shares, "lit": moon.lit, "flash": moon.flash, "landed": moon.landed, "phase": moon.phase, "dark": moon.dark, "cracked": moon.cracked}
+	var building := host.building_kind == "live" and not host.building.is_empty()
+	return {"shares": FleetMoons.activity_shares(host, jobs), "lit": 1.0 if building or not jobs.is_empty() else FleetMoons.IDLE_LIT,
+		"flash": 0.0, "landed": 0, "phase": FleetMoons.phase_of(host), "dark": host.state == "drain", "cracked": host.state == "down"}
+
+
+## The host's moon (null without the moons, or before the moon exists).
+func moon_of(host: Fleet.Host) -> FleetMoons.Moon:
+	return moons.moons.get(host.name) if moons != null else null
+
+
+## A tile's colour: its moon's pool colour, else the pool's by its row.
+func tile_color(host: Fleet.Host) -> Color:
+	var moon := moon_of(host)
+	if moon != null:
+		return moons.color_of(moon)
+	var pool := FleetMoons.pool_label(host.arch)
+	var groups := _fleet.groups()
+	for index in groups.size():
+		if FleetMoons.pool_label(groups[index]["arch"]) == pool:
+			return pool_color_of(pool, index, moons)
+	return pool_color_of(pool, 0, moons)
+
+
+## The fleet's ring: every host's shares (its moon's, else derived from the host) summed over its
+## CPUs (a host without a count weighs one), normalised to 1; empty without a host.
+static func fleet_shares(fleet: Fleet, moons: FleetMoons = null) -> PackedFloat32Array:
+	var sum := PackedFloat32Array()
+	sum.resize(FleetMoons.ACTIVITY_ORDER.size())
+	sum.fill(0.0)
+	var weights := 0.0
+	for host in fleet.hosts:
+		var moon: FleetMoons.Moon = moons.moons.get(host.name) if moons != null else null
+		var shares: PackedFloat32Array = moon.shares if moon != null and not moon.shares.is_empty() else FleetMoons.activity_shares(host, fleet.jobs_on(host))
+		var weight := float(maxi(host.cpus_total, 1))
+		for index in mini(shares.size(), sum.size()):
+			sum[index] += shares[index] * weight
+		weights += weight
+	if weights <= 0.0:
+		return PackedFloat32Array()
+	for index in sum.size():
+		sum[index] /= weights
+	return sum
+
+
+## The lit part of a disc of radius `r` at `phase` (0 dark, 1 full), around the origin: the moon
+## shader's terminator (`sqrt(1 - y²) · cos(phase · π)`, a sphere lit from the right) from the
+## top down, then the right limb back up; empty while nothing is lit.
+static func terminator_polygon(phase: float, r: float, steps: int = 12) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	if phase <= 0.001:
+		return points
+	var k := cos(clampf(phase, 0.0, 1.0) * PI)
+	for step in steps + 1:
+		var y := -1.0 + 2.0 * step / steps
+		points.append(Vector2(sqrt(maxf(1.0 - y * y, 0.0)) * k, y) * r)
+	for step in steps + 1:
+		var y := 1.0 - 2.0 * step / steps
+		points.append(Vector2(sqrt(maxf(1.0 - y * y, 0.0)), y) * r)
+	return points
 
 
 static func fit_text(text: String, font: Font, font_size: int, width: float) -> String:
@@ -255,15 +396,31 @@ func status_line(now: float) -> Dictionary:
 	return {"text": status, "color": color, "dot": dot}
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not visible:
 		return
 	var mouse := get_viewport().get_mouse_position()
+	_hover = host_at(mouse) if not _toggle_rect.has_point(mouse) else ""
+	_labels.focus(focused(), delta)
 	var tooltip := _tooltip_under(mouse)
 	if tooltip != _tooltip:
 		_tooltip = tooltip
 		_tooltip_at = mouse
 	queue_redraw()
+
+
+## The host whose tile is under the pointer ("" when none, or while the tiles are hidden): the
+## owner makes it the hovered moon, so its links light and its ring carries its labels.
+func hovered_host() -> String:
+	return _hover
+
+
+## The tiles whose rings carry their labels: the hovered one (a tile is a few pixels across, so
+## the pills of a selected tile's arcs would cover its neighbours for as long as it stays
+## selected; the selected tile wears the marker instead, and its moon in the view carries the
+## labels).
+func focused() -> Array:
+	return [_hover] if _hover else []
 
 
 ## Tooltip lines of a job puck: the job, then what it builds when the feed knows, or else what it
@@ -377,7 +534,11 @@ func _tooltip_under(mouse: Vector2) -> Array[Dictionary]:
 		if tile["rect"].has_point(mouse):
 			var host: Fleet.Host = tile["host"]
 			var jobs := _fleet.jobs_on(host)
-			return host_tooltip(host, jobs.size(), FleetMoons.activity_shares(host, jobs))
+			var lines := host_tooltip(host, jobs.size(), tile_facts(host, jobs, moon_of(host))["shares"])
+			if links != null and world != null:
+				for line in Celestials.link_facts(world, links, "moon", host.name):
+					lines.append({"text": line, "dim": false, "color": Palette.state("building")})
+			return lines
 	return []
 
 
@@ -409,15 +570,16 @@ func _draw() -> void:
 		for group in _fleet.groups():
 			_draw_row(group, y, size.x, now)
 			y += ROW_HEIGHT * maxi(1, rows_for(size.x - MARGIN.x - ROW_LABEL - MARGIN.x, group["hosts"].size()))
+		_draw_ring_labels(size)
 	if _tooltip:
 		_draw_tooltip()
 
 
-## The strip: the title, a badge per host state (a square in the state's colour and the count), the
-## running jobs as a puck and the pending ones as a hollow dot with their counts, the jobs started
-## and finished per minute with the sparkline of the running count; at the right the details
-## toggle and the heartbeat dot, with the feed's trouble in words only while there is some. A
-## fleet without a node says so in words.
+## The strip: the title, a badge per pool (a disc in the pool's colour and its host count), the
+## fleet's ring as a bar, the running jobs as a puck and the pending ones as a hollow dot with
+## their counts, the jobs started and finished per minute with the sparkline of the running
+## count; at the right the details toggle and the heartbeat dot, with the feed's trouble in words
+## only while there is some. A fleet without a node says so in words.
 func _draw_header(top: float, width: float, now: float) -> void:
 	var baseline := top + MARGIN.y + 11.0
 	_strip_rect = Rect2(0.0, top, width, MARGIN.y + HEADER)
@@ -464,22 +626,23 @@ func _draw_legend(left: float, right: float, baseline: float) -> void:
 		return
 	var x := right - width
 	for entry in entries:
-		draw_rect(Rect2(x, baseline - 8.0, BADGE, BADGE), entry["color"])
+		draw_rect(Rect2(x, baseline - 8.0, BADGE, BADGE), _tint(entry["color"]))
 		x += BADGE + 4.0
 		draw_string(font, Vector2(x, baseline), entry["word"], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, DIM)
 		x += font.get_string_size(entry["word"], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 10.0
 
 
-## The badges from x along the baseline; the x after them.
+## The badges from x along the baseline (the pools, the fleet's bar, the jobs); the x after them.
 func _draw_badges(x: float, baseline: float) -> float:
 	var font := Hud.monospace()
-	for badge in badges(_fleet):
-		draw_rect(Rect2(x, baseline - 8.5, BADGE, BADGE), badge["color"])
+	for badge in pool_badges(_fleet, moons):
+		draw_circle(Vector2(x + BADGE * 0.5, baseline - 4.5), BADGE * 0.5, _tint(badge["color"]))
 		x += BADGE + 4.0
 		var count := str(badge["count"])
 		draw_string(font, Vector2(x, baseline), count, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, TEXT)
 		x += font.get_string_size(count, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
-	x += 6.0
+	_draw_bar(Rect2(x, baseline - 8.5, BAR_SIZE.x, BAR_SIZE.y), ring_arcs(fleet_shares(_fleet, moons)))
+	x += BAR_SIZE.x + 12.0
 	draw_circle(Vector2(x + PUCK, baseline - 4.5), PUCK, Palette.PROGRESS)
 	x += PUCK * 2.0 + 4.0
 	var running := str(_fleet.running_jobs().size())
@@ -493,6 +656,24 @@ func _draw_badges(x: float, baseline: float) -> float:
 		draw_string(font, Vector2(x, baseline), waiting, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, DIM)
 		x += font.get_string_size(waiting, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
 	return x + 8.0
+
+
+## The fleet's ring unrolled: a segment per arc, left to right in the ring's order, as wide as its
+## share, with the ring's seams between neighbours (SEAM_PIXELS of the colour at SEAM_FLOOR).
+func _draw_bar(rect: Rect2, arcs: Array[Dictionary]) -> void:
+	for index in arcs.size():
+		var arc: Dictionary = arcs[index]
+		var left: float = rect.position.x + rect.size.x * arc["from"]
+		var right: float = rect.position.x + rect.size.x * arc["to"]
+		var color := _tint(arc["color"])
+		if arcs.size() <= 1:
+			draw_rect(Rect2(left, rect.position.y, right - left, rect.size.y), color)
+			continue
+		draw_rect(Rect2(left, rect.position.y, right - left, rect.size.y), Palette.shade(color, SEAM_FLOOR))
+		var inner_left := left + (SEAM_PIXELS * 0.5 if index > 0 else 0.0)
+		var inner_right := right - (SEAM_PIXELS * 0.5 if index < arcs.size() - 1 else 0.0)
+		if inner_right > inner_left:
+			draw_rect(Rect2(inner_left, rect.position.y, inner_right - inner_left, rect.size.y), color)
 
 
 func _draw_row(group: Dictionary, y: float, width: float, now: float) -> void:
@@ -549,7 +730,8 @@ func covers(point: Vector2) -> bool:
 
 
 ## A click on the strip's toggle does what `b` does next (the details, then hiding the band); a click
-## on a host tile selects it: the camera follows its moon and the controls take it.
+## on a host tile selects it as a click on its moon does: the camera follows the moon and the
+## controls take the host.
 func _input(event: InputEvent) -> void:
 	if not visible or not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
 		return
@@ -564,31 +746,149 @@ func _input(event: InputEvent) -> void:
 		host_selected.emit(name)
 
 
+## A colour as the view shows it: muted in the flat view (WorldView.tint).
+func _tint(color: Color) -> Color:
+	return Palette.muted(color) if flat else color
+
+
+## The ring's sprite radius in a tile: the tile's shorter side, a pixel inside.
+static func tile_radius(rect: Rect2) -> float:
+	return minf(rect.size.x, rect.size.y) * 0.5 - 1.0
+
+
+## A host's tile, the moon's twin: the disc, the pool ring, the activity ring, the burst, the
+## motes, the mark of a lit link, the selection marker, the landed count and the name.
 func _draw_tile(host: Fleet.Host, rect: Rect2, now: float) -> void:
-	var quiet := host.state in QUIET_STATES
-	var color := Palette.fleet(host.state)
-	var pulse := _activity.host_pulse(host.name, now)
-	var dim := FleetHealth.DIM if _fleet.stale else 1.0
-	var alpha := (QUIET if quiet else 1.0) * dim
-	draw_rect(rect, Color(Palette.shade(color, 0.3 + 0.25 * pulse), alpha))
-	draw_rect(rect, Color(color, alpha), false, 1.5 + 2.0 * pulse)
-	if host.cpus_total > 0:
-		var fraction := clampf(float(host.cpus_alloc) / host.cpus_total, 0.0, 1.0)
-		draw_rect(Rect2(rect.position.x + 2.0, rect.end.y - BAR - 2.0, (rect.size.x - 4.0) * fraction, BAR), Color(color, alpha))
-	var per_row := maxi(1, int((rect.size.x - 8.0) / PUCK_GAP))
 	var jobs := _fleet.jobs_on(host)
-	for index in jobs.size():
-		var center := rect.position + Vector2(7.0 + (index % per_row) * PUCK_GAP, 9.0 + (index / per_row) * PUCK_GAP)
-		if center.y > rect.end.y - BAR - 8.0:
-			draw_string(Hud.monospace(), Vector2(center.x - 3.0, center.y - 2.0), "+%d" % (jobs.size() - index), HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE, TEXT)
-			break
-		var beat := 0.5 + 0.5 * sin(now * PUCK_RATE + index * 1.7 + rect.position.x * 0.05)
-		var puck_alpha := (0.55 + 0.45 * beat) * (QUIET if quiet else 1.0) * dim
-		draw_circle(center, PUCK + PUCK_PULSE * beat, Color(Palette.PROGRESS, puck_alpha))
-		_pucks.append({"center": center, "job": jobs[index]})
-	if rect.size.x >= TILE_MIN_WIDTH:
-		draw_string(Hud.monospace(), Vector2(rect.position.x, rect.end.y + NAME_SIZE + 3.0), _name_text(host.name, rect.size.x), HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE, Color(TEXT, alpha))
+	var moon := moon_of(host)
+	var facts := tile_facts(host, jobs, moon)
+	var color := tile_color(host)
+	var dim := FleetHealth.DIM if _fleet.stale else 1.0
+	var alpha: float = (moon.alpha if moon != null else 1.0) * dim
+	var centre := rect.get_center()
+	var radius := tile_radius(rect)
+	var hovered := host.name == _hover
+	var selected := moons != null and moons.selected == host.name
+	var lit: float = facts["lit"]
+	var shade := Palette.shade(color, 0.35 + 0.65 * lit)
+	_draw_disc(centre, radius * DISC, shade, color, facts, alpha, now)
+	draw_arc(centre, radius * (POOL_RING.x + POOL_RING.y) * 0.5, 0.0, TAU, 32, Color(_tint(color), 0.8 * alpha), maxf(radius * (POOL_RING.y - POOL_RING.x), 1.0), true)
+	_draw_ring(centre, radius, ring_arcs(facts["shares"]), alpha)
+	var flash: float = facts["flash"] if moon != null else _activity.host_pulse(host.name, now)
+	if flash > 0.0:
+		draw_arc(centre, radius * 0.75, 0.0, TAU, 48, Color(_tint(color), flash * 0.8 * alpha), radius * 0.5, true)
+	var motes := mini(jobs.size(), FleetMoons.MAX_MOTES)
+	for index in motes:
+		var a := now * FleetMoons.MOTE_RATE + index * TAU / motes
+		var at := centre + Vector2(cos(a), sin(a)) * radius * MOTES_AT
+		draw_circle(at, PUCK * clampf(radius / (TILE.y * 0.5), 0.5, 1.0), Color(Palette.PROGRESS, alpha))
+		_pucks.append({"center": at, "job": jobs[index]})
+	if links != null and links.marked_nodes().has(host.name):
+		draw_arc(centre, radius * MARK_AT, 0.0, TAU, 48, Color(_tint(color), 0.9 * alpha), 1.5, true)
+	if selected:
+		_draw_marker(centre, radius * DISC, now)
+	var font := Hud.monospace()
+	if facts["landed"] > 0:
+		draw_string(font, Vector2(rect.position.x, rect.position.y + NAME_SIZE), "↓%d" % facts["landed"], HORIZONTAL_ALIGNMENT_RIGHT, rect.size.x, NAME_SIZE, Color(TEXT, 0.85 * alpha))
+	if rect.size.x >= TILE_MIN_WIDTH or hovered or selected:
+		var label := Color(_tint(color) if lit > FleetMoons.BUSY_LIT else WorldView.LABEL, alpha * (1.0 if hovered or selected else 0.45 + 0.55 * lit))
+		draw_string(font, Vector2(rect.position.x, rect.end.y + NAME_SIZE + 3.0), _name_text(host.name, rect.size.x), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, NAME_SIZE, label)
 	_tiles.append({"rect": rect, "host": host})
+
+
+## The moon's disc: the shade of its pool colour, the lit side right of the terminator at its
+## phase, nearly black when dark (drained), with a red crack that pulses when cracked (down).
+func _draw_disc(centre: Vector2, r: float, shade: Color, color: Color, facts: Dictionary, alpha: float, now: float) -> void:
+	var dark: bool = facts["dark"]
+	draw_circle(centre, r, Color(_tint(DARK_SOIL if dark else shade), alpha))
+	if not dark:
+		var polygon := terminator_polygon(facts["phase"], r)
+		if polygon.size() >= 3:
+			for index in polygon.size():
+				polygon[index] += centre
+			draw_colored_polygon(polygon, Color(_tint(shade.lerp(color, 0.45)), alpha))
+	if facts["cracked"]:
+		var crack := PackedVector2Array([centre + Vector2(-0.6, -0.5) * r, centre + Vector2(-0.1, 0.0) * r, centre + Vector2(0.2, -0.2) * r, centre + Vector2(0.6, 0.55) * r])
+		draw_polyline(crack, Color(CRACK, (0.6 + 0.4 * sin(now * 3.0)) * alpha), 1.5, true)
+
+
+## The activity ring: each arc at the palette's strength in the band between BAND.x and BAND.y
+## of the radius, clockwise from the top; a seam SEAM_PIXELS wide between two arcs where the
+## colour drops to SEAM_FLOOR of itself (the shader's seam), none on a ring of one arc.
+func _draw_ring(centre: Vector2, radius: float, arcs: Array[Dictionary], alpha: float) -> void:
+	var mid := radius * (BAND.x + BAND.y) * 0.5
+	var width := maxf(radius * (BAND.y - BAND.x), 1.5)
+	var seam := SEAM_PIXELS * 0.5 / maxf(mid, 1.0)
+	for arc in arcs:
+		var from: float = -PI * 0.5 + arc["from"] * TAU
+		var to: float = -PI * 0.5 + arc["to"] * TAU
+		var color := Color(_tint(arc["color"]), alpha)
+		if arcs.size() <= 1:
+			draw_arc(centre, mid, from, to, 64, color, width, true)
+			continue
+		var points := maxi(6, ceili((to - from) * mid / 3.0))
+		draw_arc(centre, mid, from, to, points, Palette.shade(color, SEAM_FLOOR), width, true)
+		if to - seam > from + seam:
+			draw_arc(centre, mid, from + seam, to - seam, points, color, width, true)
+
+
+## The moons' selection marker (EffectsOverlay.selection_shapes, around the moon's radius) on the
+## selected tile.
+func _draw_marker(centre: Vector2, moon_radius: float, now: float) -> void:
+	for shape in EffectsOverlay.selection_shapes(moon_radius, now):
+		var color := Color(EffectsOverlay.SELECTION, float(shape["alpha"]))
+		match shape["kind"]:
+			"glow":
+				draw_circle(centre, float(shape["radius"]), color)
+			"ring":
+				draw_arc(centre, float(shape["radius"]), 0.0, TAU, 64, color, 1.0)
+			"arc":
+				draw_arc(centre, float(shape["radius"]), float(shape["from"]), float(shape["to"]), 16, color, 2.0)
+
+
+## The ring labels of the hovered tile, as the moons carry them (RingLabels: a pill per arc with the state's word and its share as a count over the host's
+## CPUs, placed around the ring at the arc's midpoint with a leader), kept inside the window.
+func _draw_ring_labels(size: Vector2) -> void:
+	if not _labels.any():
+		return
+	var font := Hud.monospace()
+	for name in _labels.shown():
+		var tile := _tile_named(name)
+		if tile.is_empty():
+			continue
+		var host: Fleet.Host = tile["host"]
+		var rect: Rect2 = tile["rect"]
+		var radius := tile_radius(rect) * BAND.y
+		if not RingLabels.shown_at(radius):
+			continue
+		var moon := moon_of(host)
+		var alpha := _labels.alpha_of(name) * (moon.alpha if moon != null else 1.0)
+		if alpha <= 0.0:
+			continue
+		var arcs := RingLabels.arcs_of(tile_facts(host, _fleet.jobs_on(host), moon)["shares"], host.cpus_total)
+		var text_size := RingLabels.text_size(radius)
+		var sizes := PackedVector2Array()
+		for arc in arcs:
+			sizes.append(font.get_string_size(arc["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, text_size) + PILL_PAD * 2.0)
+		var centre := rect.get_center()
+		var placed := RingLabels.place(arcs, radius, sizes, text_size * RingLabels.GAP)
+		for index in arcs.size():
+			var pill: Rect2 = placed[index]["rect"]
+			pill.position += centre
+			pill.position.x = clampf(pill.position.x, 2.0, size.x - pill.size.x - 2.0)
+			pill.position.y = clampf(pill.position.y, 2.0, size.y - pill.size.y - 2.0)
+			var color: Color = arcs[index]["color"]
+			draw_line(centre + placed[index]["anchor"], centre + placed[index]["leader"], Color(color, alpha * 0.9), 1.5, true)
+			draw_rect(pill, Color(TOOLTIP, TOOLTIP.a * alpha))
+			draw_rect(pill, Color(color, alpha * 0.55), false, 1.0)
+			draw_string(font, pill.position + Vector2(PILL_PAD.x, PILL_PAD.y + font.get_ascent(roundi(text_size))), arcs[index]["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(text_size), Color(color, alpha))
+
+
+func _tile_named(name: String) -> Dictionary:
+	for tile in _tiles:
+		if tile["host"].name == name:
+			return tile
+	return {}
 
 
 ## A host's name fitted to its tile, measured once per name and tile width (the band draws every

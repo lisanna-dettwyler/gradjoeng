@@ -16,14 +16,16 @@ func test_the_band_is_a_strip_until_its_details_open() -> void:
 	near(panel.height(), FleetPanel.height_for(0), 1e-4, "closed: the strip alone, whatever the rows")
 	panel.details = true
 	near(panel.height(), FleetPanel.height_for(2), 1e-4, "open: a row per architecture")
-	var badges := FleetPanel.badges(panel.fleet())
-	equal(badges.map(func(badge: Dictionary) -> Array: return [badge["state"], badge["count"]]), [["idle", 2], ["mixed", 1]], "a badge per state present, in the fleet's state order")
-	equal(badges[1]["color"], Palette.fleet("mixed"))
+	var badges := FleetPanel.pool_badges(panel.fleet())
+	equal(badges.map(func(badge: Dictionary) -> Array: return [badge["pool"], badge["count"]]), [["arm", 1], ["x86", 2]], "a badge per pool present, in the rows' order")
+	equal(badges[1]["color"], FleetMoons.POOL_COLORS["x86"], "in the pool's ring colour")
 	equal(FleetPanel.meter_short(2, 3), "+2 −3")
 	equal([FleetPanel.toggle_text(false), FleetPanel.toggle_text(true)], ["▸ b details", "▾ b hide"], "the toggle names the key and what it does next")
 	var lines := panel.strip_tooltip(panel.fleet().received)
 	equal(lines[0]["text"], panel.fleet().summary(), "the strip's hover says the counts in words")
-	equal(lines.size(), 3)
+	equal(lines.size(), 5, "the summary, the fleet's two arcs, the meter, the age")
+	equal([lines[1]["text"], lines[1]["color"]], ["idle 83%", FleetMoons.ACTIVITY_COLORS["idle"]], "the fleet's ring: two idle hosts and a running one, a host each")
+	equal([lines[2]["text"], lines[2]["color"]], ["running (nothing reported) 17%", FleetMoons.ACTIVITY_COLORS["running"]])
 	check(panel.healthy(panel.fleet().received), "a fresh feed with nodes is healthy: the dot alone")
 	panel.show_outage(3.0)
 	check(not panel.healthy(panel.fleet().received), "an outage is trouble: the words come back")
@@ -32,7 +34,7 @@ func test_the_band_is_a_strip_until_its_details_open() -> void:
 
 func test_tile_width_fills_then_clamps() -> void:
 	near(FleetPanel.tile_width(1000.0, 4), FleetPanel.TILE.x)
-	near(FleetPanel.tile_width(500.0, 10), (500.0 + FleetPanel.GAP) / 10 - FleetPanel.GAP)
+	near(FleetPanel.tile_width(400.0, 10), (400.0 + FleetPanel.GAP) / 10 - FleetPanel.GAP)
 	near(FleetPanel.tile_width(100.0, 50), FleetPanel.TILE_FLOOR, 1e-6, "never narrower than the floor")
 	near(FleetPanel.tile_width(100.0, 0), FleetPanel.TILE.x)
 
@@ -278,3 +280,159 @@ func test_a_host_tooltip_names_its_rings_arcs_with_swatches() -> void:
 	var legend := FleetPanel.legend()
 	equal(legend.size(), FleetMoons.ACTIVITY_ORDER.size() - 1, "down and failed share a swatch")
 	equal(legend[0]["word"], "building")
+
+
+func test_a_tile_twins_its_moon_ring_for_ring() -> void:
+	var fleet := Fleet.parse({"nodes": [
+		{"name": "x86-0", "arch": "x86_64", "state": "mixed", "cpus_alloc": 8, "cpus_total": 16},
+		{"name": "x86-1", "arch": "x86_64", "state": "down", "cpus_total": 16},
+		{"name": "arm-0", "arch": "aarch64", "state": "drain", "cpus_alloc": 4, "cpus_total": 8}],
+		"jobs": [{"id": "1", "state": "running", "node": "x86-0", "building": ["zlib-1.3"], "building_kind": "live"},
+			{"id": "2", "state": "running", "node": "x86-0", "activity": "copying in: a", "activity_kind": "copying"},
+			{"id": "3", "state": "running", "node": "arm-0", "activity": "fetching: b", "activity_kind": "fetching"}]})
+	var moons := FleetMoons.new()
+	moons.observe(fleet, 100.0)
+	moons.update(0.5)
+	moons.moons["x86-0"].flash = 0.4
+	moons.moons["x86-0"].landed = 5
+	var panel := FleetPanel.new(5.0)
+	panel.show_fleet(fleet)
+	panel.moons = moons
+	var states := func(arcs: Array[Dictionary]) -> Array: return arcs.map(func(arc: Dictionary) -> String: return arc["state"])
+	for host in fleet.hosts:
+		var moon: FleetMoons.Moon = moons.moons[host.name]
+		check(panel.moon_of(host) == moon, "%s: the tile reads its own moon" % host.name)
+		var facts := FleetPanel.tile_facts(host, fleet.jobs_on(host), panel.moon_of(host))
+		equal(facts["shares"], moon.shares, "%s: the tile's shares are the moon's" % host.name)
+		var arcs := FleetPanel.ring_arcs(facts["shares"])
+		equal(states.call(arcs), states.call(RingLabels.arcs_of(moon.shares, host.cpus_total)), "%s: the same arcs as the moon's ring labels" % host.name)
+		var row := FleetMoons.packed_of(moon)
+		var total := 0
+		for index in FleetMoons.ACTIVITY_ORDER.size():
+			total += row[index]
+		var cumulative := 0
+		for arc in arcs:
+			near(arc["from"], float(cumulative) / total, 1e-6, "%s: %s starts where the shader's bytes put it" % [host.name, arc["state"]])
+			cumulative += row[FleetMoons.ACTIVITY_ORDER.find(arc["state"])]
+			near(arc["to"], float(cumulative) / total, 1e-6, "%s: %s ends where the shader's bytes put it" % [host.name, arc["state"]])
+			equal(arc["color"], FleetMoons.ACTIVITY_COLORS[arc["state"]], "in the ring's colour")
+		equal(cumulative, total, "%s: the arcs cover the ring" % host.name)
+		equal(panel.tile_color(host), moons.color_of(moon), "%s: the tile is in the moon's pool colour" % host.name)
+		equal([facts["lit"], facts["flash"], facts["landed"], facts["phase"], facts["dark"], facts["cracked"]],
+			[moon.lit, moon.flash, moon.landed, moon.phase, moon.dark, moon.cracked], "%s: light, burst, landed count, phase, dark and cracked are the moon's" % host.name)
+	equal(states.call(FleetPanel.ring_arcs(moons.moons["x86-0"].shares)), ["building", "copying", "idle"], "building, copying in, idle: clockwise from the top")
+	equal(FleetPanel.ring_arcs(moons.moons["x86-1"].shares), [{"state": "down", "from": 0.0, "to": 1.0, "color": FleetMoons.ACTIVITY_COLORS["down"]}], "a down host is one red arc")
+	equal(states.call(FleetPanel.ring_arcs(moons.moons["arm-0"].shares)), ["fetching", "drain"], "a drained host's rest is draining")
+	equal(FleetPanel.ring_arcs(PackedFloat32Array()), [{"state": "idle", "from": 0.0, "to": 1.0, "color": FleetMoons.ACTIVITY_COLORS["idle"]}], "no shares: one idle ring, as the shader draws")
+	equal(FleetPanel.tile_facts(fleet.hosts[0], [])["landed"], 0, "without a moon: nothing landed yet")
+	panel.moons = null
+	for host in fleet.hosts:
+		equal(FleetPanel.tile_facts(host, fleet.jobs_on(host))["shares"], moons.moons[host.name].shares, "%s: without a moon the tile derives the moon's shares" % host.name)
+	var arm: Fleet.Host = fleet.hosts.filter(func(host: Fleet.Host) -> bool: return host.name == "arm-0")[0]
+	equal(panel.tile_color(arm), FleetMoons.POOL_COLORS["arm"], "without a moon the pool's own colour")
+	equal(FleetPanel.tile_facts(arm, [])["dark"], true, "a drained host is dark")
+	panel.free()
+
+
+func test_the_tiles_palette_is_the_ring_shaders() -> void:
+	var source := FileAccess.get_file_as_string("res://src/shaders/activity.gdshader")
+	var colors := RegEx.create_from_string("vec3\\(([0-9.]+), ([0-9.]+), ([0-9.]+)\\),?\\s*// (\\w+)")
+	var shader := {}
+	for found in colors.search_all(source):
+		shader[found.get_string(4)] = Color(float(found.get_string(1)), float(found.get_string(2)), float(found.get_string(3)))
+	equal(PackedStringArray(shader.keys()), PackedStringArray(FleetMoons.ACTIVITY_ORDER), "the shader's colours come in the ring's order")
+	for state in FleetMoons.ACTIVITY_ORDER:
+		var ring: Color = FleetMoons.ACTIVITY_COLORS[state]
+		var shown: Color = shader[state]
+		check(absf(shown.r - ring.r) < 0.002 and absf(shown.g - ring.g) < 0.002 and absf(shown.b - ring.b) < 0.002, "%s: the shader's colour is the palette's" % state)
+		var shares := PackedFloat32Array()
+		shares.resize(FleetMoons.ACTIVITY_ORDER.size())
+		shares.fill(0.0)
+		shares[FleetMoons.ACTIVITY_ORDER.find(state)] = 1.0
+		equal(FleetPanel.ring_arcs(shares)[0]["color"], ring, "%s: the tile's arc is the ring's colour" % state)
+	for entry in FleetPanel.legend():
+		equal(entry["color"], FleetMoons.ACTIVITY_COLORS[entry["state"]], "the legend's swatch is the ring's colour")
+	var seam := RegEx.create_from_string("SEAM_PIXELS = ([0-9.]+)").search(source)
+	check(seam != null, "the shader names its seam width")
+	if seam:
+		near(FleetPanel.SEAM_PIXELS, float(seam.get_string(1)), 1e-6, "the tile's seam is the shader's")
+	near(FleetPanel.SEAM_FLOOR, 0.35, 1e-6, "and keeps the shader's share of the colour in it")
+
+
+func test_the_legend_and_the_strips_bar_run_in_the_rings_order() -> void:
+	var legend := FleetPanel.legend()
+	var expected := PackedStringArray()
+	for state in FleetMoons.ACTIVITY_ORDER:
+		if state != "failed":
+			expected.append(state)
+	equal(PackedStringArray(legend.map(func(entry: Dictionary) -> String: return entry["state"])), expected, "the legend in the ring's order, down and failed on one swatch")
+	var fleet := Fleet.parse({"nodes": [{"name": "x86-0", "arch": "x86_64", "state": "allocated", "cpus_alloc": 16, "cpus_total": 16}, {"name": "arm-0", "arch": "aarch64", "state": "idle", "cpus_total": 8}],
+		"jobs": [{"id": "1", "state": "running", "node": "x86-0", "building": ["zlib-1.3"], "building_kind": "live"}]})
+	var shares := FleetPanel.fleet_shares(fleet)
+	near(shares[FleetMoons.ACTIVITY_ORDER.find("building")], 16.0 / 24.0, 1e-6, "the fleet's ring weighs the hosts by their CPUs")
+	near(shares[FleetMoons.ACTIVITY_ORDER.find("idle")], 8.0 / 24.0, 1e-6)
+	var bar := FleetPanel.ring_arcs(shares)
+	equal(bar.map(func(arc: Dictionary) -> String: return arc["state"]), ["building", "idle"], "the bar runs left to right as the ring runs clockwise")
+	near(bar[0]["to"], 170.0 / 255.0, 1e-6, "quantised to the shader's bytes")
+	equal(FleetPanel.fleet_shares(Fleet.new()), PackedFloat32Array(), "no hosts, no ring")
+	var moons := FleetMoons.new()
+	moons.observe(fleet, 100.0)
+	equal(FleetPanel.fleet_shares(fleet, moons), shares, "the moons' shares sum to the same ring")
+	equal(FleetPanel.pool_badges(fleet, moons).map(func(badge: Dictionary) -> Array: return [badge["pool"], badge["count"], badge["color"]]),
+		[["arm", 1, moons.color_of(moons.moons["arm-0"])], ["x86", 1, moons.color_of(moons.moons["x86-0"])]], "a badge per pool in the moons' colours")
+
+
+func test_the_discs_terminator_follows_the_moons_phase() -> void:
+	equal(FleetPanel.terminator_polygon(0.0, 8.0).size(), 0, "dark: nothing lit")
+	var half := FleetPanel.terminator_polygon(0.5, 8.0)
+	check(half.size() >= 3, "half: a polygon")
+	for point in half:
+		check(point.x >= -1e-3, "half: the right half is lit, %s" % point)
+	var leftmost := 0.0
+	for point in FleetPanel.terminator_polygon(1.0, 8.0):
+		leftmost = minf(leftmost, point.x)
+	near(leftmost, -8.0, 1e-3, "full: the whole disc")
+	near(FleetPanel.tile_radius(Rect2(0, 0, FleetPanel.TILE.x, FleetPanel.TILE.y)), FleetPanel.TILE.y * 0.5 - 1.0, 1e-6, "the ring fills the tile's height")
+	near(FleetPanel.tile_radius(Rect2(0, 0, FleetPanel.TILE_FLOOR, FleetPanel.TILE.y)), FleetPanel.TILE_FLOOR * 0.5 - 1.0, 1e-6, "a narrow tile shrinks its ring")
+
+
+func test_a_tiles_click_and_hover_are_the_moons() -> void:
+	var main: Node3D = load("res://src/main.gd").new()
+	main.systems.append(StarSystem.new(0))
+	main.system.fleet_moons = FleetMoons.new()
+	var fleet := Fleet.parse({"nodes": [{"name": "x86-1", "arch": "x86_64", "state": "mixed", "cpus_alloc": 4, "cpus_total": 8}],
+		"jobs": [{"id": "1", "state": "running", "node": "x86-1", "evaluations": [{"id": "e1", "name": "graph-1"}]}]})
+	main.fleet_moons.observe(fleet, 100.0)
+	main.moon_overlay = MoonOverlay.new()
+	var panel := FleetPanel.new(5.0)
+	panel.show_fleet(fleet)
+	main._wire_fleet_panel(panel)
+	panel.moons = main.fleet_moons
+	check(main.fleet_panel == panel and main.moon_overlay.band == panel, "the band is the owner's and the overlay keeps off it")
+	check(panel.host_selected.is_connected(main._on_host_selected), "a tile's click goes to the moons' handler")
+	panel.host_selected.emit("x86-1")
+	check(main.focus.is_on("moon", "x86-1"), "a tile's click follows the moon")
+	equal([main.selected_host, main.fleet_moons.selected], ["x86-1", "x86-1"], "and selects the host, as a click on the moon does")
+	equal(panel.focused(), [], "the selected tile wears the marker; its ring carries its labels while hovered")
+	main._on_host_selected("x86-1")
+	check(not main.focus.active() and main.selected_host == "" and main.fleet_moons.selected == "", "the moon's click on the same host clears it, as a second click on the tile does")
+	panel.host_selected.emit("x86-1")
+	panel.host_selected.emit("x86-1")
+	check(not main.focus.active() and main.selected_host == "", "two clicks on the tile: selected, then cleared")
+	panel._hover = "x86-1"
+	equal(main._hovered_moon(), "x86-1", "a hovered tile is the hovered moon")
+	equal(panel.focused(), ["x86-1"], "and its ring carries its labels")
+	main.fleet_moons.hovered = main._hovered_moon()
+	equal(main._focused_moons(), ["x86-1"], "the moon's ring carries its labels")
+	main.build_links.observe(fleet, {"e1": true}, 100.0)
+	main._link_hover_tick = 1
+	main._track_link_hover()
+	check(main.build_links.lit_nodes.has("x86-1"), "its activity links light")
+	main.moon_overlay.hover = {"kind": "moon", "id": "x86-2"}
+	equal(main._hovered_moon(), "x86-2", "the view's own hover comes first")
+	panel._hover = ""
+	main.moon_overlay.hover = {}
+	equal(main._hovered_moon(), "", "nothing hovered")
+	main.moon_overlay.free()
+	panel.free()
+	main.free()
