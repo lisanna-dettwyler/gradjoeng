@@ -246,3 +246,35 @@ func test_a_feed_is_refilled_when_its_key_changes_and_ten_times_a_second_otherwi
 	check(hud._feed_due("traffic", key, 10.0), "the other feed keeps its own key")
 	check(hud._feed_due("feed", [4, 2.0, 10, 0, 300.0, false, 2, Vector2(20.0, 400.0)], 10.17), "the pointer over a row fills")
 	hud.free()
+
+
+## The title card grows with its legend, and the slide sets the card's position while it is tall;
+## once the legend hides the card is its rows' size again, both ways (a box on this layer grows to
+## its minimum on its own, but never shrinks to it on its own).
+func test_the_title_card_shrinks_back_to_its_rows_once_the_legend_hides() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var hud := Hud.new(false, "")
+	tree.root.add_child(hud)
+	for i in 3:
+		await tree.process_frame
+	var card: PanelContainer = hud._header
+	hud._fill_rows(Header.rows("10:15:00 PM", Fleet.new(), World.new(), Transmission.new(), {}))
+	for i in 3:
+		await tree.process_frame
+	var rows := card.size
+	hud._legend.text = Header.legend(World.new())
+	hud._legend.visible = true
+	for i in 3:
+		await tree.process_frame
+	check(card.size.y > rows.y and card.size.x > rows.x, "the legend makes the card taller and wider")
+	hud.card_slide(1)
+	while hud._slide.running:
+		hud._step_slide(0.05)
+		await tree.process_frame
+	hud._legend.visible = false
+	for i in 3:
+		await tree.process_frame
+	near(card.size.y, rows.y, 0.01, "the card is its rows' height again")
+	near(card.size.x, rows.x, 0.01, "and their width")
+	equal(card.size, card.get_combined_minimum_size(), "no size carries over")
+	hud.free()

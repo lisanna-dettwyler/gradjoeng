@@ -182,6 +182,7 @@ func _ready() -> void:
 	_header.position = HEADER_AT
 	_header.add_theme_stylebox_override("panel", _header_box())
 	_header.mouse_filter = Control.MOUSE_FILTER_STOP
+	_sized_by_content(_header)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 1)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -215,6 +216,7 @@ func _ready() -> void:
 	add_child(_header)
 	_flash = _label("", FLASH_SIZE, DetectionOverlay.ACCENT, true)
 	_flash.visible = false
+	_sized_by_content(_flash)
 	add_child(_flash)
 
 	sensor.add_child(_feed)
@@ -226,6 +228,13 @@ func _ready() -> void:
 
 	if _banner:
 		_build_banner()
+
+
+## A box on this layer that is its content's size both ways: a control outside a container grows
+## to its minimum on its own but never shrinks to it, and a position set while it was large (the
+## card's slide, a flashed hint) keeps that size, so each change of the minimum sets the box to it.
+static func _sized_by_content(box: Control) -> void:
+	box.minimum_size_changed.connect(box.reset_size, CONNECT_DEFERRED)
 
 
 ## The title card's title: the system's (the console's own, or the project its feed names).
